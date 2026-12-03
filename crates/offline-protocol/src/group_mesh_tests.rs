@@ -14830,3 +14830,67 @@ fn test_settled_broadcast_report_deletes_persisted_tracker_entry() {
     assert!(protocol.group_mesh.relay_broadcast_pending.is_empty());
     assert!(protocol.persisted_relay_broadcast_ids().is_empty());
 }
+
+/// A record older than the outbox lifetime is not restored: its per-member
+/// copies would start a fresh outbox lifetime for a message the outbox itself
+/// would already have given up on. It is deleted rather than walked again.
+#[test]
+fn test_relay_broadcast_record_past_outbox_lifetime_is_dropped_on_restore() {
+    let storage = Arc::new(crate::mls::InMemoryStorage::default());
+    {
+        let mut first = OfflineProtocol::new(broadcast_enabled_config()).unwrap();
+        first.initialize_mls_for_test(storage.clone()).unwrap();
+        let lifetime_ms = first.config.reliability.retry.outbox_max_lifetime_ms as i64;
+        let entry = |age_ms: i64| RelayBroadcastPending {
+            group_id: "grp".to_string(),
+            ciphertext_b64: base64_encode(b"ct"),
+            epoch: 1,
+            reply_to: None,
+            forward_info: None,
+            priority: offline_protocol_core::MessagePriority::Medium,
+            armed_at: chrono::Utc::now() - chrono::Duration::milliseconds(age_ms),
+            attempts: 1,
+        };
+        first.persist_relay_broadcast_pending("expired", &entry(lifetime_ms + 60_000));
+        first.persist_relay_broadcast_pending("fresh", &entry(lifetime_ms - 60_000));
+    }
+
+    let mut second = OfflineProtocol::new(broadcast_enabled_config()).unwrap();
+    second.initialize_mls_for_test(storage).unwrap();
+    let restored: Vec<&String> = second.group_mesh.relay_broadcast_pending.keys().collect();
+    assert_eq!(restored, vec!["fresh"]);
+    assert_eq!(
+        second.persisted_relay_broadcast_ids(),
+        vec!["fresh".to_string()]
+    );
+}
+
+/// A downgrade whose per-member copies did not all reach the outbox keeps the
+/// broadcast's record, so the next launch can downgrade it again. Here the
+/// engine is not running, so every copy fails.
+#[test]
+fn test_downgrade_keeps_record_when_copies_are_not_queued() {
+    let storage = Arc::new(crate::mls::InMemoryStorage::default());
+    let mut protocol = OfflineProtocol::new(broadcast_enabled_config()).unwrap();
+    protocol.initialize_mls_for_test(storage).unwrap();
+
+    let logical = "0d0d0d0d-1111-2222-3333-444444444444";
+    arm_fake_broadcast(
+        &mut protocol,
+        "grp-not-running",
+        logical,
+        &[&id("user123"), &id("bob")],
+    );
+    let entry = protocol.group_mesh.relay_broadcast_pending[logical].clone();
+    protocol.persist_relay_broadcast_pending(logical, &entry);
+
+    rewind_broadcast(&mut protocol, logical);
+    protocol.process_relay_broadcast_report_timeouts();
+
+    assert!(protocol.group_mesh.relay_broadcast_pending.is_empty());
+    assert_eq!(
+        protocol.persisted_relay_broadcast_ids(),
+        vec![logical.to_string()],
+        "A record whose copies were not queued must survive for the next launch"
+    );
+}

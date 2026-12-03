@@ -5779,6 +5779,7 @@ impl OfflineProtocol {
             .collect();
 
         let mut reissued = Vec::new();
+        let mut queued = true;
         if !unreached.is_empty() {
             info!(
                 group_id = %entry.group_id,
@@ -5801,8 +5802,12 @@ impl OfflineProtocol {
                 entry.priority,
                 true,
             ) {
-                Ok((_ids, succeeded, _failed)) => reissued = succeeded,
+                Ok((_ids, succeeded, failed)) => {
+                    queued = failed.is_empty();
+                    reissued = succeeded;
+                }
                 Err(e) => {
+                    queued = false;
                     error!(
                         group_id = %entry.group_id,
                         msg_id = %report.message_id,
@@ -5813,7 +5818,7 @@ impl OfflineProtocol {
             }
         }
 
-        self.delete_relay_broadcast_pending_from_storage(&report.message_id);
+        self.settle_relay_broadcast_record(&report.message_id, queued);
         self.emit_event(Event::group_message_delivery_report(
             entry.group_id,
             report.message_id,
@@ -6387,7 +6392,7 @@ impl OfflineProtocol {
             members = members.len(),
             "Downgrading relay group broadcast to per-member fan-out"
         );
-        if let Err(e) = self.fanout_group_frames_per_member(
+        let queued = match self.fanout_group_frames_per_member(
             &entry.group_id,
             &members,
             Some(logical_id),
@@ -6398,16 +6403,34 @@ impl OfflineProtocol {
             entry.priority,
             true,
         ) {
-            error!(
-                group_id = %entry.group_id,
+            Ok((_ids, _succeeded, failed)) => failed.is_empty(),
+            Err(e) => {
+                error!(
+                    group_id = %entry.group_id,
+                    msg_id = %logical_id,
+                    error = %e,
+                    "Failed to downgrade group broadcast to per-member fan-out"
+                );
+                false
+            }
+        };
+        self.settle_relay_broadcast_record(logical_id, queued);
+    }
+
+    /// Deletes a broadcast's persisted tracker record once every per-member
+    /// copy it owed is in the outbox (`queued`). Otherwise the record stays:
+    /// the next launch restores it and downgrades it again, and members that
+    /// already got a copy absorb the duplicate by the logical id. Deleting it
+    /// here would lose the copies that never made it into the outbox.
+    fn settle_relay_broadcast_record(&self, logical_id: &str, queued: bool) {
+        if queued {
+            self.delete_relay_broadcast_pending_from_storage(logical_id);
+        } else {
+            warn!(
                 msg_id = %logical_id,
-                error = %e,
-                "Failed to downgrade group broadcast to per-member fan-out"
+                "Not every per-member copy was queued; keeping the broadcast record for the next launch"
             );
         }
-        // After the fan-out, so the per-member copies are in the outbox before
-        // the record that would recreate them is gone.
-        self.delete_relay_broadcast_pending_from_storage(logical_id);
     }
 
     /// Re-registers all unsynced groups with the relay server.

@@ -4671,8 +4671,12 @@ impl OfflineProtocol {
     /// `MAX_RELAY_BROADCAST_PENDING` can only come back if earlier deletes
     /// failed; the next broadcast's eviction downgrades the excess.
     ///
-    /// Draws its deletes (corrupt, unknown version, filed under the wrong key)
-    /// from the outbox pool: like the outbox, this walk guards delivery, and a
+    /// A record older than `outbox_max_lifetime_ms` is not restored: its
+    /// per-member copies would start a fresh outbox lifetime for a message the
+    /// outbox itself would already have given up on.
+    ///
+    /// Draws its deletes (corrupt, unknown version, filed under the wrong key,
+    /// expired) from the outbox pool: like the outbox, this walk guards delivery, and a
     /// refused delete only leaves the record for a later launch.
     pub(crate) fn restore_relay_broadcast_pending(&mut self, allowance: &mut PruneAllowance) {
         let Some(storage) = self.protocol_state_storage.clone() else {
@@ -4686,6 +4690,8 @@ impl OfflineProtocol {
                     return;
                 }
             };
+        let lifetime_ms = self.config.reliability.retry.outbox_max_lifetime_ms;
+        let now = Utc::now();
         let mut budget = allowance.refusing_private();
         for key_id in key_ids.into_iter().take(MAX_RESTORE_KEYS_PER_CATEGORY) {
             let data = match self.read_state_record_detailed_budgeted(
@@ -4701,7 +4707,8 @@ impl OfflineProtocol {
             match serde_json::from_slice::<RelayBroadcastRecord>(&data) {
                 Ok(record)
                     if record.version == RELAY_BROADCAST_RECORD_VERSION
-                        && record.logical_id == key_id =>
+                        && record.logical_id == key_id
+                        && !lifetime_expired(now, record.entry.armed_at, lifetime_ms) =>
                 {
                     self.group_mesh
                         .relay_broadcast_pending

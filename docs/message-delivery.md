@@ -332,9 +332,11 @@ fires immediately if the Internet transport drops while a report is pending.
 **The report tracker survives a process death.** A broadcast awaiting its
 report is written to the sealed `relay_broadcast_pending` protocol-state
 category when it is sent, rewritten on each re-send, and deleted only after its
-outcome is durable elsewhere: the report settled it, or its per-member copies
-are in the outbox. `initialize_mls` restores the entries with their original
-send time, so if the app was killed inside the report window (up to 60 s per
+outcome is durable elsewhere: every per-member copy it owed, after a report or
+a downgrade, is in the outbox. If any copy failed to queue, the record stays and
+the next launch downgrades it again. `initialize_mls` restores the entries with
+their original send time, except one older than `outbox_max_lifetime_ms`,
+which is dropped rather than given a fresh outbox lifetime. So if the app was killed inside the report window (up to 60 s per
 attempt), the first tick after `start()` treats the report as lost: it re-sends
 the broadcast under the same logical id while the gate above holds, and
 otherwise downgrades to per-member fan-out. A process death between writing the
