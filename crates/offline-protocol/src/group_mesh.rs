@@ -225,7 +225,7 @@ pub(crate) struct RelayRegisterPending {
 /// `__GRP_MLS_MSG__` copies for members the report names as missed or does
 /// not name at all (the relay's roster can be a strict subset of the MLS
 /// roster).
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct RelayBroadcastPending {
     /// Group the broadcast belongs to.
     pub(crate) group_id: String,
@@ -250,6 +250,23 @@ pub(crate) struct RelayBroadcastPending {
     /// [`RELAY_BROADCAST_MAX_ATTEMPTS`].
     pub(crate) attempts: u32,
 }
+
+/// The persisted form of a [`RelayBroadcastPending`] entry, written under
+/// `storage_keys::RELAY_BROADCAST_PENDING` with its logical id as the key.
+///
+/// `logical_id` repeats the key so a record filed under some other id is
+/// recognisably not one this SDK wrote. `version` is the forward-compatibility
+/// hinge: a reader that does not know it drops the record rather than guessing.
+#[derive(Serialize, Deserialize)]
+pub(crate) struct RelayBroadcastRecord {
+    pub(crate) version: u8,
+    pub(crate) logical_id: String,
+    #[serde(flatten)]
+    pub(crate) entry: RelayBroadcastPending,
+}
+
+/// The only [`RelayBroadcastRecord`] version this build writes or reads.
+pub(crate) const RELAY_BROADCAST_RECORD_VERSION: u8 = 1;
 
 /// Which gate refused a leaf, for the `GroupLeafIdentityUnproven` rate-limit
 /// key.
@@ -5208,7 +5225,7 @@ impl OfflineProtocol {
     /// it is a pinned, un-ACKed one-shot: a failure surfaces here
     /// immediately instead of being deferred into a retry ladder that could
     /// never settle — the *report* tracker above is the bounded retry.
-    fn try_relay_broadcast(
+    pub(crate) fn try_relay_broadcast(
         &mut self,
         group_id: &str,
         ciphertext_b64: &str,
@@ -5248,19 +5265,20 @@ impl OfflineProtocol {
             );
             self.downgrade_broadcast_to_per_member(&oldest, stale);
         }
-        self.group_mesh.relay_broadcast_pending.insert(
-            logical_id.as_str(),
-            RelayBroadcastPending {
-                group_id: group_id.to_string(),
-                ciphertext_b64: ciphertext_b64.to_string(),
-                epoch,
-                reply_to: reply_to.map(|s| s.to_string()),
-                forward_info,
-                priority,
-                armed_at: Utc::now(),
-                attempts: 1,
-            },
-        );
+        let entry = RelayBroadcastPending {
+            group_id: group_id.to_string(),
+            ciphertext_b64: ciphertext_b64.to_string(),
+            epoch,
+            reply_to: reply_to.map(|s| s.to_string()),
+            forward_info,
+            priority,
+            armed_at: Utc::now(),
+            attempts: 1,
+        };
+        self.persist_relay_broadcast_pending(&logical_id.as_str(), &entry);
+        self.group_mesh
+            .relay_broadcast_pending
+            .insert(logical_id.as_str(), entry);
         debug!(
             group_id = %group_id,
             msg_id = %logical_id,
@@ -5761,6 +5779,7 @@ impl OfflineProtocol {
             .collect();
 
         let mut reissued = Vec::new();
+        let mut queued = true;
         if !unreached.is_empty() {
             info!(
                 group_id = %entry.group_id,
@@ -5783,8 +5802,12 @@ impl OfflineProtocol {
                 entry.priority,
                 true,
             ) {
-                Ok((_ids, succeeded, _failed)) => reissued = succeeded,
+                Ok((_ids, succeeded, failed)) => {
+                    queued = failed.is_empty();
+                    reissued = succeeded;
+                }
                 Err(e) => {
+                    queued = false;
                     error!(
                         group_id = %entry.group_id,
                         msg_id = %report.message_id,
@@ -5795,6 +5818,7 @@ impl OfflineProtocol {
             }
         }
 
+        self.settle_relay_broadcast_record(&report.message_id, queued);
         self.emit_event(Event::group_message_delivery_report(
             entry.group_id,
             report.message_id,
@@ -6335,6 +6359,7 @@ impl OfflineProtocol {
                     );
                     entry.attempts += 1;
                     entry.armed_at = Utc::now();
+                    self.persist_relay_broadcast_pending(&logical_id, &entry);
                     self.group_mesh
                         .relay_broadcast_pending
                         .insert(logical_id, entry);
@@ -6367,7 +6392,7 @@ impl OfflineProtocol {
             members = members.len(),
             "Downgrading relay group broadcast to per-member fan-out"
         );
-        if let Err(e) = self.fanout_group_frames_per_member(
+        let queued = match self.fanout_group_frames_per_member(
             &entry.group_id,
             &members,
             Some(logical_id),
@@ -6378,11 +6403,32 @@ impl OfflineProtocol {
             entry.priority,
             true,
         ) {
-            error!(
-                group_id = %entry.group_id,
+            Ok((_ids, _succeeded, failed)) => failed.is_empty(),
+            Err(e) => {
+                error!(
+                    group_id = %entry.group_id,
+                    msg_id = %logical_id,
+                    error = %e,
+                    "Failed to downgrade group broadcast to per-member fan-out"
+                );
+                false
+            }
+        };
+        self.settle_relay_broadcast_record(logical_id, queued);
+    }
+
+    /// Deletes a broadcast's persisted tracker record once every per-member
+    /// copy it owed is in the outbox (`queued`). Otherwise the record stays:
+    /// the next launch restores it and downgrades it again, and members that
+    /// already got a copy absorb the duplicate by the logical id. Deleting it
+    /// here would lose the copies that never made it into the outbox.
+    fn settle_relay_broadcast_record(&self, logical_id: &str, queued: bool) {
+        if queued {
+            self.delete_relay_broadcast_pending_from_storage(logical_id);
+        } else {
+            warn!(
                 msg_id = %logical_id,
-                error = %e,
-                "Failed to downgrade group broadcast to per-member fan-out"
+                "Not every per-member copy was queued; keeping the broadcast record for the next launch"
             );
         }
     }

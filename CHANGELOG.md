@@ -76,6 +76,16 @@ Questions about a release, or about upgrading to one? Ask in the
 
 ### Fixed
 
+- **A group message sent through the relay keeps its delivery backstop across
+  a process death.** A broadcast waiting for the relay's delivery report was
+  tracked in memory only, so an app killed inside the report window (up to
+  60 s per attempt) lost the per-member re-send for members the relay could
+  not reach, and nothing retried on restart. The tracker is now persisted in a
+  new sealed protocol-state category, `relay_broadcast_pending`, and restored
+  by `initialize_mls`: the first tick after `start()` re-sends the broadcast
+  under the same logical id while the relay gate holds, or downgrades it to
+  per-member fan-out. Receivers absorb any duplicate by that id. A
+  `ProtocolStateStorage` adapter needs no change.
 - **The shipped libraries build on `curve25519-dalek` 5.1.0.**
   RUSTSEC-2026-0620 reports that scalar multiplication on an attacker-chosen
   point can return a wrong result in the crate's AVX-512 backend, on x86_64,
