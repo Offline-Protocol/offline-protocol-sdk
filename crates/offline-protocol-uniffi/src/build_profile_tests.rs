@@ -278,3 +278,96 @@ fn the_shipped_mobile_and_python_libraries_carry_the_webrtc_direct_listener() {
         "CI builds the iOS library the release ships: {build}"
     );
 }
+
+/// The non-comment lines of a workflow or script that select a nightly
+/// compiler, or unlock nightly features on a stable one.
+fn nightly_lines(text: &str) -> Vec<String> {
+    text.lines()
+        .map(str::trim)
+        .filter(|line| !line.starts_with('#'))
+        .filter(|line| {
+            line.to_ascii_lowercase().contains("nightly") || line.contains("RUSTC_BOOTSTRAP")
+        })
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Every file under `dir`, recursively.
+fn files_under(dir: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return out;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            out.extend(files_under(&path));
+        } else {
+            out.push(path);
+        }
+    }
+    out
+}
+
+#[test]
+fn the_nightly_detector_sees_each_way_a_build_selects_nightly() {
+    // Negative control for the guard below: a detector that matches nothing
+    // passes on every repository.
+    for line in [
+        "- uses: dtolnay/rust-toolchain@nightly",
+        "toolchain: nightly-2026-11-01",
+        "cargo +nightly build -p offline-protocol-uniffi",
+        "RUSTC_BOOTSTRAP=1 cargo build",
+    ] {
+        assert_eq!(nightly_lines(line).len(), 1, "{line}");
+    }
+    assert!(nightly_lines("# a nightly toolchain is used by fuzz.yml only").is_empty());
+    assert!(nightly_lines("- uses: dtolnay/rust-toolchain@stable").is_empty());
+}
+
+#[test]
+fn no_shipped_library_is_built_on_nightly_while_the_dalek_waiver_stands() {
+    // deny.toml waives RUSTSEC-2026-0620 for curve25519-dalek 4.1.3 on one
+    // ground: its AVX-512 backend, the code the advisory is about, compiles
+    // only when the build script detects a nightly compiler. A release job
+    // moved to nightly still builds, links and passes every test, and ships
+    // that backend. The fuzzer is the one nightly user, and ships nothing.
+    if !read("deny.toml").contains("RUSTSEC-2026-0620") {
+        return;
+    }
+    for name in ["rust-toolchain", "rust-toolchain.toml"] {
+        if let Ok(text) = std::fs::read_to_string(repo().join(name)) {
+            assert!(
+                nightly_lines(&text).is_empty(),
+                "{name} pins nightly while deny.toml waives RUSTSEC-2026-0620"
+            );
+        }
+    }
+    let mut files = files_under(&repo().join(".github/workflows"));
+    for dir in [
+        "scripts",
+        "bindings/react-native/scripts",
+        "bindings/python/scripts",
+    ] {
+        files.extend(files_under(&repo().join(dir)));
+    }
+    assert!(
+        files.iter().any(|f| f.ends_with("release.yml")),
+        "the guard no longer reads the release workflow"
+    );
+    for file in files {
+        if file.ends_with("fuzz.yml") {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(&file) else {
+            continue;
+        };
+        let found = nightly_lines(&text);
+        assert!(
+            found.is_empty(),
+            "{}: selects nightly while deny.toml waives RUSTSEC-2026-0620 on the \
+             ground that no shipped library is built on nightly: {found:?}",
+            file.display()
+        );
+    }
+}

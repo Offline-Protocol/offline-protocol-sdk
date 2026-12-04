@@ -74,6 +74,30 @@ Questions about a release, or about upgrading to one? Ask in the
   goes to `enableTelemetry` only, and the SDK never reads it from the label.
   Upgrading: [§33](docs/UPGRADING.md#33-the-mesh-appid-is-now-applabel-unreleased).
 
+### Fixed
+
+- **A group message sent through the relay keeps its delivery backstop across
+  a process death.** A broadcast waiting for the relay's delivery report was
+  tracked in memory only, so an app killed inside the report window (up to
+  60 s per attempt) lost the per-member re-send for members the relay could
+  not reach, and nothing retried on restart. The tracker is now persisted in a
+  new sealed protocol-state category, `relay_broadcast_pending`, and restored
+  by `initialize_mls`: the first tick after `start()` re-sends the broadcast
+  under the same logical id while the relay gate holds, or downgrades it to
+  per-member fan-out. Receivers absorb any duplicate by that id. A
+  `ProtocolStateStorage` adapter needs no change.
+- **The shipped libraries build on `curve25519-dalek` 5.1.0.**
+  RUSTSEC-2026-0620 reports that scalar multiplication on an attacker-chosen
+  point can return a wrong result in the crate's AVX-512 backend, on x86_64,
+  through 5.0.0. The copy beneath `ed25519-dalek` 3 moves to the patched
+  release. A second copy, 4.1.3, stays: no 4.x release carries the fix and the
+  openmls and mls-rs crypto providers hold it to `^4`. Its AVX-512 backend
+  compiles only on a nightly compiler and every library we build is built on
+  stable, so the affected code is in none of them. If you compile the crates
+  yourself on nightly, the worst case the advisory names is a valid ed25519
+  signature being rejected; X25519 is unaffected. That copy is waived in
+  `deny.toml` and `.cargo/audit.toml` until the providers move off it.
+
 ## [0.34.0] — 2026-11-19
 
 > **Two devices that meet over Bluetooth can bring up Wi-Fi between them.**
