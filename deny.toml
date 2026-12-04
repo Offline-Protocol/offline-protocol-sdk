@@ -135,6 +135,36 @@ ignore = [
     # workspace, and treat a real vulnerability against chrono as a reason to
     # migrate at once, not to renew.
     { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained; direct dependency, compiled and shipped; a notice, not a vulnerability; all versions affected so no safe upgrade exists; removal needs a migration to jiff or time" },
+    # A real vulnerability, waived for one of the two copies in the lockfile:
+    # scalar multiplication on an attacker-chosen point can return a wrong
+    # result in curve25519-dalek's AVX-512 backend, 1.1.0 through 5.0.0, on
+    # x86_64 only.
+    #
+    # The 5.x copy (ours, beneath ed25519-dalek 3) is fixed by the move to
+    # 5.1.0, the first patched release. The 4.1.3 copy cannot move: no 4.x
+    # release carries the fix, and it is held to `^4` by ed25519-dalek 2.2 and
+    # x25519-dalek 2.0, beneath openmls_rust_crypto 0.4, openmls_basic_credential
+    # 0.4, hpke-rs-rust-crypto 0.6 and mls-rs-crypto-rustcrypto 0.22.
+    #
+    # What makes the 4.1.3 copy a waiver and not a blocker: in 4.0.0 to 4.1.3
+    # the AVX-512 backend is compiled only when the build script detects a
+    # nightly compiler (`cfg(nightly)`, see its build.rs and backend/mod.rs).
+    # Every library we build is built on stable, so the backend is not in any
+    # artifact we ship. Nightly is used by fuzz.yml only, which ships nothing.
+    #
+    # That covers our builds, not a consumer who compiles the published crates
+    # on nightly on an AVX-512 IFMA machine. For them the advisory bounds the
+    # impact: x-only multiplication (x25519-dalek, our X25519 key exchange) is
+    # unaffected, and the worst case for ed25519-dalek is a valid signature
+    # under an attacker-chosen public key being rejected. That is a false
+    # rejection on the openmls and mls-rs path, never a forgery or a key leak.
+    #
+    # Standing obligation: never build a shipped artifact on nightly while
+    # this stands. Drop the waiver when openmls and mls-rs move their
+    # providers to ed25519-dalek 3 and x25519-dalek 3, which removes the 4.x
+    # copy from the lockfile.
+    # Mirrored in .cargo/audit.toml, which must stay a superset of this list.
+    { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek AVX-512 scalar multiplication bug; the 5.x copy is on the patched 5.1.0; the 4.1.3 copy has no patched 4.x release and is held to ^4 by the openmls and mls-rs crypto providers; its AVX-512 backend compiles only on a nightly compiler and every library we build is on stable; worst case under nightly is a valid ed25519 signature rejected, x25519 unaffected" },
 ]
 
 [licenses]
