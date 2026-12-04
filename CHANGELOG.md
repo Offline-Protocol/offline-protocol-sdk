@@ -74,6 +74,18 @@ Questions about a release, or about upgrading to one? Ask in the
   goes to `enableTelemetry` only, and the SDK never reads it from the label.
   Upgrading: [§33](docs/UPGRADING.md#33-the-mesh-appid-is-now-applabel-unreleased).
 
+### Fixed
+
+- **The shipped libraries build on `curve25519-dalek` 5.1.0.**
+  RUSTSEC-2026-0620 reports that scalar multiplication on an attacker-chosen
+  point can return a wrong result in the crate's AVX-512 backend, on x86_64,
+  through 5.0.0. The copy beneath `ed25519-dalek` 3 moves to the patched
+  release. A second copy, 4.1.3, stays: no 4.x release carries the fix and the
+  openmls and mls-rs crypto providers hold it to `^4`. Its AVX-512 backend
+  compiles only on a nightly compiler and every shipped library is built on
+  stable, so the affected code is in no artifact. That copy is waived in
+  `deny.toml` and `.cargo/audit.toml` until the providers move off it.
+
 ## [0.34.0] — 2026-11-19
 
 > **Two devices that meet over Bluetooth can bring up Wi-Fi between them.**

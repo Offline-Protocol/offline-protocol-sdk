@@ -194,4 +194,14 @@ ignore = [
     #
     # RUSTSEC-2026-0543: chrono unmaintained.
     "RUSTSEC-2026-0543",
+
+    # Mirrors deny.toml, where the full rationale is. A real vulnerability in
+    # curve25519-dalek's AVX-512 backend (x86_64). The 5.x copy is on the
+    # patched 5.1.0. The 4.1.3 copy has no patched 4.x release and is held to
+    # `^4` by the openmls and mls-rs crypto providers; its AVX-512 backend
+    # compiles only on a nightly compiler, and every shipped library is built
+    # on stable. Drop this when the 4.x copy leaves the lockfile.
+    #
+    # RUSTSEC-2026-0620: curve25519-dalek AVX-512 scalar multiplication.
+    "RUSTSEC-2026-0620",
 ]
