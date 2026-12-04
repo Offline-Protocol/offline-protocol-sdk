@@ -5317,7 +5317,7 @@ Used by:
 
 - [dimpl 0.9.0](https://github.com/algesten/dimpl)
 - [str0m 0.25.0](https://github.com/algesten/str0m)
-- [ureq-proto 0.6.2](https://github.com/algesten/ureq-proto)
+- [ureq-proto 0.7.1](https://github.com/algesten/ureq-proto)
 
 ```
 Copyright 2022 Martin Algesten
@@ -5647,7 +5647,7 @@ DEALINGS IN THE SOFTWARE.
 
 Used by:
 
-- [ureq 3.4.1](https://github.com/algesten/ureq)
+- [ureq 3.5.2](https://github.com/algesten/ureq)
 
 ```
 MIT License
