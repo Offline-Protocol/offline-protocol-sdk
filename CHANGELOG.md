@@ -86,6 +86,17 @@ Questions about a release, or about upgrading to one? Ask in the
   under the same logical id while the relay gate holds, or downgrades it to
   per-member fan-out. Receivers absorb any duplicate by that id. A
   `ProtocolStateStorage` adapter needs no change.
+- **The shipped libraries build on `curve25519-dalek` 5.1.0.**
+  RUSTSEC-2026-0620 reports that scalar multiplication on an attacker-chosen
+  point can return a wrong result in the crate's AVX-512 backend, on x86_64,
+  through 5.0.0. The copy beneath `ed25519-dalek` 3 moves to the patched
+  release. A second copy, 4.1.3, stays: no 4.x release carries the fix and the
+  openmls and mls-rs crypto providers hold it to `^4`. Its AVX-512 backend
+  compiles only on a nightly compiler and every library we build is built on
+  stable, so the affected code is in none of them. If you compile the crates
+  yourself on nightly, the worst case the advisory names is a valid ed25519
+  signature being rejected; X25519 is unaffected. That copy is waived in
+  `deny.toml` and `.cargo/audit.toml` until the providers move off it.
 
 ## [0.34.0] — 2026-11-19
 
