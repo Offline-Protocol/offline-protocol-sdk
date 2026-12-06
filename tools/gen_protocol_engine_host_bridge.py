@@ -413,6 +413,7 @@ IMPL["sendMessageRich"] = """
             mediaMetadata = parseRichMediaMetadata(optionsMap?.get("media_metadata") as? Map<String, Any?>),
             forwardInfo = parseForwardInfo(optionsMap?.get("forward_info") as? Map<String, Any?>),
             appLabel = (optionsMap?.get("app_label") ?: optionsMap?.get("app_id")) as? String,
+            ephemeral = optionsMap?.get("ephemeral") as? Boolean ?: false,
         )
         return host.sendMessageRich(requireString(map, "recipient"), requireString(map, "content"), sendOptions)
     }

@@ -299,7 +299,8 @@ enum ProtocolEngineHostBridge {
             replyContext: replyContext(options?["reply_context"] as? [String: Any]),
             mediaMetadata: richMediaMetadata(options?["media_metadata"] as? [String: Any]),
             forwardInfo: forwardInfo(options?["forward_info"] as? [String: Any]),
-            appLabel: (options?["app_label"] ?? options?["app_id"]) as? String
+            appLabel: (options?["app_label"] ?? options?["app_id"]) as? String,
+            ephemeral: (options?["ephemeral"] as? Bool) ?? false
         )
         return try host.sendMessageRich(
             recipient: try A.requireString(m, "recipient"),
@@ -1169,7 +1170,8 @@ enum ProtocolEngineHostBridge {
             groupId: try A.requireString(m, "groupId"),
             content: try A.requireString(m, "content"),
             priority: m["priority"] as? String,
-            replyToMsg: m["replyToMsg"] as? String
+            replyToMsg: m["replyToMsg"] as? String,
+            ephemeral: (m["ephemeral"] as? Bool) ?? false
         )
     }
 

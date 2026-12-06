@@ -562,6 +562,89 @@ fn a_returning_member_gets_their_rung_before_any_newer_ephemeral_frame() {
 }
 
 #[test]
+fn a_rung_goes_per_member_even_when_the_relay_offers_a_broadcast() {
+    // A relay broadcast is one frame with no outbox entry per member, and
+    // the hold on a returning member is that entry. Sent by broadcast, the
+    // rung held nobody, and a member coming back took newer ephemeral
+    // frames before it (the native caveat in ADR 0032).
+    let (mut alice, mut bob, carol, group) = trio();
+    let internet = MockTransport::new(TransportType::Internet);
+    internet.start().expect("internet start");
+    let relay = internet.clone();
+    alice
+        .protocol
+        .transport_manager_mut()
+        .add_transport(TransportType::Internet, Box::new(internet));
+    alice.protocol.config.group.relay_broadcast_enabled = true;
+    alice.protocol.group_mesh.relay_synced.insert(group.clone());
+    alice.protocol.set_relay_capabilities(vec![
+        crate::group_mesh::RELAY_CAP_GROUP_DELIVERY_V3.to_string()
+    ]);
+    assert!(alice.protocol.is_internet_available());
+
+    // The relay broadcast is offered: an ordinary group send takes it.
+    alice
+        .protocol
+        .send_group_message(&group, "chat", None, None)
+        .expect("send");
+    let is_broadcast = |frame: &Message| {
+        frame
+            .content
+            .starts_with(crate::protocol::internal_prefixes::GROUP_RELAY_BROADCAST)
+    };
+    assert!(
+        relay.sent_messages().iter().any(is_broadcast),
+        "the setup must offer the broadcast, or this test proves nothing"
+    );
+    relay.clear_sent_messages();
+    alice.take_sent();
+
+    // Bob is linked, Carol is gone, and the budget is spent.
+    alice.link(&bob);
+    let epoch = alice.protocol.group_epoch(&group).expect("epoch");
+    alice
+        .protocol
+        .group_mesh
+        .roster_invisible_generations
+        .insert(
+            group.clone(),
+            RosterRatchetGap {
+                epoch,
+                invisible: MAX_ROSTER_INVISIBLE_GROUP_GENERATIONS,
+            },
+        );
+    let ids = alice
+        .protocol
+        .send_group_message_with(&group, "rung", ephemeral())
+        .expect("send");
+
+    let relayed = relay.sent_messages();
+    assert!(
+        !relayed.iter().any(is_broadcast),
+        "the rung must not go by relay broadcast: {relayed:?}"
+    );
+    assert_eq!(ids.len(), 2, "one copy per member: {ids:?}");
+    let to_carol: Vec<_> = ids
+        .iter()
+        .filter_map(|id| alice.protocol.outbox.get(id))
+        .filter(|entry| entry.message.recipient.as_str() == carol.address)
+        .collect();
+    assert_eq!(to_carol.len(), 1, "Carol's rung waits in the outbox");
+    assert!(
+        alice
+            .protocol
+            .members_awaiting_a_rung(&group)
+            .contains(&carol.address),
+        "Carol is held until her rung arrives"
+    );
+
+    // Bob got his copy over the link and reads it.
+    let sent = alice.take_sent();
+    bob.deliver(&sent);
+    assert!(bob.received_group_message("rung"));
+}
+
+#[test]
 fn an_ephemeral_group_send_on_a_stopped_engine_is_not_started() {
     let (mut alice, bob, _carol, group) = trio();
     alice.link(&bob);

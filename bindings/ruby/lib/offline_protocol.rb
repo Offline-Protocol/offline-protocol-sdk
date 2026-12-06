@@ -551,6 +551,27 @@ private_constant :UniffiHandleMap
     end
   end
 
+  # The Record type GroupSendOptions.
+
+  def self.check_lower_TypeGroupSendOptions(v)
+    RustBuffer.check_lower_OptionalTypeMessagePriority(v.priority)
+    RustBuffer.check_lower_Optionalstring(v.reply_to_msg)
+    
+  end
+
+  def self.alloc_from_TypeGroupSendOptions(v)
+    RustBuffer.allocWithBuilder do |builder|
+      builder.write_TypeGroupSendOptions(v)
+      return builder.finalize
+    end
+  end
+
+  def consume_into_TypeGroupSendOptions
+    consumeWithStream do |stream|
+      return stream.read_TypeGroupSendOptions
+    end
+  end
+
   # The Record type InternetMessage.
 
   def self.check_lower_TypeInternetMessage(v)
@@ -1242,6 +1263,7 @@ private_constant :UniffiHandleMap
     RustBuffer.check_lower_OptionalTypeMediaMetadata(v.media_metadata)
     RustBuffer.check_lower_OptionalTypeForwardInfo(v.forward_info)
     RustBuffer.check_lower_Optionalstring(v.app_label)
+    
   end
 
   def self.alloc_from_TypeSendMessageOptions(v)
@@ -3120,6 +3142,16 @@ class RustBufferStream
     )
   end
 
+  # The Record type GroupSendOptions.
+
+  def read_TypeGroupSendOptions
+    GroupSendOptions.new(
+      priority: read_OptionalTypeMessagePriority,
+      reply_to_msg: read_Optionalstring,
+      ephemeral: read_bool
+    )
+  end
+
   # The Record type InternetMessage.
 
   def read_TypeInternetMessage
@@ -3514,7 +3546,8 @@ class RustBufferStream
       reply_context: read_OptionalTypeReplyContext,
       media_metadata: read_OptionalTypeMediaMetadata,
       forward_info: read_OptionalTypeForwardInfo,
-      app_label: read_Optionalstring
+      app_label: read_Optionalstring,
+      ephemeral: read_bool
     )
   end
 
@@ -5228,6 +5261,14 @@ class RustBufferBuilder
     self.write_Sequencestring(v.unknown_members)
   end
 
+  # The Record type GroupSendOptions.
+
+  def write_TypeGroupSendOptions(v)
+    self.write_OptionalTypeMessagePriority(v.priority)
+    self.write_Optionalstring(v.reply_to_msg)
+    self.write_bool(v.ephemeral)
+  end
+
   # The Record type InternetMessage.
 
   def write_TypeInternetMessage(v)
@@ -5568,6 +5609,7 @@ class RustBufferBuilder
     self.write_OptionalTypeMediaMetadata(v.media_metadata)
     self.write_OptionalTypeForwardInfo(v.forward_info)
     self.write_Optionalstring(v.app_label)
+    self.write_bool(v.ephemeral)
   end
 
   # The Record type ServicePublishReport.
@@ -7892,6 +7934,10 @@ module UniFFILib
     [:uint64, RustBuffer.by_value, RustBuffer.by_value, RustBuffer.by_value, RustBuffer.by_value, RustCallStatus.by_ref],
     RustBuffer.by_value
   
+  attach_function :uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_send_group_message_with,
+    [:uint64, RustBuffer.by_value, RustBuffer.by_value, RustBuffer.by_value, RustCallStatus.by_ref],
+    RustBuffer.by_value
+  
   attach_function :uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_send_media,
     [:uint64, RustBuffer.by_value, RustBuffer.by_value, RustBuffer.by_value, RustBuffer.by_value, RustBuffer.by_value, RustCallStatus.by_ref],
     RustBuffer.by_value
@@ -9136,6 +9182,10 @@ module UniFFILib
     [],
     :uint16
   
+  attach_function :uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_send_group_message_with,
+    [],
+    :uint16
+  
   attach_function :uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_send_media,
     [],
     :uint16
@@ -10174,6 +10224,32 @@ class GroupRichReadiness
       return false
     end
     if @unknown_members != other.unknown_members
+      return false
+    end
+
+    true
+  end
+  
+end
+  
+  # Record type GroupSendOptions
+class GroupSendOptions
+  attr_reader :priority, :reply_to_msg, :ephemeral
+
+  def initialize(priority: nil, reply_to_msg: nil, ephemeral: false)
+    @priority = priority
+    @reply_to_msg = reply_to_msg
+    @ephemeral = ephemeral
+  end
+
+  def ==(other)
+    if @priority != other.priority
+      return false
+    end
+    if @reply_to_msg != other.reply_to_msg
+      return false
+    end
+    if @ephemeral != other.ephemeral
       return false
     end
 
@@ -11342,9 +11418,9 @@ end
   
   # Record type SendMessageOptions
 class SendMessageOptions
-  attr_reader :priority, :reply_to_msg, :content_type, :reply_context, :media_metadata, :forward_info, :app_label
+  attr_reader :priority, :reply_to_msg, :content_type, :reply_context, :media_metadata, :forward_info, :app_label, :ephemeral
 
-  def initialize(priority: nil, reply_to_msg: nil, content_type: nil, reply_context: nil, media_metadata: nil, forward_info: nil, app_label: nil)
+  def initialize(priority: nil, reply_to_msg: nil, content_type: nil, reply_context: nil, media_metadata: nil, forward_info: nil, app_label: nil, ephemeral: false)
     @priority = priority
     @reply_to_msg = reply_to_msg
     @content_type = content_type
@@ -11352,6 +11428,7 @@ class SendMessageOptions
     @media_metadata = media_metadata
     @forward_info = forward_info
     @app_label = app_label
+    @ephemeral = ephemeral
   end
 
   def ==(other)
@@ -11374,6 +11451,9 @@ class SendMessageOptions
       return false
     end
     if @app_label != other.app_label
+      return false
+    end
+    if @ephemeral != other.ephemeral
       return false
     end
 
@@ -13422,6 +13502,16 @@ end
         reply_to_msg = (reply_to_msg ? ::OfflineProtocol::uniffi_utf8(reply_to_msg) : nil)
         RustBuffer.check_lower_Optionalstring(reply_to_msg)
     result = ::OfflineProtocol.rust_call_with_error(ProtocolError,:uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_send_group_message,uniffi_clone_handle(),RustBuffer.alloc_from_string(group_id),RustBuffer.alloc_from_string(content),RustBuffer.alloc_from_OptionalTypeMessagePriority(priority),RustBuffer.alloc_from_Optionalstring(reply_to_msg))
+    return result.consume_into_Sequencestring
+  end
+  def send_group_message_with(group_id, content, options)
+        group_id = ::OfflineProtocol::uniffi_utf8(group_id)
+        
+        content = ::OfflineProtocol::uniffi_utf8(content)
+        
+        options = options
+        RustBuffer.check_lower_TypeGroupSendOptions(options)
+    result = ::OfflineProtocol.rust_call_with_error(ProtocolError,:uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_send_group_message_with,uniffi_clone_handle(),RustBuffer.alloc_from_string(group_id),RustBuffer.alloc_from_string(content),RustBuffer.alloc_from_TypeGroupSendOptions(options))
     return result.consume_into_Sequencestring
   end
   def send_media(recipient, file_data, file_name, content_type, media_metadata)

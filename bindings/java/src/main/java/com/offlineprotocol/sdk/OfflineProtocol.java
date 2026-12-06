@@ -4838,6 +4838,40 @@ public class OfflineProtocol implements AutoCloseable, OfflineProtocolInterface 
 
   
     @Override
+    public java.util.List<java.lang.String> sendGroupMessageWith(java.lang.String groupId, java.lang.String content, GroupSendOptions options) throws ProtocolException {
+            try {
+                return FfiConverterSequenceString.INSTANCE.lift(
+    callWithHandle(_uniffiHandle -> {
+        try {
+    
+            return
+    UniffiHelpers.uniffiRustCallWithError(new ProtocolExceptionErrorHandler(), (_allocator, _status) -> {
+        return UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_send_group_message_with(_allocator, _uniffiHandle,
+            FfiConverterString.INSTANCE.lower(groupId), FfiConverterString.INSTANCE.lower(content), FfiConverterTypeGroupSendOptions.INSTANCE.lower(options), _status);
+    });
+    } catch (java.lang.RuntimeException _uniffi_ex) {
+            throw _uniffi_ex;
+        } catch (java.lang.Exception _uniffi_ex) {
+            throw new java.lang.RuntimeException(_uniffi_ex);
+        }
+    })
+    );
+            } catch (java.lang.RuntimeException _uniffi_ex) {
+                
+                if (ProtocolException.class.isInstance(_uniffi_ex.getCause())) {
+                    throw (ProtocolException)_uniffi_ex.getCause();
+                }
+                
+                if (InternalException.class.isInstance(_uniffi_ex.getCause())) {
+                    throw (InternalException)_uniffi_ex.getCause();
+                }
+                throw _uniffi_ex;
+            }
+    }
+    
+
+  
+    @Override
     public java.lang.String sendMedia(java.lang.String recipient, java.util.List<java.lang.Byte> fileData, java.lang.String fileName, ContentType contentType, MediaMetadata mediaMetadata) throws ProtocolException {
             try {
                 return FfiConverterString.INSTANCE.lift(

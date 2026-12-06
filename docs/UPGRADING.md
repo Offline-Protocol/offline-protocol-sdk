@@ -53,7 +53,7 @@ on `v0.24.1`, for example, §17 and §18 are already behind you. The tags:
 | `v0.32.0` | [§30](#30-behaviour-that-changes-without-a-compile-error-v0320) |
 | `v0.33.0` | [§31](#31-behaviour-that-changes-without-a-compile-error-v0330) |
 | `v0.34.0` | [§32](#32-behaviour-that-changes-without-a-compile-error-v0340) |
-| unreleased | [§33](#33-the-mesh-appid-is-now-applabel-unreleased) |
+| unreleased | [§33](#33-the-mesh-appid-is-now-applabel-unreleased), [§34](#34-ephemeral-sends-in-the-native-bindings-unreleased) |
 
 Every other part of sections 1–13 covers the `v0.17.0` storage split, apart
 from paragraphs labelled inline with a later release, and §13 is the test
@@ -3219,6 +3219,35 @@ see [the configuration guide](configuration.md#the-app-label-and-the-app-id).
 
 **The label carries no authority.** It is public: anyone nearby can read it and
 any app can use the same one. Nothing should decide whom to trust from it.
+
+## 34. Ephemeral sends in the native bindings *(unreleased)*
+
+`SendMessageOptions` gains `ephemeral` (default `false`), and groups gain
+`send_group_message_with(group_id, content, GroupSendOptions)`
+([ADR 0032](adr/0032-ephemeral-sends-go-once-over-a-live-link.md)). Nothing
+changes for code that does not set it, except where a generated constructor
+has no defaults:
+
+| Surface | Old code |
+|---|---|
+| Java | **Breaks:** the positional `new SendMessageOptions(…)` takes a trailing `boolean ephemeral`; pass `false`. |
+| Swift, Kotlin, Python, Ruby | Unaffected: the new field defaults to `false`. |
+| C, C# | Unaffected: an omitted `ephemeral` key is `false`. |
+| React Native | Unaffected through the SDK. The native module's `meshSendGroupMessage` takes a fifth argument (`ephemeral`), so code that calls `NativeModules.OfflineProtocolModule` directly must pass it. |
+
+**When to use it.** For state the next send replaces: a location heartbeat, a
+game position. Not for anything the receiver must not miss.
+
+**What a failure means.** With no live direct link (to the recipient, or to
+any group member) the send fails with `SendFailed` (React Native:
+`SEND_FAILED`) and nothing was queued. Send it again without `ephemeral` if it
+has to arrive.
+
+**Group sends are sometimes reliable.** A member who keeps missing ephemeral
+frames still has their view of this device's ratchet advanced by each one, so
+once in a while (and on the first ephemeral send after a launch) the send goes
+out reliable instead and returns one id per member. Treat the ids as
+opaque either way.
 
 ---
 

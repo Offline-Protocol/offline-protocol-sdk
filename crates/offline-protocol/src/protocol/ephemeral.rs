@@ -179,8 +179,9 @@ impl OfflineProtocol {
     /// Remembers the copies of a reliable group send that wait in the outbox
     /// for members an ephemeral send could not reach (`linked` is who it
     /// could). A member it reached got the copy in order on a live link
-    /// and needs no hold. A relay broadcast parks nothing here, so it
-    /// records nothing.
+    /// and needs no hold. The rung is always sent one frame per member,
+    /// never by relay broadcast, because a broadcast leaves no outbox entry
+    /// for this to find and the member would be held by nothing.
     pub(crate) fn record_ephemeral_rungs(
         &mut self,
         group_id: &str,

@@ -393,6 +393,7 @@ other client's sessions too.
 |---|---|---|
 | `create_group` | `group_name` | `{MlsGroupInfo}` |
 | `send_group_message` | `group_id`, `content`, `priority <MessagePriority>?`, `reply_to_msg?` | `[]` (message ids). Group sends carry the configured application id: the per-send id is a 1:1 option today |
+| `send_group_message_with` | `group_id`, `content`, `options {GroupSendOptions}` | `[]` (message ids). `options.ephemeral` sends once to every member holding a live direct link (ADR 0032) |
 | `forward_message_to_group` | `original_message_json`, `group_id`, `priority <MessagePriority>?` | `[]` (message ids) |
 | `invite_to_group` | `group_id`, `invitee_user_id` | `null` |
 | `remove_from_group` | `group_id`, `member_id` | `null` |

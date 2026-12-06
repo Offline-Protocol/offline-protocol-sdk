@@ -1517,6 +1517,30 @@ pub struct SendMessageOptions {
     pub media_metadata: Option<MediaMetadata>,
     pub forward_info: Option<ForwardInfo>,
     pub app_label: Option<String>,
+    /// Send once over a live direct link, never retried (ADR 0032).
+    pub ephemeral: bool,
+}
+
+/// Options for `send_group_message_with`: the part of the core
+/// `GroupSendOptions` the bindings expose.
+#[derive(Debug, Clone, Default)]
+pub struct GroupSendOptions {
+    pub priority: Option<MessagePriority>,
+    pub reply_to_msg: Option<String>,
+    /// Send once to every member holding a live direct link, never
+    /// retried (ADR 0032).
+    pub ephemeral: bool,
+}
+
+impl From<GroupSendOptions> for offline_protocol::GroupSendOptions {
+    fn from(options: GroupSendOptions) -> Self {
+        Self {
+            priority: options.priority.map(Into::into),
+            reply_to_msg: options.reply_to_msg,
+            ephemeral: options.ephemeral,
+            ..Default::default()
+        }
+    }
 }
 
 /// Options for `send_media_rich`, mirroring the core `MediaSendOptions`.
@@ -3717,7 +3741,8 @@ impl OfflineProtocol {
     /// Rich send surface: like `send_message`, but accepting
     /// `SendMessageOptions`. Rich fields are sealed inside the MLS
     /// ciphertext for capable recipients and silently dropped otherwise —
-    /// never sent cleartext. Honors a forced transport like `send_message`.
+    /// never sent cleartext. Honors a forced transport like `send_message`,
+    /// except on an ephemeral send, which only a live direct link carries.
     pub fn send_message_rich(
         &self,
         recipient: String,
@@ -3738,7 +3763,14 @@ impl OfflineProtocol {
         let mut protocol = self.lock_inner()?;
 
         // Check if a transport is forced (bypasses DORS), same as send_message.
-        let forced = *self.read_forced_transport()?;
+        // Not for an ephemeral send: only the live direct link carries one,
+        // and the core refuses a forced transport on it, so honouring the
+        // session setting would refuse every ephemeral send while it is on.
+        let forced = if options.ephemeral {
+            None
+        } else {
+            *self.read_forced_transport()?
+        };
         let via_transport = forced.map(|forced_type| match forced_type {
             TransportType::Internet => CoreTransportType::Internet,
             TransportType::Ble => CoreTransportType::BLE,
@@ -3756,9 +3788,7 @@ impl OfflineProtocol {
             forward_info,
             via_transport,
             app_label: options.app_label,
-            // Ephemeral sends reach the browser binding only so far; the UDL
-            // record gains the field when a native binding needs it (ADR 0032).
-            ephemeral: false,
+            ephemeral: options.ephemeral,
             // The deprecated `app_id` alias exists for Rust callers; the UDL
             // field kept its position under the new name instead.
             ..Default::default()
@@ -7817,6 +7847,23 @@ impl OfflineProtocol {
             .map_err(map_send_error)
     }
 
+    /// Like `send_group_message`, with `GroupSendOptions`. With `ephemeral`
+    /// the frame goes once to every member holding a live direct link
+    /// (ADR 0032); with none linked it fails with `SendFailed` and nothing
+    /// was sent.
+    pub fn send_group_message_with(
+        &self,
+        group_id: String,
+        content: String,
+        options: GroupSendOptions,
+    ) -> Result<Vec<String>, ProtocolError> {
+        let mut guard = self.lock_inner()?;
+        guard
+            .send_group_message_with(&group_id, &content, options.into())
+            .map(|ids| ids.into_iter().map(|id| id.as_str().to_string()).collect())
+            .map_err(map_send_error)
+    }
+
     /// Forward a message to all members of a group with forwarding attribution.
     pub fn forward_message_to_group(
         &self,
@@ -10285,6 +10332,7 @@ mod tests {
             media_metadata: None,
             forward_info: None,
             app_label: Some(app_label.to_string()),
+            ephemeral: false,
         };
 
         let refused = protocol.send_message_rich(
@@ -10315,6 +10363,102 @@ mod tests {
             frame.app_id.as_str(),
             "other-app",
             "the FFI must hand the per-send id to the core"
+        );
+    }
+
+    #[test]
+    fn send_message_rich_hands_ephemeral_to_the_core_and_drops_the_forced_transport() {
+        // Reticulum takes a frame for anyone, so a reliable send through it
+        // succeeds with no direct link. An ephemeral one must not: only a
+        // live direct link carries it (ADR 0032).
+        let protocol = OfflineProtocol::new(create_reticulum_config()).unwrap();
+        protocol.start().unwrap();
+        protocol.reticulum_status_changed(true).unwrap();
+        protocol.force_transport(TransportType::Reticulum).unwrap();
+
+        let result = protocol.send_message_rich(
+            "recipient-peer".to_string(),
+            "ball at 3,4".to_string(),
+            SendMessageOptions {
+                priority: None,
+                reply_to_msg: None,
+                content_type: None,
+                reply_context: None,
+                media_metadata: None,
+                forward_info: None,
+                app_label: None,
+                ephemeral: true,
+            },
+        );
+        // SendFailed, not InvalidArgument: the forced transport was not
+        // passed on (the core refuses one on an ephemeral send), and the
+        // core refused for want of a link, so it saw `ephemeral`.
+        assert!(
+            matches!(result, Err(ProtocolError::SendFailed(ref m)) if m.contains("live direct link")),
+            "got {result:?}"
+        );
+        assert!(
+            protocol.reticulum_get_next_message().is_none(),
+            "an ephemeral send queues nothing"
+        );
+    }
+
+    #[test]
+    fn group_send_options_map_every_field_onto_the_core() {
+        let core: offline_protocol::GroupSendOptions = GroupSendOptions {
+            priority: Some(MessagePriority::High),
+            reply_to_msg: Some("parent".to_string()),
+            ephemeral: true,
+        }
+        .into();
+        assert!(matches!(
+            core.priority,
+            Some(offline_protocol_core::MessagePriority::High)
+        ));
+        assert_eq!(core.reply_to_msg.as_deref(), Some("parent"));
+        assert!(core.ephemeral);
+        assert!(core.content_type.is_none());
+        assert!(core.media_metadata.is_none());
+
+        let defaults: offline_protocol::GroupSendOptions = GroupSendOptions::default().into();
+        assert!(defaults.priority.is_none());
+        assert!(defaults.reply_to_msg.is_none());
+        assert!(!defaults.ephemeral);
+    }
+
+    #[test]
+    fn send_group_message_with_hands_ephemeral_to_the_core() {
+        // The core refuses a reply on an ephemeral group send before it
+        // looks the group up, so this refusal is only reachable when both
+        // fields crossed the FFI.
+        let protocol = OfflineProtocol::new(create_reticulum_config()).unwrap();
+        protocol.start().unwrap();
+        let result = protocol.send_group_message_with(
+            "no-such-group".to_string(),
+            "ball at 3,4".to_string(),
+            GroupSendOptions {
+                priority: None,
+                reply_to_msg: Some("parent".to_string()),
+                ephemeral: true,
+            },
+        );
+        assert!(
+            matches!(result, Err(ProtocolError::InvalidArgument(ref m)) if m.contains("ephemeral")),
+            "got {result:?}"
+        );
+        // The same reply without `ephemeral` is not refused for it.
+        let reliable = protocol.send_group_message_with(
+            "no-such-group".to_string(),
+            "hello".to_string(),
+            GroupSendOptions {
+                priority: None,
+                reply_to_msg: Some("parent".to_string()),
+                ephemeral: false,
+            },
+        );
+        assert!(
+            !matches!(reliable, Err(ProtocolError::InvalidArgument(ref m)) if m.contains("ephemeral")),
+            "got {reliable:?}"
         );
     }
 

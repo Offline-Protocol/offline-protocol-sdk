@@ -2,7 +2,8 @@
 /**
  * Behavioral tests for the per-send app label the rich sends hand to the
  * native module (`src/index.ts`), and for `appId`, its deprecated old name,
- * on the config and on each send.
+ * on the config and on each send. Also `ephemeral`, which, like the label,
+ * only the rich native method and the group send carry.
  *
  * Only the rich native methods carry `app_label`, and `sendMessage` and
  * `sendMedia` take the rich path only when one of a listed set of params is
@@ -192,6 +193,42 @@ test('a plain sendMessage stays on the plain native method', async () => {
   await newSdk().sendMessage({ recipient: RECIPIENT, content: 'hi' });
 
   assert.equal(theSend()[0], 'sendMessage');
+});
+
+test('an ephemeral sendMessage takes the rich path and carries ephemeral', async () => {
+  await newSdk().sendMessage({ recipient: RECIPIENT, content: 'at 3,4', ephemeral: true });
+
+  const [method, args] = theSend();
+  assert.equal(method, 'sendMessageRich', 'only the rich native method carries ephemeral');
+  assert.equal(args[4].ephemeral, true);
+});
+
+test('a rich send that is not ephemeral says so', async () => {
+  await newSdk().sendMessage({ recipient: RECIPIENT, content: 'hi', appLabel: 'other-app' });
+
+  assert.equal(theSend()[1][4].ephemeral, false);
+});
+
+test('ephemeral: false alone stays on the plain native method', async () => {
+  await newSdk().sendMessage({ recipient: RECIPIENT, content: 'hi', ephemeral: false });
+
+  assert.equal(theSend()[0], 'sendMessage');
+});
+
+// ---------------------------------------------------------------------------
+// meshSendGroupMessage
+// ---------------------------------------------------------------------------
+
+test('meshSendGroupMessage hands native ephemeral as its fifth argument', async () => {
+  nativeOverrides.meshSendGroupMessage = () => Promise.resolve(['a', 'b']);
+  await newSdk().meshSendGroupMessage('group-1', 'at 3,4', null, null, { ephemeral: true });
+  const [, args] = calls.find(([method]) => method === 'meshSendGroupMessage');
+  assert.deepEqual(args, ['group-1', 'at 3,4', null, null, true]);
+
+  calls.length = 0;
+  await newSdk().meshSendGroupMessage('group-1', 'hello');
+  const [, plain] = calls.find(([method]) => method === 'meshSendGroupMessage');
+  assert.deepEqual(plain, ['group-1', 'hello', null, null, false], 'the native arity is fixed');
 });
 
 // ---------------------------------------------------------------------------

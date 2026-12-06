@@ -324,7 +324,7 @@ const inviteeAddress = 'off1qysluvwl5922yctzd0u9gpr06gn3k7ldfvgtwgvn';
 await protocol.meshInviteToGroup(group.groupId, inviteeAddress);
 
 // Send an encrypted message to all members.
-// Signature: meshSendGroupMessage(groupId, content, priority?, replyToMsg?)
+// Signature: meshSendGroupMessage(groupId, content, priority?, replyToMsg?, options?)
 await protocol.meshSendGroupMessage(group.groupId, 'Hello group!');
 
 // List groups and fetch info.
@@ -339,7 +339,7 @@ In the **example React Native app**, **ProtocolProvider** wraps these in context
 | Method | Description |
 |--------|-------------|
 | `meshCreateGroup(name)` | Create group; creator is admin. Returns `MlsGroupInfo`. |
-| `meshSendGroupMessage(groupId, content, priority?, replyToMsg?)` | Send encrypted message to all members. |
+| `meshSendGroupMessage(groupId, content, priority?, replyToMsg?, options?)` | Send encrypted message to all members. `options.ephemeral` sends once over live direct links only (ADR 0032). |
 | `meshInviteToGroup(groupId, inviteeUserId)` | Invite member (admin); sends Welcome + Commit. |
 | `meshRemoveFromGroup(groupId, memberId)` | Remove member (admin). |
 | `meshLeaveGroup(groupId)` | Current user leaves the group. |
@@ -728,7 +728,7 @@ High-level group methods that handle MLS encryption and per-member fan-out autom
 |--------|-----------|-------------|
 | **meshCreateGroup** | `meshCreateGroup(groupName): Promise<MlsGroupInfo>` | Creates group; creator is admin. |
 | **meshInviteToGroup** | `meshInviteToGroup(groupId, inviteeUserId): Promise<void>` | Invites user (admin only); sends Welcome + Commit. |
-| **meshSendGroupMessage** | `meshSendGroupMessage(groupId, content, priority?, replyToMsg?): Promise<string[]>` | Sends encrypted message to all members. |
+| **meshSendGroupMessage** | `meshSendGroupMessage(groupId, content, priority?, replyToMsg?, options?): Promise<string[]>` | Sends encrypted message to all members. With `{ ephemeral: true }` it goes once to members holding a live direct link and is never retried (ADR 0032). |
 | **meshForwardMessageToGroup** | `meshForwardMessageToGroup(params): Promise<string[]>` | Forwards message to group with attribution. |
 | **meshGroupRichReadiness** | `meshGroupRichReadiness(groupId): Promise<GroupRichReadiness>` | Advisory pre-check: `{ ready, unknownMembers }` — whether a rich group send right now would seal its extras, and which members hold the gate closed. When a send's extras do drop, the `group_rich_extras_dropped` event fires (with `unknown_members`) and the SDK probes those members' capability automatically. |
 | **meshRemoveFromGroup** | `meshRemoveFromGroup(groupId, memberId): Promise<void>` | Removes member (admin only). |

@@ -3057,9 +3057,9 @@ class OfflineProtocolModule(reactContext: ReactApplicationContext) :
      * Send an MLS-encrypted message to all members of a mesh group.
      */
     @ReactMethod
-    fun meshSendGroupMessage(groupId: String, content: String, priority: String?, replyToMsg: String?, promise: Promise) {
+    fun meshSendGroupMessage(groupId: String, content: String, priority: String?, replyToMsg: String?, ephemeral: Boolean, promise: Promise) {
         try {
-            val messageIds = engineHost.meshSendGroupMessage(groupId, content, priority, replyToMsg)
+            val messageIds = engineHost.meshSendGroupMessage(groupId, content, priority, replyToMsg, ephemeral)
             val result = Arguments.createArray()
             messageIds.forEach { result.pushString(it) }
             promise.resolve(result)

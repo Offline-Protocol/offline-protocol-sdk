@@ -904,17 +904,23 @@ final class ProtocolEngineHost: TransportManagerDelegate {
         try requireProtocol().inviteToGroup(groupId: groupId, inviteeUserId: inviteeUserId)
     }
 
+    /// `ephemeral` sends once to every member holding a live direct link,
+    /// never retried (ADR 0032).
     func meshSendGroupMessage(
         groupId: String,
         content: String,
         priority: String?,
-        replyToMsg: String?
+        replyToMsg: String?,
+        ephemeral: Bool = false
     ) throws -> [String] {
-        try requireProtocol().sendGroupMessage(
+        try requireProtocol().sendGroupMessageWith(
             groupId: groupId,
             content: content,
-            priority: priority.flatMap { Self.messagePriority(fromString: $0) },
-            replyToMsg: replyToMsg
+            options: GroupSendOptions(
+                priority: priority.flatMap { Self.messagePriority(fromString: $0) },
+                replyToMsg: replyToMsg,
+                ephemeral: ephemeral
+            )
         )
     }
 

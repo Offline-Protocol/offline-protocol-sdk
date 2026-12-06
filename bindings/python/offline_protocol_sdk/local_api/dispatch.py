@@ -84,6 +84,7 @@ EXPOSED: frozenset[str] = frozenset(
         # groups
         "create_group",
         "send_group_message",
+        "send_group_message_with",
         "forward_message_to_group",
         "invite_to_group",
         "remove_from_group",
@@ -359,6 +360,7 @@ ID_RESULTS: frozenset[str] = frozenset(
         "send_media_rich",
         "send_file",
         "send_group_message",
+        "send_group_message_with",
         "forward_message_to_group",
         "services.discover_services",
         "services.send_service_request",

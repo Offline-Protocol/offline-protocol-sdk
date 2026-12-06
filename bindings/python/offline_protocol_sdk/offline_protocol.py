@@ -955,6 +955,8 @@ def _uniffi_check_api_checksums(lib):
         raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     if lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_send_group_message() != 11928:
         raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    if lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_send_group_message_with() != 21855:
+        raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     if lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_send_media() != 26391:
         raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     if lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_send_media_rich() != 17024:
@@ -1688,6 +1690,9 @@ _UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_send_f
 _UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_send_group_message.argtypes = (
 )
 _UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_send_group_message.restype = ctypes.c_uint16
+_UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_send_group_message_with.argtypes = (
+)
+_UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_send_group_message_with.restype = ctypes.c_uint16
 _UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_send_media.argtypes = (
 )
 _UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_send_media.restype = ctypes.c_uint16
@@ -3103,6 +3108,14 @@ _UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_send_group_m
     ctypes.POINTER(_UniffiRustCallStatus),
 )
 _UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_send_group_message.restype = _UniffiRustBuffer
+_UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_send_group_message_with.argtypes = (
+    ctypes.c_uint64,
+    _UniffiRustBuffer,
+    _UniffiRustBuffer,
+    _UniffiRustBuffer,
+    ctypes.POINTER(_UniffiRustCallStatus),
+)
+_UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_send_group_message_with.restype = _UniffiRustBuffer
 _UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_send_media.argtypes = (
     ctypes.c_uint64,
     _UniffiRustBuffer,
@@ -4873,6 +4886,135 @@ class _UniffiFfiConverterTypeGroupRichReadiness(_UniffiConverterRustBuffer):
     def write(value, buf):
         _UniffiFfiConverterBoolean.write(value.ready, buf)
         _UniffiFfiConverterSequenceString.write(value.unknown_members, buf)
+
+
+
+
+
+
+class MessagePriority(enum.Enum):
+    
+    LOW = 0
+    
+    MEDIUM = 1
+    
+    HIGH = 2
+    
+    CRITICAL = 3
+    
+
+
+class _UniffiFfiConverterTypeMessagePriority(_UniffiConverterRustBuffer):
+    @staticmethod
+    def read(buf):
+        variant = buf.read_i32()
+        if variant == 1:
+            return MessagePriority.LOW
+        if variant == 2:
+            return MessagePriority.MEDIUM
+        if variant == 3:
+            return MessagePriority.HIGH
+        if variant == 4:
+            return MessagePriority.CRITICAL
+        raise InternalError("Raw enum value doesn't match any cases")
+
+    @staticmethod
+    def check_lower(value):
+        if value == MessagePriority.LOW:
+            return
+        if value == MessagePriority.MEDIUM:
+            return
+        if value == MessagePriority.HIGH:
+            return
+        if value == MessagePriority.CRITICAL:
+            return
+        raise ValueError(value)
+
+    @staticmethod
+    def write(value, buf):
+        if value == MessagePriority.LOW:
+            buf.write_i32(1)
+        if value == MessagePriority.MEDIUM:
+            buf.write_i32(2)
+        if value == MessagePriority.HIGH:
+            buf.write_i32(3)
+        if value == MessagePriority.CRITICAL:
+            buf.write_i32(4)
+
+
+
+class _UniffiFfiConverterOptionalTypeMessagePriority(_UniffiConverterRustBuffer):
+    @classmethod
+    def check_lower(cls, value):
+        if value is not None:
+            _UniffiFfiConverterTypeMessagePriority.check_lower(value)
+
+    @classmethod
+    def write(cls, value, buf):
+        if value is None:
+            buf.write_u8(0)
+            return
+
+        buf.write_u8(1)
+        _UniffiFfiConverterTypeMessagePriority.write(value, buf)
+
+    @classmethod
+    def read(cls, buf):
+        flag = buf.read_u8()
+        if flag == 0:
+            return None
+        elif flag == 1:
+            return _UniffiFfiConverterTypeMessagePriority.read(buf)
+        else:
+            raise InternalError("Unexpected flag byte for optional type")
+
+@dataclass
+class GroupSendOptions:
+    def __init__(self, *, priority:typing.Optional[MessagePriority] = _DEFAULT, reply_to_msg:typing.Optional[str] = _DEFAULT, ephemeral:bool = False):
+        if priority is _DEFAULT:
+            self.priority = None
+        else:
+            self.priority = priority
+        if reply_to_msg is _DEFAULT:
+            self.reply_to_msg = None
+        else:
+            self.reply_to_msg = reply_to_msg
+        self.ephemeral = ephemeral
+        
+        
+
+    
+    def __str__(self):
+        return "GroupSendOptions(priority={}, reply_to_msg={}, ephemeral={})".format(self.priority, self.reply_to_msg, self.ephemeral)
+    def __eq__(self, other):
+        if self.priority != other.priority:
+            return False
+        if self.reply_to_msg != other.reply_to_msg:
+            return False
+        if self.ephemeral != other.ephemeral:
+            return False
+        return True
+
+class _UniffiFfiConverterTypeGroupSendOptions(_UniffiConverterRustBuffer):
+    @staticmethod
+    def read(buf):
+        return GroupSendOptions(
+            priority=_UniffiFfiConverterOptionalTypeMessagePriority.read(buf),
+            reply_to_msg=_UniffiFfiConverterOptionalString.read(buf),
+            ephemeral=_UniffiFfiConverterBoolean.read(buf),
+        )
+
+    @staticmethod
+    def check_lower(value):
+        _UniffiFfiConverterOptionalTypeMessagePriority.check_lower(value.priority)
+        _UniffiFfiConverterOptionalString.check_lower(value.reply_to_msg)
+        _UniffiFfiConverterBoolean.check_lower(value.ephemeral)
+
+    @staticmethod
+    def write(value, buf):
+        _UniffiFfiConverterOptionalTypeMessagePriority.write(value.priority, buf)
+        _UniffiFfiConverterOptionalString.write(value.reply_to_msg, buf)
+        _UniffiFfiConverterBoolean.write(value.ephemeral, buf)
 
 @dataclass
 class InternetMessage:
@@ -7127,87 +7269,6 @@ class _UniffiFfiConverterTypeReticulumMessage(_UniffiConverterRustBuffer):
 
 
 
-class MessagePriority(enum.Enum):
-    
-    LOW = 0
-    
-    MEDIUM = 1
-    
-    HIGH = 2
-    
-    CRITICAL = 3
-    
-
-
-class _UniffiFfiConverterTypeMessagePriority(_UniffiConverterRustBuffer):
-    @staticmethod
-    def read(buf):
-        variant = buf.read_i32()
-        if variant == 1:
-            return MessagePriority.LOW
-        if variant == 2:
-            return MessagePriority.MEDIUM
-        if variant == 3:
-            return MessagePriority.HIGH
-        if variant == 4:
-            return MessagePriority.CRITICAL
-        raise InternalError("Raw enum value doesn't match any cases")
-
-    @staticmethod
-    def check_lower(value):
-        if value == MessagePriority.LOW:
-            return
-        if value == MessagePriority.MEDIUM:
-            return
-        if value == MessagePriority.HIGH:
-            return
-        if value == MessagePriority.CRITICAL:
-            return
-        raise ValueError(value)
-
-    @staticmethod
-    def write(value, buf):
-        if value == MessagePriority.LOW:
-            buf.write_i32(1)
-        if value == MessagePriority.MEDIUM:
-            buf.write_i32(2)
-        if value == MessagePriority.HIGH:
-            buf.write_i32(3)
-        if value == MessagePriority.CRITICAL:
-            buf.write_i32(4)
-
-
-
-class _UniffiFfiConverterOptionalTypeMessagePriority(_UniffiConverterRustBuffer):
-    @classmethod
-    def check_lower(cls, value):
-        if value is not None:
-            _UniffiFfiConverterTypeMessagePriority.check_lower(value)
-
-    @classmethod
-    def write(cls, value, buf):
-        if value is None:
-            buf.write_u8(0)
-            return
-
-        buf.write_u8(1)
-        _UniffiFfiConverterTypeMessagePriority.write(value, buf)
-
-    @classmethod
-    def read(cls, buf):
-        flag = buf.read_u8()
-        if flag == 0:
-            return None
-        elif flag == 1:
-            return _UniffiFfiConverterTypeMessagePriority.read(buf)
-        else:
-            raise InternalError("Unexpected flag byte for optional type")
-
-
-
-
-
-
 class ContentType(enum.Enum):
     
     TEXT = 0
@@ -7326,7 +7387,7 @@ class _UniffiFfiConverterOptionalTypeContentType(_UniffiConverterRustBuffer):
 
 @dataclass
 class SendMessageOptions:
-    def __init__(self, *, priority:typing.Optional[MessagePriority] = _DEFAULT, reply_to_msg:typing.Optional[str] = _DEFAULT, content_type:typing.Optional[ContentType] = _DEFAULT, reply_context:typing.Optional[ReplyContext] = _DEFAULT, media_metadata:typing.Optional[MediaMetadata] = _DEFAULT, forward_info:typing.Optional[ForwardInfo] = _DEFAULT, app_label:typing.Optional[str] = _DEFAULT):
+    def __init__(self, *, priority:typing.Optional[MessagePriority] = _DEFAULT, reply_to_msg:typing.Optional[str] = _DEFAULT, content_type:typing.Optional[ContentType] = _DEFAULT, reply_context:typing.Optional[ReplyContext] = _DEFAULT, media_metadata:typing.Optional[MediaMetadata] = _DEFAULT, forward_info:typing.Optional[ForwardInfo] = _DEFAULT, app_label:typing.Optional[str] = _DEFAULT, ephemeral:bool = False):
         if priority is _DEFAULT:
             self.priority = None
         else:
@@ -7355,12 +7416,13 @@ class SendMessageOptions:
             self.app_label = None
         else:
             self.app_label = app_label
+        self.ephemeral = ephemeral
         
         
 
     
     def __str__(self):
-        return "SendMessageOptions(priority={}, reply_to_msg={}, content_type={}, reply_context={}, media_metadata={}, forward_info={}, app_label={})".format(self.priority, self.reply_to_msg, self.content_type, self.reply_context, self.media_metadata, self.forward_info, self.app_label)
+        return "SendMessageOptions(priority={}, reply_to_msg={}, content_type={}, reply_context={}, media_metadata={}, forward_info={}, app_label={}, ephemeral={})".format(self.priority, self.reply_to_msg, self.content_type, self.reply_context, self.media_metadata, self.forward_info, self.app_label, self.ephemeral)
     def __eq__(self, other):
         if self.priority != other.priority:
             return False
@@ -7376,6 +7438,8 @@ class SendMessageOptions:
             return False
         if self.app_label != other.app_label:
             return False
+        if self.ephemeral != other.ephemeral:
+            return False
         return True
 
 class _UniffiFfiConverterTypeSendMessageOptions(_UniffiConverterRustBuffer):
@@ -7389,6 +7453,7 @@ class _UniffiFfiConverterTypeSendMessageOptions(_UniffiConverterRustBuffer):
             media_metadata=_UniffiFfiConverterOptionalTypeMediaMetadata.read(buf),
             forward_info=_UniffiFfiConverterOptionalTypeForwardInfo.read(buf),
             app_label=_UniffiFfiConverterOptionalString.read(buf),
+            ephemeral=_UniffiFfiConverterBoolean.read(buf),
         )
 
     @staticmethod
@@ -7400,6 +7465,7 @@ class _UniffiFfiConverterTypeSendMessageOptions(_UniffiConverterRustBuffer):
         _UniffiFfiConverterOptionalTypeMediaMetadata.check_lower(value.media_metadata)
         _UniffiFfiConverterOptionalTypeForwardInfo.check_lower(value.forward_info)
         _UniffiFfiConverterOptionalString.check_lower(value.app_label)
+        _UniffiFfiConverterBoolean.check_lower(value.ephemeral)
 
     @staticmethod
     def write(value, buf):
@@ -7410,6 +7476,7 @@ class _UniffiFfiConverterTypeSendMessageOptions(_UniffiConverterRustBuffer):
         _UniffiFfiConverterOptionalTypeMediaMetadata.write(value.media_metadata, buf)
         _UniffiFfiConverterOptionalTypeForwardInfo.write(value.forward_info, buf)
         _UniffiFfiConverterOptionalString.write(value.app_label, buf)
+        _UniffiFfiConverterBoolean.write(value.ephemeral, buf)
 
 @dataclass
 class ServicePublishReport:
@@ -11830,6 +11897,8 @@ class OfflineProtocolProtocol(typing.Protocol):
         raise NotImplementedError
     def send_group_message(self, group_id: str,content: str,priority: typing.Optional[MessagePriority],reply_to_msg: typing.Optional[str]) -> typing.List[str]:
         raise NotImplementedError
+    def send_group_message_with(self, group_id: str,content: str,options: GroupSendOptions) -> typing.List[str]:
+        raise NotImplementedError
     def send_media(self, recipient: str,file_data: typing.List[int],file_name: str,content_type: ContentType,media_metadata: typing.Optional[MediaMetadata]) -> str:
         raise NotImplementedError
     def send_media_rich(self, recipient: str,file_data: typing.List[int],file_name: str,content_type: ContentType,options: MediaSendOptions) -> str:
@@ -14161,6 +14230,27 @@ class OfflineProtocol(OfflineProtocolProtocol):
             *_uniffi_lowered_args,
         )
         return _uniffi_lift_return(_uniffi_ffi_result)
+    def send_group_message_with(self, group_id: str,content: str,options: GroupSendOptions) -> typing.List[str]:
+        
+        _UniffiFfiConverterString.check_lower(group_id)
+
+        _UniffiFfiConverterString.check_lower(content)
+
+        _UniffiFfiConverterTypeGroupSendOptions.check_lower(options)
+        _uniffi_lowered_args = (
+            self._uniffi_clone_handle(),
+            _UniffiFfiConverterString.lower(group_id),
+            _UniffiFfiConverterString.lower(content),
+            _UniffiFfiConverterTypeGroupSendOptions.lower(options),
+        )
+        _uniffi_lift_return = _UniffiFfiConverterSequenceString.lift
+        _uniffi_error_converter = _UniffiFfiConverterTypeProtocolError
+        _uniffi_ffi_result = _uniffi_rust_call_with_error(
+            _uniffi_error_converter,
+            _UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_send_group_message_with,
+            *_uniffi_lowered_args,
+        )
+        return _uniffi_lift_return(_uniffi_ffi_result)
     def send_media(self, recipient: str,file_data: typing.List[int],file_name: str,content_type: ContentType,media_metadata: typing.Optional[MediaMetadata]) -> str:
         
         _UniffiFfiConverterString.check_lower(recipient)
@@ -15087,8 +15177,8 @@ def verify_identity_assertion(assertion: typing.List[int]) -> str:
 __all__ = [
     "InternalError",
     "OverflowPolicy",
-    "RelayPriority",
     "MessagePriority",
+    "RelayPriority",
     "ContentType",
     "SubscriptionMode",
     "SubscriptionState",
@@ -15119,6 +15209,7 @@ __all__ = [
     "ForwardInfo",
     "GatewayAddressDeclaration",
     "GroupRichReadiness",
+    "GroupSendOptions",
     "InternetMessage",
     "InviteInfo",
     "MediaMetadata",
