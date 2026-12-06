@@ -76,6 +76,16 @@ Questions about a release, or about upgrading to one? Ask in the
 
 ### Fixed
 
+- **A message to the phone beside you no longer waits behind copies carried
+  for someone out of range.** On Bluetooth LE and Wi-Fi Direct, frames
+  addressed to the connected peer now leave before frames that peer only
+  carries toward another recipient, with acknowledgements still first. Before,
+  every resend to an absent group member handed the neighbour a copy through
+  the same first-in-first-out queue, and a chat message between two adjacent
+  phones waited minutes behind them (#782). A carried frame gives way to at
+  most 16 direct frames, so the mesh still drains under steady direct traffic.
+  Wi-Fi Direct also gains the acknowledgement-first ordering Bluetooth LE
+  already had. No API or wire change.
 - **A group message sent through the relay keeps its delivery backstop across
   a process death.** A broadcast waiting for the relay's delivery report was
   tracked in memory only, so an app killed inside the report window (up to

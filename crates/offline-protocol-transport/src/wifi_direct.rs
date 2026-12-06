@@ -54,6 +54,7 @@
 //! ([`WifiDirectTransport::on_peer_discovered`], keyed by hardware address)
 //! is informational and never routed by.
 
+use crate::common::SendQueue;
 use crate::{Result, SharedCallback, Transport, TransportMetrics, TransportStatus, TransportType};
 use offline_protocol_core::time::SystemTime;
 use offline_protocol_core::{Message, MutexExt};
@@ -130,7 +131,7 @@ pub struct WifiDirectTransport {
     /// Received message queue
     receive_queue: Arc<Mutex<VecDeque<Message>>>,
     /// Send queue
-    send_queue: Arc<Mutex<VecDeque<(String, Message)>>>,
+    send_queue: Arc<Mutex<SendQueue>>,
     /// Transport metrics
     metrics: Arc<Mutex<TransportMetrics>>,
     /// Platform-specific handle (opaque pointer to Android WifiP2pManager)
@@ -154,7 +155,7 @@ impl WifiDirectTransport {
             peers: Arc::new(Mutex::new(HashMap::new())),
             connected_links: Arc::new(Mutex::new(HashMap::new())),
             receive_queue: Arc::new(Mutex::new(VecDeque::new())),
-            send_queue: Arc::new(Mutex::new(VecDeque::new())),
+            send_queue: Arc::new(Mutex::new(SendQueue::default())),
             metrics: Arc::new(Mutex::new(TransportMetrics::default())),
             platform_handle: Arc::new(Mutex::new(None)),
             on_messages_available: Arc::new(Mutex::new(None)),
@@ -363,7 +364,7 @@ impl Transport for WifiDirectTransport {
         }
         {
             let mut queue = self.send_queue.lock_or_recover();
-            queue.push_back((recipient, message.clone()));
+            queue.push(recipient, message.clone());
 
             // Update metrics
             let mut metrics = self.metrics.lock_or_recover();
@@ -398,7 +399,7 @@ impl Transport for WifiDirectTransport {
 
         {
             let mut queue = self.send_queue.lock_or_recover();
-            queue.push_back((peer_id.to_string(), message.clone()));
+            queue.push(peer_id.to_string(), message.clone());
 
             let mut metrics = self.metrics.lock_or_recover();
             metrics.queue_depth = queue.len();
@@ -945,5 +946,39 @@ mod tests {
             result.unwrap_err(),
             crate::Error::MessageTooLarge(_, _)
         ));
+    }
+
+    #[test]
+    fn frames_leave_as_acknowledgements_then_direct_then_carried() {
+        let transport = WifiDirectTransport::new("test-device");
+        transport.on_status_changed(TransportStatus::Available);
+        transport.on_peer_connected("bob");
+
+        let to = |recipient: &str| {
+            Message::new(
+                UserId::new("alice").unwrap(),
+                UserId::new(recipient).unwrap(),
+                AppId::new("test").unwrap(),
+                "hi",
+            )
+        };
+        let carried = to("carol");
+        let direct = to("bob");
+        let mut ack = to("bob");
+        ack.metadata.insert(
+            offline_protocol_sealed::ACK_FOR_KEY.to_string(),
+            "earlier".to_string(),
+        );
+
+        transport.send_to_peer("bob", &carried).unwrap();
+        transport.send(&direct).unwrap();
+        transport.send(&ack).unwrap();
+
+        let mut sent = Vec::new();
+        while let Some((peer, data)) = transport.get_next_message().unwrap() {
+            assert_eq!(peer, "bob");
+            sent.push(crate::common::deserialize_message(&data).unwrap().id);
+        }
+        assert_eq!(sent, vec![ack.id, direct.id, carried.id]);
     }
 }
