@@ -14894,3 +14894,162 @@ fn test_downgrade_keeps_record_when_copies_are_not_queued() {
         "A record whose copies were not queued must survive for the next launch"
     );
 }
+
+// ============================================================================
+// Removing a member retires the group messages queued for them (#782)
+// ============================================================================
+
+const REMOVED_FROM_GROUP: &str = "Recipient removed from group";
+
+/// The ids of every `message_failed` that names `reason`.
+fn failed_ids_with_reason(events: &Arc<Mutex<Vec<Event>>>, reason: &str) -> Vec<String> {
+    events
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|e| match e {
+            Event::MessageFailed {
+                message_id,
+                reason: r,
+                ..
+            } if r == reason => Some(message_id.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// `protocol`'s queued group message frames addressed to `member`.
+fn group_frame_ids_for(
+    protocol: &OfflineProtocol,
+    member: &str,
+) -> Vec<offline_protocol_core::MessageId> {
+    protocol
+        .outbox_messages()
+        .filter(|m| {
+            m.recipient.as_str() == member
+                && m.content.starts_with(internal_prefixes::GROUP_MLS_MSG)
+        })
+        .map(|m| m.id.clone())
+        .collect()
+}
+
+#[test]
+fn removing_a_member_retires_the_group_messages_queued_for_them() {
+    let (mut alice, _bob, group_id) = setup_alice_bob_charlie_group("Retire On Remove");
+    let charlie = id("charlie");
+
+    // Nothing is connected, so every frame below stays queued, as it does for
+    // a member who is out of range.
+    let sent = alice
+        .send_group_message(&group_id, "location", None, None)
+        .unwrap();
+    assert_eq!(sent.len(), 2, "one frame each for bob and charlie");
+    let for_charlie = group_frame_ids_for(&alice, &charlie);
+    let for_bob = group_frame_ids_for(&alice, &id("bob"));
+    assert_eq!((for_charlie.len(), for_bob.len()), (1, 1));
+
+    // What must survive: another group's frame and a direct frame, both to
+    // the member being removed.
+    let other_group = alice
+        .send_internal_message(
+            &charlie,
+            format!(
+                "{}{}",
+                internal_prefixes::GROUP_MLS_MSG,
+                serde_json::json!({"group_id": "group:other", "ciphertext": "", "epoch": 1})
+            ),
+            offline_protocol_core::MessagePriority::Medium,
+        )
+        .unwrap();
+    let direct = alice
+        .send_internal_message(
+            &charlie,
+            "a direct frame".to_string(),
+            offline_protocol_core::MessagePriority::Medium,
+        )
+        .unwrap();
+    for kept in [&other_group, &direct] {
+        assert!(alice.is_tracked_for_delivery(kept), "precondition: queued");
+    }
+
+    let events = collect_events(&mut alice);
+    alice.remove_from_group(&group_id, &charlie).unwrap();
+
+    assert!(
+        !alice.is_tracked_for_delivery(&for_charlie[0]),
+        "the removed member's group message must leave the retry queue, the ACK tracker \
+         and the outbox"
+    );
+    assert_eq!(
+        failed_ids_with_reason(&events, REMOVED_FROM_GROUP),
+        vec![for_charlie[0].as_str()],
+        "exactly the retired frame is reported failed"
+    );
+
+    assert!(
+        alice.is_tracked_for_delivery(&for_bob[0]),
+        "a remaining member's copy is untouched"
+    );
+    for kept in [&other_group, &direct] {
+        assert!(
+            alice.is_tracked_for_delivery(kept),
+            "another group's frame and a direct frame to the removed member are untouched"
+        );
+    }
+    assert!(
+        alice
+            .outbox_messages()
+            .any(|m| m.recipient.as_str() == charlie
+                && m.content
+                    .starts_with(internal_prefixes::GROUP_MEMBER_REMOVED)),
+        "the removal notice to the removed member must still be queued"
+    );
+    assert!(
+        alice
+            .outbox_messages()
+            .any(|m| m.recipient.as_str() == id("bob")
+                && m.content.starts_with(internal_prefixes::GROUP_MLS_COMMIT)),
+        "the removal commit to the remaining member must still be queued"
+    );
+}
+
+#[test]
+fn a_member_applying_a_removal_retires_its_own_queued_group_messages_for_them() {
+    let (alice, mut bob, group_id) = setup_alice_bob_charlie_group("Retire On Commit");
+    let charlie = id("charlie");
+    // Bob's cache from the fixture predates Charlie; read the MLS roster.
+    bob.refresh_group_members(&group_id).unwrap();
+
+    bob.send_group_message(&group_id, "location", None, None)
+        .unwrap();
+    let for_charlie = group_frame_ids_for(&bob, &charlie);
+    let for_alice = group_frame_ids_for(&bob, &id("alice"));
+    assert_eq!((for_charlie.len(), for_alice.len()), (1, 1));
+
+    // Alice (admin) removes Charlie, and Bob applies her commit.
+    let commit = {
+        let alice_mls = alice.mls_manager_for_testing().read().unwrap();
+        let gid = offline_protocol_mls::GroupId::new(&group_id).unwrap();
+        alice_mls.remove_group_member(&gid, &charlie).unwrap()
+    };
+    let frame = group_commit_frame(&commit, &group_id, "remove", Some(&charlie));
+    let events = collect_events(&mut bob);
+    bob.handle_group_mls_commit("remove-charlie-1", &id("alice"), &frame);
+    assert!(
+        !bob.group_mesh.members[&group_id].contains(&charlie),
+        "precondition: the commit applied"
+    );
+
+    assert!(
+        !bob.is_tracked_for_delivery(&for_charlie[0]),
+        "the applying member's own queued copy for the removed member must be retired"
+    );
+    assert_eq!(
+        failed_ids_with_reason(&events, REMOVED_FROM_GROUP),
+        vec![for_charlie[0].as_str()]
+    );
+    assert!(
+        bob.is_tracked_for_delivery(&for_alice[0]),
+        "a remaining member's copy is untouched"
+    );
+}

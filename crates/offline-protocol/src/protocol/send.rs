@@ -3821,6 +3821,97 @@ impl OfflineProtocol {
         entry
     }
 
+    /// Retires every group message frame of `group_id` still queued for
+    /// `member`, who has just left that group's roster, and reports each one
+    /// with a terminal `message_failed` (reason `"Recipient removed from
+    /// group"`). Returns how many it retired.
+    ///
+    /// Invariant: once a member is off a group's roster, this device holds no
+    /// group message of that group addressed to them. Without this, a member
+    /// removed while out of range kept every group message queued for them on
+    /// the retry ladder until the outbox lifetime ended it (a week by default,
+    /// which a restart can renew up to four weeks in total), each resend
+    /// handed to the nearest neighbour through the same send queue as live
+    /// traffic, and removal was the one action an application could take
+    /// about an absent member that changed nothing. Dropping them is the
+    /// chosen trade: a removed member who comes back misses the group messages
+    /// that were still waiting for them, rather than receiving the group's
+    /// traffic after they left it, and the application that holds each id is
+    /// told it failed.
+    ///
+    /// Called wherever a removal reaches this device's roster: by the admin
+    /// that removes (`remove_from_group`) and by every member that applies the
+    /// commit. Only `__GRP_MLS_MSG__` frames are retired, which carry the
+    /// application's group messages and the group's replication frames. The
+    /// removal notice addressed to the member is a different frame and is
+    /// queued after this runs, so it survives; so does anything else queued
+    /// for them, including another group's frames and their direct messages.
+    /// A frame queued for the member after a later re-add is untouched,
+    /// because this runs once, at the removal.
+    ///
+    /// The teardown is [`Self::forget_outbound_message`], not
+    /// [`Self::retire_undeliverable_message`]: nothing failed on the carrier,
+    /// and recording a delivery failure against it would lower the score of
+    /// the link the remaining members still use. A copy a carrier already holds
+    /// in its own send queue is beyond reach and goes out once.
+    pub(crate) fn retire_group_frames_for_removed_member(
+        &mut self,
+        group_id: &str,
+        member: &str,
+    ) -> usize {
+        /// The one field this needs from a frame's payload, so the ciphertext
+        /// is skipped rather than copied.
+        #[derive(serde::Deserialize)]
+        struct GroupScope {
+            group_id: String,
+        }
+
+        if member == self.local_id {
+            return 0;
+        }
+        let retired: Vec<(MessageId, u32, bool)> = self
+            .outbox
+            .values()
+            .filter(|entry| entry.message.recipient.as_str() == member)
+            .filter(|entry| {
+                entry
+                    .message
+                    .content
+                    .strip_prefix(internal_prefixes::GROUP_MLS_MSG)
+                    .and_then(|body| serde_json::from_str::<GroupScope>(body).ok())
+                    .is_some_and(|scope| scope.group_id == group_id)
+            })
+            .map(|entry| {
+                (
+                    entry.message.id.clone(),
+                    entry.attempt_count,
+                    entry.app_send,
+                )
+            })
+            .collect();
+        for (message_id, attempt_count, app_send) in &retired {
+            self.forget_outbound_message(message_id);
+            self.mesh_resend_generations.remove(message_id);
+            self.emit_settlement(
+                Event::message_failed(
+                    message_id.clone(),
+                    "Recipient removed from group",
+                    *attempt_count,
+                ),
+                *app_send,
+            );
+        }
+        if !retired.is_empty() {
+            info!(
+                group_id = %group_id,
+                member = %member,
+                retired = retired.len(),
+                "Retired the group messages queued for a member removed from the group"
+            );
+        }
+        retired.len()
+    }
+
     /// Settles the pending connection-request entry for `message_id` when a
     /// terminal drop occurs (max retries, outbox expiry, capacity eviction),
     /// returning the recipient the caller should emit
