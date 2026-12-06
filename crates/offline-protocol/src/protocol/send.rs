@@ -4473,6 +4473,72 @@ impl OfflineProtocol {
         Ok(next_retry_at)
     }
 
+    /// How long a resend that failed waits before the next attempt, for a
+    /// message whose next retry count is `retry_count`.
+    ///
+    /// The invariant: **a message that no carrier reaches waits at least the
+    /// rung its age implies**, so a restart costs it one attempt rather than
+    /// a climb up the whole ladder. The retry count lives only in the retry
+    /// queue, which a restart empties, and an outbox entry is persisted at
+    /// creation with no count, so without this every launch replayed 1 s,
+    /// 2 s, 4 s, ... for every message in the backlog at once. A festival
+    /// app with one member away for two days logged 1,291 resends in the
+    /// four minutes after a relaunch, about eight rungs for each of 170
+    /// messages, and each resend handed a copy to the one neighbour over
+    /// Bluetooth, ahead of the chat between the two phones side by side.
+    /// [`RetryConfig::rung_for_age`] turns the age, measured from
+    /// `first_sent_at`, which survives a restart, back into a rung.
+    ///
+    /// The count itself is left alone: it still says how many attempts this
+    /// process made, which is what `MessageRetrying` reports, and only the
+    /// wait follows the age.
+    ///
+    /// Two cases keep the plain ladder. A recipient some carrier reaches
+    /// failed for a reason that is not its absence (a full queue, a refused
+    /// write), and the next attempt should come soon; this is also what keeps
+    /// the receipt rule in `schedule_waiting_after_receipt`, which starts a
+    /// count over because the recipient just answered. And a message with no
+    /// outbox entry has no age to read.
+    ///
+    /// Entries whose wait comes from the floor are spread across the upper
+    /// half of it by their id. A restart fails a whole backlog within a few
+    /// seconds, and at the cap every one of them would otherwise be due at
+    /// the same instant, then again together on every later round. The
+    /// spread is fixed per message, so it does not drift back together.
+    ///
+    /// [`RetryConfig::rung_for_age`]: offline_protocol_reliability::RetryConfig::rung_for_age
+    pub(super) fn resend_delay_after_failure(&self, message: &Message, retry_count: u32) -> u64 {
+        let retry = &self.config.reliability.retry;
+        let ladder = retry.delay_for_retry(retry_count);
+        if self.can_reach_recipient(message.recipient.as_str()) {
+            return ladder;
+        }
+        let Some(first_sent_at) = self
+            .outbox
+            .get(&message.id)
+            .map(|entry| entry.first_sent_at)
+        else {
+            return ladder;
+        };
+        let age_ms = Utc::now()
+            .signed_duration_since(first_sent_at)
+            .num_milliseconds()
+            .max(0) as u64;
+        let rung = retry.rung_for_age(age_ms);
+        if rung <= retry_count {
+            return ladder;
+        }
+        let floor = retry.delay_for_retry(rung);
+        let spread = floor / 2;
+        let offset = if spread == 0 {
+            0
+        } else {
+            super::mesh_relay::MeshRelayGovernor::hash_of(&[&message.id.as_str()])
+                % spread.saturating_add(1)
+        };
+        floor.saturating_sub(offset).max(ladder)
+    }
+
     /// The mesh offer for a **resend**: the retry queue and both outbox
     /// flushes. A resend asks the same question a first send does, so it gets
     /// the same answer as [`Self::handle_send_success`] and

@@ -3058,7 +3058,13 @@ impl OfflineProtocol {
             }
             Err(e) => {
                 self.offer_resend_to_mesh(&message, false);
-                let _ = self.retry_queue.enqueue(message.clone(), attempt_count);
+                // The flush attempt was the one a restart or a reconnect owes
+                // this message; a failure waits out its age's rung, not 1 s
+                // (see `resend_delay_after_failure`).
+                let delay_ms = self.resend_delay_after_failure(&message, attempt_count);
+                let _ =
+                    self.retry_queue
+                        .enqueue_with_delay(message.clone(), attempt_count, delay_ms);
                 debug!(message_id = %message.id, error = %e, "Flush send failed, re-enqueued");
                 None
             }
@@ -4342,10 +4348,16 @@ impl OfflineProtocol {
                 }
                 Err(e) => {
                     self.offer_resend_to_mesh(&entry.message, false);
-                    // Re-enqueue with incremented retry count for backoff
-                    let next_retry_at = self
-                        .retry_queue
-                        .enqueue(entry.message.clone(), entry.retry_count + 1);
+                    // Re-enqueue with incremented retry count for backoff, the
+                    // wait floored by the message's age when no carrier reaches
+                    // its recipient (see `resend_delay_after_failure`).
+                    let next_count = entry.retry_count + 1;
+                    let delay_ms = self.resend_delay_after_failure(&entry.message, next_count);
+                    let next_retry_at = self.retry_queue.enqueue_with_delay(
+                        entry.message.clone(),
+                        next_count,
+                        delay_ms,
+                    );
 
                     if let Some(transport) = forced_transport.or(previous_transport) {
                         self.transport_manager.record_retry_failure(transport);

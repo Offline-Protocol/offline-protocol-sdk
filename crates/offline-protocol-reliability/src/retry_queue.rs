@@ -81,7 +81,38 @@ impl RetryConfig {
         let delay_ms = self.initial_delay_ms as f64 * factor;
         delay_ms.min(self.max_delay_ms as f64) as u64
     }
+
+    /// The rung a message `age_ms` old would be waiting out had it climbed the
+    /// ladder from its first send without interruption: the first rung `r`
+    /// whose cumulative wait, `delay_for_retry(0) + ... + delay_for_retry(r)`,
+    /// passes the age.
+    ///
+    /// The retry count lives only in memory, so a message that has been
+    /// failing for days restarts at rung 0 after every launch and climbs the
+    /// whole ladder again. Its age is the part of that history that survives,
+    /// and this turns it back into a rung. A fresh message is at rung 0.
+    ///
+    /// The first rung at `max_delay_ms` stands for every later one, since they
+    /// all wait the same, so the answer is small and the search is short.
+    /// Bounded at [`MAX_AGE_RUNG`] for configurations whose ladder never
+    /// reaches the cap. `delay_for_retry` of the result never exceeds
+    /// `max_delay_ms`.
+    pub fn rung_for_age(&self, age_ms: u64) -> u32 {
+        let mut waited: u64 = 0;
+        for rung in 0..MAX_AGE_RUNG {
+            let delay = self.delay_for_retry(rung);
+            waited = waited.saturating_add(delay);
+            if waited > age_ms || delay >= self.max_delay_ms {
+                return rung;
+            }
+        }
+        MAX_AGE_RUNG
+    }
 }
+
+/// The highest rung [`RetryConfig::rung_for_age`] returns. A default ladder
+/// reaches its cap at rung 9.
+pub const MAX_AGE_RUNG: u32 = 64;
 
 /// A message scheduled for retry.
 #[derive(Debug, Clone)]
@@ -425,6 +456,49 @@ mod tests {
         // documented perpetual-probe behavior unchanged. If a future change
         // flips the default, this fails and flags the silent regression.
         assert!(!RetryConfig::default().edge_driven_unreachable_dm);
+    }
+
+    #[test]
+    fn a_fresh_message_is_at_the_first_rung() {
+        let config = RetryConfig::default();
+        assert_eq!(config.rung_for_age(0), 0);
+        assert_eq!(config.rung_for_age(999), 0);
+        // One second in, the 1 s rung is spent and the 2 s one is next.
+        assert_eq!(config.rung_for_age(1_000), 1);
+        assert_eq!(config.rung_for_age(2_999), 1);
+        assert_eq!(config.rung_for_age(3_000), 2);
+    }
+
+    #[test]
+    fn an_old_message_is_at_the_cap_and_never_past_it() {
+        let config = RetryConfig::default();
+        let two_days = 2 * 24 * 60 * 60 * 1000;
+        let rung = config.rung_for_age(two_days);
+        assert_eq!(config.delay_for_retry(rung), config.max_delay_ms);
+        assert_eq!(rung, config.rung_for_age(u64::MAX));
+
+        // A small cap, as an application that lowered it would set.
+        let low_cap = RetryConfig {
+            max_delay_ms: 60_000,
+            ..Default::default()
+        };
+        for age_ms in [0, 1, 1_000, 59_999, 60_000, 3_600_000, two_days, u64::MAX] {
+            let rung = low_cap.rung_for_age(age_ms);
+            assert!(low_cap.delay_for_retry(rung) <= low_cap.max_delay_ms);
+        }
+    }
+
+    #[test]
+    fn a_ladder_that_never_reaches_its_cap_stops_at_the_bound() {
+        // A multiplier of 1 never grows the delay, so only the bound ends the
+        // search for an age past 64 rungs.
+        let flat = RetryConfig {
+            initial_delay_ms: 1_000,
+            backoff_multiplier: 1.0,
+            ..Default::default()
+        };
+        assert_eq!(flat.rung_for_age(u64::MAX), MAX_AGE_RUNG);
+        assert_eq!(flat.rung_for_age(10_500), 10);
     }
 
     #[test]

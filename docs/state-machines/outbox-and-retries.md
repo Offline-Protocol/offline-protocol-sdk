@@ -39,6 +39,11 @@ oldest first, when an acknowledgement or a give-up frees a slot. See
 largest backlog, and never fails a message awaiting its acknowledgement.** See
 [At outbox capacity](#at-outbox-capacity).
 
+**S7. A resend that no carrier reaches waits at least the rung the message's
+age implies, so a restart costs a backlog one attempt per message rather than
+a climb up the whole ladder.** See
+[A failed resend waits out its age](#a-failed-resend-waits-out-its-age).
+
 ## States
 
 ```mermaid
@@ -189,6 +194,46 @@ copy it dropped as a duplicate. In the 2026-10-19 volume test the sender logged
 ended up past its forward window (see
 [Session lifecycle](session-lifecycle.md)). The extension restarts the deadline
 without touching the send time the round-trip estimate reads.
+
+### A failed resend waits out its age
+
+**A resend that fails while no carrier reaches the recipient waits at least the
+rung the message would be on had it climbed the ladder since its first send.**
+The rung is the first one whose cumulative wait passes the message's age,
+measured from `first_sent_at`. A message sent a second ago is still at the
+bottom of the ladder; one sent two days ago waits the cap. Both failure paths
+apply it: the retry queue's, and the outbox flush that a restart and every
+reconnect run.
+
+The count is not what changes. It still counts the attempts this process
+made, which is what `MessageRetrying` reports, and `maxRetries` still does not
+bound it (no transport is not terminal). Only the wait follows the age.
+
+The failure this prevents is a restart replaying the ladder for a whole
+backlog at once. The retry count lives only in the retry queue, which a
+restart empties, and an outbox entry is persisted at creation with no count,
+so every restored message started again at one second and climbed 2, 4, 8 s
+and on, together. In a field report a three-person group sent a location
+update every 30 seconds while one member was away for two days: after a
+relaunch each of the two phones logged over 1,100 resends in four minutes,
+about eight rungs for each of 170 messages. Each resend also handed a copy to
+the one neighbour over Bluetooth, and a chat message between the two phones
+side by side waited behind them for minutes.
+
+The flush itself still sends at once, because a reconnect may be exactly what
+lets the backlog through. It is the attempt after a failed flush that waits.
+
+Two cases keep the plain ladder. A recipient some carrier reaches failed for
+another reason (a full queue, a refused write) and should be tried again soon.
+This is also what keeps the receipt rule intact: an acknowledgement from a
+recipient schedules its other waiting messages within one timeout and starts
+their counts over, because the recipient just answered, and the floor must not
+push them back out. A message with no outbox entry has no age to read.
+
+**Messages waiting on the floor are spread across the upper half of their
+rung, fixed per message id.** A restart fails a backlog within seconds, and at
+the cap every message would otherwise be due at the same instant on every
+round from then on.
 
 ## At the acknowledgement ceiling
 
@@ -585,6 +630,11 @@ On restore:
 3. Restoration of per-peer end-to-end capabilities MUST complete **before** the
    queued sends flush, or the flush emits downgraded envelopes to every
    established peer.
+4. Every restored entry is attempted once by the flush on `start()`, and a
+   failed attempt waits out the rung its age implies rather than restarting
+   the ladder (S7, [A failed resend waits out its age](#a-failed-resend-waits-out-its-age)).
+   The retry count is not persisted and comes back at zero; the age is what
+   carries the history across.
 
 Rules 1 and 2 read as one rule and are not. The restore drop requires both
 windows to have lapsed, while the in-process sweep drops on **either**. The

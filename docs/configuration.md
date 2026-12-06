@@ -631,7 +631,7 @@ config.service_subscriptions.lease_ms = 60_000;
 **Retry Config**:
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `maxRetries` | number | 10 | Max ACK retry attempts (transport retries are unlimited) |
+| `maxRetries` | number | 10 | Max ACK retry attempts. A send no carrier took retries without a limit, waiting at least the rung its age implies, until the outbox lifetime expires it ([Outbox and retries](state-machines/outbox-and-retries.md#a-failed-resend-waits-out-its-age)) |
 | `initialDelayMs` | number | 1000 | Initial retry delay |
 | `maxDelayMs` | number | 300000 | Max retry delay (5 min) |
 | `backoffMultiplier` | number | 2.0 | Backoff multiplier |

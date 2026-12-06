@@ -8892,6 +8892,142 @@ fn test_retry_failure_emits_message_retrying() {
     assert!(retrying.3 > 0);
 }
 
+/// A protocol whose only carrier refuses every send, with `count` messages to
+/// different recipients sent through it, so each sits in the outbox and the
+/// retry queue with nobody able to reach its recipient.
+fn protocol_with_unreachable_backlog(
+    initial_delay_ms: u64,
+    max_delay_ms: u64,
+    count: usize,
+) -> (OfflineProtocol, Vec<MessageId>) {
+    let mut config = create_test_config();
+    config.reliability.retry.initial_delay_ms = initial_delay_ms;
+    config.reliability.retry.max_delay_ms = max_delay_ms;
+    let mut protocol = OfflineProtocol::new(config).unwrap();
+    let flaky = FlakyTransport::fail_first(TransportType::BLE, u32::MAX);
+    protocol
+        .transport_manager_mut()
+        .add_transport(TransportType::BLE, Box::new(flaky));
+    protocol.start().unwrap();
+    let ids = (0..count)
+        .map(|i| {
+            protocol
+                .send_message(
+                    &format!("away-{i}"),
+                    "location",
+                    None::<MessagePriority>,
+                    None::<String>,
+                )
+                .unwrap()
+        })
+        .collect();
+    (protocol, ids)
+}
+
+#[test]
+fn a_young_unreachable_message_keeps_the_fast_ladder() {
+    let (protocol, ids) = protocol_with_unreachable_backlog(1_000, 300_000, 1);
+    let message = protocol.outbox[&ids[0]].message.clone();
+    for retry_count in 0..4 {
+        assert_eq!(
+            protocol.resend_delay_after_failure(&message, retry_count),
+            protocol
+                .config
+                .reliability
+                .retry
+                .delay_for_retry(retry_count),
+            "a message sent just now is not held back by its age"
+        );
+    }
+}
+
+#[test]
+fn an_old_unreachable_message_waits_its_age_rung_and_never_past_the_cap() {
+    let (mut protocol, ids) = protocol_with_unreachable_backlog(1_000, 300_000, 40);
+    for id in &ids {
+        protocol.outbox.get_mut(id).unwrap().first_sent_at = Utc::now() - ChronoDuration::days(2);
+    }
+    let max = protocol.config.reliability.retry.max_delay_ms;
+    let mut delays = std::collections::HashSet::new();
+    for id in &ids {
+        let message = protocol.outbox[id].message.clone();
+        // Restarted: the count is back at the bottom, the age is not.
+        let delay = protocol.resend_delay_after_failure(&message, 1);
+        assert!(
+            (max / 2..=max).contains(&delay),
+            "a two-day-old message waits in the upper half of the cap, got {delay} ms"
+        );
+        // Stable: the same message gets the same wait every round.
+        assert_eq!(delay, protocol.resend_delay_after_failure(&message, 1));
+        delays.insert(delay);
+    }
+    assert!(
+        delays.len() > ids.len() / 2,
+        "the backlog is spread across the rung, not due at one instant: {delays:?}"
+    );
+
+    // A count already past the age's rung keeps its own (capped) ladder.
+    let message = protocol.outbox[&ids[0]].message.clone();
+    assert_eq!(protocol.resend_delay_after_failure(&message, 30), max);
+
+    // A lowered cap is still the ceiling.
+    protocol.config.reliability.retry.max_delay_ms = 60_000;
+    for id in &ids {
+        let message = protocol.outbox[id].message.clone();
+        assert!(protocol.resend_delay_after_failure(&message, 0) <= 60_000);
+    }
+}
+
+#[test]
+fn a_restored_backlog_costs_about_one_resend_per_message() {
+    // The restart in the field report: a backlog for a member away for two
+    // days comes back with no retry counts, and every message used to climb
+    // the ladder from its first rung, all together. Shrunk to milliseconds:
+    // a 5 ms first rung and a 400 ms cap, watched for 600 ms. Climbing from
+    // the bottom that is six or seven resends a message (5, 10, 20, 40, 80,
+    // 160, 320); waiting out the age's rung it is one or two.
+    let count = crate::constants::FLUSH_BATCH_LIMIT + 10;
+    let (mut protocol, ids) = protocol_with_unreachable_backlog(5, 400, count);
+    for id in &ids {
+        protocol.outbox.get_mut(id).unwrap().first_sent_at = Utc::now() - ChronoDuration::days(2);
+    }
+    // What a restart leaves: outbox entries and nothing in the retry queue.
+    let _ = protocol.retry_queue_mut().drain_all();
+    assert_eq!(protocol.retry_queue_size(), 0);
+
+    let events: Arc<Mutex<Vec<Event>>> = Arc::new(Mutex::new(Vec::new()));
+    let events_handle = Arc::clone(&events);
+    protocol.on_event(move |event| {
+        events_handle.lock().unwrap().push(event);
+    });
+
+    // `start()` re-drives the restored outbox this way.
+    protocol.flush_outbox_all();
+    let deadline =
+        offline_protocol_core::time::Instant::now() + std::time::Duration::from_millis(600);
+    while offline_protocol_core::time::Instant::now() < deadline {
+        protocol.process_retry_queue().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+
+    let mut per_message: HashMap<String, usize> = HashMap::new();
+    for event in events.lock().unwrap().iter() {
+        if let Event::MessageRetrying { message_id, .. } = event {
+            *per_message.entry(message_id.clone()).or_default() += 1;
+        }
+    }
+    let total: usize = per_message.values().sum();
+    assert!(
+        per_message.values().all(|&n| n <= 3),
+        "no message climbs the ladder after a restart: {per_message:?}"
+    );
+    assert!(
+        total <= 2 * count + 10,
+        "about one resend per message in the window, got {total} for {count}"
+    );
+    assert_eq!(protocol.retry_queue_size(), count, "nothing is dropped");
+}
+
 #[test]
 fn test_unreachable_relay_verdict_emits_message_undeliverable_non_terminal() {
     // The relay's recipient_unreachable DeliveryError for a plain DM used
