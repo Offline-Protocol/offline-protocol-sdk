@@ -200,7 +200,7 @@ refusal that admits nobody:
 
 | Step | Check | Refusal reason |
 |------|-------|----------------|
-| 1 | The proof decodes | `invalid_request`, answered without a tag |
+| 1 | The proof decodes | `invalid_request`, reported but not answered |
 | 2 | The frame is signed by the sender's address | `invalid_request` |
 | 3 | The proof matches a code this device holds (constant-time) | `wrong_secret` |
 | 4 | That code is unspent, or was spent by this same sender | `already_used`, unless the sender spent it and was admitted, which gets no answer at all |
