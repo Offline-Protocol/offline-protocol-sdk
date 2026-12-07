@@ -408,6 +408,22 @@ other client's sessions too.
 | `get_group_roles` | `group_id` | object of user id to role |
 | `rename_group` | `group_id`, `new_name` | `null` |
 
+### Engine: device linking
+
+Device linking ([ADR 0040](../adr/0040-a-personal-space-links-one-users-devices.md))
+acts on the shared identity, as the group methods do: the personal space is
+the device's, not the connection's, and a link code a client issues admits a
+device every client then shares documents with.
+
+| Method | Params | Result |
+|---|---|---|
+| `create_personal_space` | | string (space id) |
+| `personal_space_id` | | string or `null` |
+| `create_device_link_code` | `ttl_secs #?` | string (link code) |
+| `link_device_with_code` | `code` | string (issuer address) |
+| `list_linked_devices` | | `[]` |
+| `unlink_device` | `device_address` | `null` |
+
 ### Engine: blocking
 
 | Method | Params | Result |

@@ -1563,9 +1563,13 @@ public protocol OfflineProtocolProtocol: AnyObject, Sendable {
     
     func closeFileStores() throws 
     
+    func createDeviceLinkCode(ttlSecs: UInt32?) throws  -> String
+    
     func createGroup(groupName: String) throws  -> MlsGroupInfo
     
     func createInvite(petname: String?, sign: Bool) throws  -> String
+    
+    func createPersonalSpace() throws  -> String
     
     func deriveUserIdFromPublicKey(publicKey: [UInt8])  -> String
     
@@ -1693,7 +1697,11 @@ public protocol OfflineProtocolProtocol: AnyObject, Sendable {
     
     func leaveGroup(groupId: String) throws 
     
+    func linkDeviceWithCode(code: String) throws  -> String
+    
     func listGroups() throws  -> [String]
+    
+    func listLinkedDevices() throws  -> [String]
     
     func localAddress()  -> String?
     
@@ -1756,6 +1764,8 @@ public protocol OfflineProtocolProtocol: AnyObject, Sendable {
     func notifyAppState(state: AppState) 
     
     func pause() throws 
+    
+    func personalSpaceId()  -> String?
     
     func pollEvent()  -> String?
     
@@ -1888,6 +1898,8 @@ public protocol OfflineProtocolProtocol: AnyObject, Sendable {
     func telemetryStats()  -> TelemetryStats?
     
     func unblockUser(userId: String) throws 
+    
+    func unlinkDevice(deviceAddress: String) throws 
     
     func updateAckConfig(config: AckConfig) throws 
     
@@ -2190,6 +2202,16 @@ open func closeFileStores()throws   {try rustCallWithError(FfiConverterTypeProto
 }
 }
     
+open func createDeviceLinkCode(ttlSecs: UInt32?)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeProtocolError_lift) {
+        uniffiCallStatus in
+    uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_create_device_link_code(
+            self.uniffiCloneHandle(),
+        FfiConverterOptionUInt32.lower(ttlSecs),uniffiCallStatus
+    )
+})
+}
+    
 open func createGroup(groupName: String)throws  -> MlsGroupInfo  {
     return try  FfiConverterTypeMlsGroupInfo_lift(try rustCallWithError(FfiConverterTypeProtocolError_lift) {
         uniffiCallStatus in
@@ -2207,6 +2229,15 @@ open func createInvite(petname: String?, sign: Bool)throws  -> String  {
             self.uniffiCloneHandle(),
         FfiConverterOptionString.lower(petname),
         FfiConverterBool.lower(sign),uniffiCallStatus
+    )
+})
+}
+    
+open func createPersonalSpace()throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeProtocolError_lift) {
+        uniffiCallStatus in
+    uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_create_personal_space(
+            self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
 }
@@ -2804,10 +2835,29 @@ open func leaveGroup(groupId: String)throws   {try rustCallWithError(FfiConverte
 }
 }
     
+open func linkDeviceWithCode(code: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeProtocolError_lift) {
+        uniffiCallStatus in
+    uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_link_device_with_code(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(code),uniffiCallStatus
+    )
+})
+}
+    
 open func listGroups()throws  -> [String]  {
     return try  FfiConverterSequenceString.lift(try rustCallWithError(FfiConverterTypeProtocolError_lift) {
         uniffiCallStatus in
     uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_list_groups(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+open func listLinkedDevices()throws  -> [String]  {
+    return try  FfiConverterSequenceString.lift(try rustCallWithError(FfiConverterTypeProtocolError_lift) {
+        uniffiCallStatus in
+    uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_list_linked_devices(
             self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
@@ -3105,6 +3155,15 @@ open func pause()throws   {try rustCallWithError(FfiConverterTypeProtocolError_l
             self.uniffiCloneHandle(),uniffiCallStatus
     )
 }
+}
+    
+open func personalSpaceId() -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_personal_space_id(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
 }
     
 open func pollEvent() -> String?  {
@@ -3769,6 +3828,15 @@ open func unblockUser(userId: String)throws   {try rustCallWithError(FfiConverte
     uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_unblock_user(
             self.uniffiCloneHandle(),
         FfiConverterString.lower(userId),uniffiCallStatus
+    )
+}
+}
+    
+open func unlinkDevice(deviceAddress: String)throws   {try rustCallWithError(FfiConverterTypeProtocolError_lift) {
+        uniffiCallStatus in
+    uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_unlink_device(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(deviceAddress),uniffiCallStatus
     )
 }
 }
@@ -12340,10 +12408,16 @@ private let initializationResult: InitializationResult = {
     if (uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_close_file_stores() != 57369) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_create_device_link_code() != 51879) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_create_group() != 13199) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_create_invite() != 21745) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_create_personal_space() != 65200) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_derive_user_id_from_public_key() != 46701) {
@@ -12535,7 +12609,13 @@ private let initializationResult: InitializationResult = {
     if (uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_leave_group() != 13144) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_link_device_with_code() != 63593) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_list_groups() != 26113) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_list_linked_devices() != 45096) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_local_address() != 54626) {
@@ -12629,6 +12709,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_pause() != 2754) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_personal_space_id() != 13801) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_poll_event() != 2150) {
@@ -12827,6 +12910,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_unblock_user() != 52650) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_unlink_device() != 21446) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_update_ack_config() != 50568) {

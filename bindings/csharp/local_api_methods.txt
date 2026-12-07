@@ -18,8 +18,10 @@ cancel_connection_request
 cancel_file_transfer
 close_fast_link
 close_file_stores
+create_device_link_code
 create_group
 create_invite
+create_personal_space
 data.attachment_hash
 data.counter_increment
 data.counter_value
@@ -106,7 +108,9 @@ is_mls_initialized
 is_relay
 is_user_blocked
 leave_group
+link_device_with_code
 list_groups
+list_linked_devices
 mls_clear_pending_welcome
 mls_create_session
 mls_decrypt
@@ -137,6 +141,7 @@ nostr_send_failed_with_reason
 nostr_status_changed
 parse_invite
 pause
+personal_space_id
 process
 process_file_chunk
 protocol_lock_diagnostics
@@ -212,6 +217,7 @@ sign_data_bytes
 telemetry_install_id
 telemetry_stats
 unblock_user
+unlink_device
 update_ack_config
 update_dedup_config
 update_dors_config

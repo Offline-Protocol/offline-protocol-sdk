@@ -21,8 +21,10 @@ public interface OfflineProtocolInterface {
     public void cancelFileTransfer(java.lang.String fileId) throws ProtocolException;
     public boolean closeFastLink(java.lang.String peerId);
     public void closeFileStores() throws ProtocolException;
+    public java.lang.String createDeviceLinkCode(java.lang.Integer ttlSecs) throws ProtocolException;
     public MlsGroupInfo createGroup(java.lang.String groupName) throws ProtocolException;
     public java.lang.String createInvite(java.lang.String petname, boolean sign) throws ProtocolException;
+    public java.lang.String createPersonalSpace() throws ProtocolException;
     public java.lang.String deriveUserIdFromPublicKey(java.util.List<java.lang.Byte> publicKey);
     public void disableTelemetry() throws ProtocolException;
     public void emitTestEvent();
@@ -86,7 +88,9 @@ public interface OfflineProtocolInterface {
     public boolean isRelay();
     public boolean isUserBlocked(java.lang.String userId) throws ProtocolException;
     public void leaveGroup(java.lang.String groupId) throws ProtocolException;
+    public java.lang.String linkDeviceWithCode(java.lang.String code) throws ProtocolException;
     public java.util.List<java.lang.String> listGroups() throws ProtocolException;
+    public java.util.List<java.lang.String> listLinkedDevices() throws ProtocolException;
     public java.lang.String localAddress();
     public void mlsClearPendingWelcome(java.lang.String otherUserId) throws ProtocolException;
     public MlsWelcomeMessage mlsCreateSession(java.lang.String otherUserId) throws ProtocolException;
@@ -118,6 +122,7 @@ public interface OfflineProtocolInterface {
     public void nostrStatusChanged(boolean isConnected) throws ProtocolException;
     public void notifyAppState(AppState state);
     public void pause() throws ProtocolException;
+    public java.lang.String personalSpaceId();
     public java.lang.String pollEvent();
     public void process() throws ProtocolException;
     public void processFileChunk(java.lang.String fileId, int chunkIndex, int totalChunks, long fileSize, java.lang.String fileName, java.lang.String fileChecksum, java.util.List<java.lang.Byte> data) throws ProtocolException;
@@ -184,6 +189,7 @@ public interface OfflineProtocolInterface {
     public java.lang.String telemetryInstallId();
     public TelemetryStats telemetryStats();
     public void unblockUser(java.lang.String userId) throws ProtocolException;
+    public void unlinkDevice(java.lang.String deviceAddress) throws ProtocolException;
     public void updateAckConfig(AckConfig config) throws ProtocolException;
     public void updateDedupConfig(DedupConfig config) throws ProtocolException;
     public void updateDorsConfig(DorsConfig config) throws ProtocolException;

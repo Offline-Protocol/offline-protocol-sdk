@@ -1005,9 +1005,13 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_close_file_stores(
     ): Int
+    external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_create_device_link_code(
+    ): Int
     external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_create_group(
     ): Int
     external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_create_invite(
+    ): Int
+    external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_create_personal_space(
     ): Int
     external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_derive_user_id_from_public_key(
     ): Int
@@ -1135,7 +1139,11 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_leave_group(
     ): Int
+    external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_link_device_with_code(
+    ): Int
     external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_list_groups(
+    ): Int
+    external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_list_linked_devices(
     ): Int
     external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_local_address(
     ): Int
@@ -1198,6 +1206,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_notify_app_state(
     ): Int
     external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_pause(
+    ): Int
+    external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_personal_space_id(
     ): Int
     external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_poll_event(
     ): Int
@@ -1330,6 +1340,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_telemetry_stats(
     ): Int
     external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_unblock_user(
+    ): Int
+    external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_unlink_device(
     ): Int
     external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_update_ack_config(
     ): Int
@@ -1594,9 +1606,13 @@ internal object UniffiLib {
     ): Byte
     external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_close_file_stores(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_create_device_link_code(`ptr`: Long,`ttlSecs`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_create_group(`ptr`: Long,`groupName`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_create_invite(`ptr`: Long,`petname`: RustBuffer.ByValue,`sign`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_create_personal_space(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_derive_user_id_from_public_key(`ptr`: Long,`publicKey`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1724,7 +1740,11 @@ internal object UniffiLib {
     ): Byte
     external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_leave_group(`ptr`: Long,`groupId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_link_device_with_code(`ptr`: Long,`code`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_list_groups(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_list_linked_devices(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_local_address(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1788,6 +1808,8 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_pause(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_personal_space_id(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_poll_event(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_process(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1919,6 +1941,8 @@ internal object UniffiLib {
     external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_telemetry_stats(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_unblock_user(`ptr`: Long,`userId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_unlink_device(`ptr`: Long,`deviceAddress`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_update_ack_config(`ptr`: Long,`config`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
@@ -2321,10 +2345,16 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_close_file_stores() and 0xFFFF) != 57369) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_create_device_link_code() and 0xFFFF) != 51879) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_create_group() and 0xFFFF) != 13199) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_create_invite() and 0xFFFF) != 21745) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_create_personal_space() and 0xFFFF) != 65200) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_derive_user_id_from_public_key() and 0xFFFF) != 46701) {
@@ -2516,7 +2546,13 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_leave_group() and 0xFFFF) != 13144) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_link_device_with_code() and 0xFFFF) != 63593) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_list_groups() and 0xFFFF) != 26113) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_list_linked_devices() and 0xFFFF) != 45096) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_local_address() and 0xFFFF) != 54626) {
@@ -2610,6 +2646,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_pause() and 0xFFFF) != 2754) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_personal_space_id() and 0xFFFF) != 13801) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_poll_event() and 0xFFFF) != 2150) {
@@ -2808,6 +2847,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_unblock_user() and 0xFFFF) != 52650) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_unlink_device() and 0xFFFF) != 21446) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_update_ack_config() and 0xFFFF) != 50568) {
@@ -4886,9 +4928,13 @@ public interface OfflineProtocolInterface {
     
     fun `closeFileStores`()
     
+    fun `createDeviceLinkCode`(`ttlSecs`: kotlin.UInt?): kotlin.String
+    
     fun `createGroup`(`groupName`: kotlin.String): MlsGroupInfo
     
     fun `createInvite`(`petname`: kotlin.String?, `sign`: kotlin.Boolean): kotlin.String
+    
+    fun `createPersonalSpace`(): kotlin.String
     
     fun `deriveUserIdFromPublicKey`(`publicKey`: List<kotlin.UByte>): kotlin.String
     
@@ -5016,7 +5062,11 @@ public interface OfflineProtocolInterface {
     
     fun `leaveGroup`(`groupId`: kotlin.String)
     
+    fun `linkDeviceWithCode`(`code`: kotlin.String): kotlin.String
+    
     fun `listGroups`(): List<kotlin.String>
+    
+    fun `listLinkedDevices`(): List<kotlin.String>
     
     fun `localAddress`(): kotlin.String?
     
@@ -5079,6 +5129,8 @@ public interface OfflineProtocolInterface {
     fun `notifyAppState`(`state`: AppState)
     
     fun `pause`()
+    
+    fun `personalSpaceId`(): kotlin.String?
     
     fun `pollEvent`(): kotlin.String?
     
@@ -5211,6 +5263,8 @@ public interface OfflineProtocolInterface {
     fun `telemetryStats`(): TelemetryStats?
     
     fun `unblockUser`(`userId`: kotlin.String)
+    
+    fun `unlinkDevice`(`deviceAddress`: kotlin.String)
     
     fun `updateAckConfig`(`config`: AckConfig)
     
@@ -5655,6 +5709,21 @@ open class OfflineProtocol: Disposable, AutoCloseable, OfflineProtocolInterface
     
 
     
+    @Throws(ProtocolException::class)override fun `createDeviceLinkCode`(`ttlSecs`: kotlin.UInt?): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(ProtocolException) { _status ->
+    UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_create_device_link_code(
+        it,
+        
+        FfiConverterOptionalUInt.lower(`ttlSecs`),_status)
+}
+    }
+    )
+    }
+    
+
+    
     @Throws(ProtocolException::class)override fun `createGroup`(`groupName`: kotlin.String): MlsGroupInfo {
             return FfiConverterTypeMlsGroupInfo.lift(
     callWithHandle {
@@ -5679,6 +5748,20 @@ open class OfflineProtocol: Disposable, AutoCloseable, OfflineProtocolInterface
         
         FfiConverterOptionalString.lower(`petname`),
         FfiConverterBoolean.lower(`sign`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(ProtocolException::class)override fun `createPersonalSpace`(): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(ProtocolException) { _status ->
+    UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_create_personal_space(
+        it,
+        _status)
 }
     }
     )
@@ -6559,11 +6642,40 @@ open class OfflineProtocol: Disposable, AutoCloseable, OfflineProtocolInterface
     
 
     
+    @Throws(ProtocolException::class)override fun `linkDeviceWithCode`(`code`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(ProtocolException) { _status ->
+    UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_link_device_with_code(
+        it,
+        
+        FfiConverterString.lower(`code`),_status)
+}
+    }
+    )
+    }
+    
+
+    
     @Throws(ProtocolException::class)override fun `listGroups`(): List<kotlin.String> {
             return FfiConverterSequenceString.lift(
     callWithHandle {
     uniffiRustCallWithError(ProtocolException) { _status ->
     UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_list_groups(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(ProtocolException::class)override fun `listLinkedDevices`(): List<kotlin.String> {
+            return FfiConverterSequenceString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(ProtocolException) { _status ->
+    UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_list_linked_devices(
         it,
         _status)
 }
@@ -7005,6 +7117,19 @@ open class OfflineProtocol: Disposable, AutoCloseable, OfflineProtocolInterface
 }
     }
     
+    
+
+    override fun `personalSpaceId`(): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_personal_space_id(
+        it,
+        _status)
+}
+    }
+    )
+    }
     
 
     override fun `pollEvent`(): kotlin.String? {
@@ -7972,6 +8097,20 @@ open class OfflineProtocol: Disposable, AutoCloseable, OfflineProtocolInterface
         it,
         
         FfiConverterString.lower(`userId`),_status)
+}
+    }
+    
+    
+
+    
+    @Throws(ProtocolException::class)override fun `unlinkDevice`(`deviceAddress`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(ProtocolException) { _status ->
+    UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_unlink_device(
+        it,
+        
+        FfiConverterString.lower(`deviceAddress`),_status)
 }
     }
     
