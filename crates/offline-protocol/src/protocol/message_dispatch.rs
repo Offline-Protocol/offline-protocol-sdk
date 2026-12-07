@@ -3,13 +3,14 @@
 use super::session::{Corroboration, SESSION_CORROBORATED};
 use super::{
     base64_decode, internal_prefixes, lock_shared_state, ConnectionAcceptedPayload,
-    ConnectionRequestPayload, GroupCreatedPayload, GroupErrorPayload, GroupInfoPayload,
-    GroupMemberAddedPayload, GroupMemberRemovedPayload, GroupMessageReceivedPayload,
-    InternalMessageResult, KeyPackagePayload, OfflineProtocol, PeerCapabilities, PresencePayload,
-    ReadReceiptPayload, ReceivedKeyPackage, TypingIndicatorPayload, UserGroupsPayload,
-    DATA_CUSTODY_V1, DATA_GROUP_BLOB_V1, DATA_GROUP_V1, DATA_INTEREST_V1, DATA_MEDIA_V1,
-    DATA_SYNC_V1, DATA_TOMBSTONE_V1, MAX_KEY_PACKAGE_LIFETIME_MS, MAX_KEY_PACKAGE_SENT_TO,
-    MAX_PENDING_KEY_PACKAGES, MAX_READ_RECEIPT_IDS, MLS_ENVELOPE_COMPACT_V1, RICH_PAYLOAD_V1,
+    ConnectionRejectedPayload, ConnectionRequestPayload, GroupCreatedPayload, GroupErrorPayload,
+    GroupInfoPayload, GroupMemberAddedPayload, GroupMemberRemovedPayload,
+    GroupMessageReceivedPayload, InternalMessageResult, KeyPackagePayload, OfflineProtocol,
+    PeerCapabilities, PresencePayload, ReadReceiptPayload, ReceivedKeyPackage,
+    TypingIndicatorPayload, UserGroupsPayload, DATA_CUSTODY_V1, DATA_GROUP_BLOB_V1, DATA_GROUP_V1,
+    DATA_INTEREST_V1, DATA_MEDIA_V1, DATA_SYNC_V1, DATA_TOMBSTONE_V1, MAX_KEY_PACKAGE_LIFETIME_MS,
+    MAX_KEY_PACKAGE_SENT_TO, MAX_PENDING_KEY_PACKAGES, MAX_READ_RECEIPT_IDS,
+    MLS_ENVELOPE_COMPACT_V1, RICH_PAYLOAD_V1,
 };
 use crate::events::{DecryptionFailureCode, Event, SecurityWarningCode};
 use crate::mls_observability::{DecryptionFailureKind, MlsErrorCategory, MlsOperationContext};
@@ -2067,16 +2068,26 @@ impl OfflineProtocol {
     }
 
     /// Handles a connection rejected message.
-    pub(crate) fn handle_connection_rejected(&mut self, sender: &str) {
+    ///
+    /// A rejection naming a device link request (ADR 0040) answers that
+    /// request alone: it settles no contact request and is never reported
+    /// as `connection_rejected`. Anything after the prefix that does not
+    /// parse is read as an ordinary rejection, as every build before the
+    /// payload did.
+    pub(crate) fn handle_connection_rejected(&mut self, sender: &str, data: &str) {
+        let payload = if data.is_empty() {
+            ConnectionRejectedPayload::default()
+        } else {
+            serde_json::from_str(data).unwrap_or_default()
+        };
+        if let Some(tag) = payload.device_link.as_deref() {
+            self.take_device_link_refusal(sender, tag);
+            return;
+        }
         // Same settlement rule as handle_connection_accepted: the peer
         // answered, so the tracked request toward them is resolved.
         self.pending_connection_requests
             .retain(|_, p| p.recipient != sender);
-        // The answer to a device link attempt is reported as that.
-        if self.take_device_link_refusal(sender) {
-            info!(sender = %sender, "Device link request refused");
-            return;
-        }
         info!(sender = %sender, "Connection request rejected");
         if let Ok(state) = lock_shared_state(&self.shared_state) {
             state.emit_event(Event::connection_rejected(sender.to_string()));
@@ -2395,14 +2406,17 @@ impl OfflineProtocol {
                         }
                     }
                     // A notice older than our membership is about a removal
-                    // we have since been added back after: our epoch passed
-                    // the removal's when the re-add's Welcome put us at a
-                    // later one. Tearing down on it would leave us out of a
-                    // group every other member still lists us in.
+                    // we have since been added back after: the re-add's
+                    // Welcome joined us at a later epoch than the removal's.
+                    // Tearing down on it would leave us out of a group every
+                    // other member still lists us in. Judged on the epoch we
+                    // joined at, never the current one: a removed member
+                    // that kept committing on its own stale view is past the
+                    // removal's epoch too, and must still hear it.
                     if let Some(removed_at) = payload.epoch {
                         if self
-                            .group_epoch(&payload.group_id)
-                            .is_ok_and(|ours| ours > removed_at)
+                            .group_joined_epoch(&payload.group_id)
+                            .is_some_and(|joined| joined > removed_at)
                         {
                             info!(
                                 group_id = %payload.group_id,

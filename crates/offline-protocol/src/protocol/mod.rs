@@ -3785,11 +3785,8 @@ impl OfflineProtocol {
         }
 
         // Handle connection rejected messages
-        if content
-            .strip_prefix(internal_prefixes::CONN_REJECT)
-            .is_some()
-        {
-            self.handle_connection_rejected(sender);
+        if let Some(data) = content.strip_prefix(internal_prefixes::CONN_REJECT) {
+            self.handle_connection_rejected(sender, data);
             return Some(InternalMessageResult::Consumed);
         }
 

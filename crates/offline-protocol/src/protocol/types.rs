@@ -1369,6 +1369,17 @@ pub(crate) struct ConnectionRequestPayload {
     pub(crate) device_link: Option<super::device_link::DeviceLinkRequest>,
 }
 
+/// Payload a connection rejection may carry after its prefix. An ordinary
+/// rejection carries none, and every build reads the prefix alone, so a
+/// build that predates this reads a tagged one as an ordinary rejection.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub(crate) struct ConnectionRejectedPayload {
+    /// Present when the rejection refuses a device link request
+    /// (ADR 0040): the refusal tag of the request it answers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) device_link: Option<String>,
+}
+
 /// Payload for a connection accepted message.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct ConnectionAcceptedPayload {

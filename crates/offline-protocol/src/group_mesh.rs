@@ -5722,6 +5722,19 @@ impl OfflineProtocol {
         Ok(info.epoch)
     }
 
+    /// The epoch at which this device last joined `group_id` from a
+    /// Welcome. `None` when it created the group, joined it before the epoch
+    /// was recorded, or the group's metadata cannot be read.
+    pub(crate) fn group_joined_epoch(&self, group_id: &str) -> Option<u64> {
+        let gid = offline_protocol_mls::GroupId::new(group_id).ok()?;
+        self.read_mls_guard()
+            .ok()?
+            .get_group_metadata(&gid)
+            .ok()
+            .flatten()?
+            .joined_at_epoch
+    }
+
     /// Whether `sender` is on the roster of `group_id`. False when the roster
     /// cannot be read: an unanswered frame is resent, a wrong answer is not.
     fn is_group_roster_member(&mut self, group_id: &str, sender: &str) -> bool {

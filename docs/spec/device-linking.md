@@ -51,7 +51,7 @@ sealed by the state record key. It holds:
 
 - `space_id`: the group, when the device is in one;
 - `pending_links`: the link attempts the device is waiting on, each an
-  issuer address, a link id and a wall-clock deadline;
+  issuer address, a link id, a refusal tag and a wall-clock deadline;
 - `unlinked`: devices removed from the space that may not have heard, at most
   32.
 
@@ -157,8 +157,8 @@ refusal that admits nobody:
 
 | Step | Check | Refusal reason |
 |------|-------|----------------|
-| 1 | The frame is signed by the sender's address | `invalid_request` |
-| 2 | The proof decodes | `invalid_request` |
+| 1 | The proof decodes | `invalid_request`, answered without a tag |
+| 2 | The frame is signed by the sender's address | `invalid_request` |
 | 3 | The proof matches a code this device holds (constant-time) | `wrong_secret` |
 | 4 | That code is unspent | `already_used` |
 | 5 | That code had not expired when the request arrived | `expired` |
@@ -167,15 +167,30 @@ refusal that admits nobody:
 | 8 | The sender is not already in it, the space holds fewer than 16 devices, and the request carries a key package | `already_linked`, `space_full`, `invalid_request` |
 | 9 | The device is added through the group invite path | `invite_failed` |
 
+Step 2 is defence in depth: the [control-plane gate](control-messages.md)
+drops an unsigned `__CONN_REQ__` before it reaches this table, so in practice
+such a request is neither reported nor answered.
+
 A refusal emits `device_link_refused` with the asker and the reason, and is
-answered with `__CONN_REJ__`. Both happen at most once per asking device per
+answered with a `__CONN_REJ__` naming the request it refuses:
+
+```
+__CONN_REJ__{"device_link":"<refusal tag>"}
+refusal tag = lowercase hex of SHA-256("offline-protocol/device-link/refusal/v1" || proof)[0..16]
+```
+
+`proof` is the decoded proof bytes the request carried, so the issuer can
+name any request whose proof decodes, matched or not, and the tag tells the
+asker nothing it did not send. A request whose proof does not decode is
+reported but not answered: the asker has no attempt the answer could name.
+Both the event and the answer happen at most once per asking device per
 5 seconds, and for at most 64 asking devices at once: a peer that sends link
 requests in a loop costs one event and one answer per window, and a flood of
 distinct senders is refused silently rather than growing a table.
 
 Just before step 9 the issuer records the request's `data_versions` as an
 attestation for the joiner, so the Add commit carries it to the other devices.
-A request that is refused teaches the issuer nothing.
+A request refused before step 9 teaches the issuer nothing.
 
 On success the device is added as an admin, the Welcome carries the link id
 (below), and the issuer emits `device_linked`. Every other device in the
@@ -199,10 +214,15 @@ Having joined, it records the group as its personal space, clears its link
 attempts, emits `device_linked` naming itself and the issuer, and asks the
 issuer for the space's documents with the group path's join offer.
 
-A `__CONN_REJ__` from an issuer the device is waiting on clears that attempt
-and emits `device_link_refused` with reason `refused_by_device`. The issuer's
-own reason is not sent, so a code cannot be probed from the asking side. Such
-a rejection is not also reported as `connection_rejected`.
+A `__CONN_REJ__` carrying a refusal tag clears only the attempt toward that
+issuer whose own proof gives that tag, and emits `device_link_refused` with
+reason `refused_by_device`. A refusal that arrives late, after the user tried
+a newer code from the same device, therefore leaves the newer attempt
+waiting, and one naming no attempt the device still waits on is dropped. The
+issuer's own reason is not sent, so a code cannot be probed from the asking
+side. A tagged rejection never settles an ordinary connection request and is
+never reported as `connection_rejected`; an untagged one is an ordinary
+rejection and touches no link attempt.
 
 ## Unlinking
 
@@ -219,8 +239,11 @@ afterwards never reach it: MLS moves the remaining devices to keys it never
 held. Documents it already holds stay on it.
 
 The removal notice carries the group's MLS epoch once the removal was
-merged, and a removed device at a later epoch ignores it: it has been linked
-again since, at the later epoch the new Welcome gave it. Without that check, a
+merged, and a removed device that joined the space at a later epoch ignores
+it: it has been linked again since, by a Welcome at a later epoch
+([Group protocol](group-protocol.md)). A device that was removed and kept
+committing on its stale view is past the removal's epoch too, but joined
+before it, so it still hears it. Without that check, a
 device that applied the removal and missed the re-link would evict the
 re-linked device the next time it saw it, leaving it out of a space every
 other device still lists it in.
@@ -254,12 +277,14 @@ No event carries a code, a secret, a proof or a link id.
 
 ## Compatibility
 
-Both new fields are optional and skipped when empty. A build that predates
+Every new field is optional and skipped when empty. A build that predates
 them reads a link request as an ordinary connection request and admits
 nobody, which the application on that side sees as a contact request from an
 unknown device. It reads a Welcome with `device_link` as an ordinary group
-invite, which is also what such a build would have asked for. Neither field
-changes the meaning of any frame that lacks it.
+invite, which is also what such a build would have asked for. It reads only
+the prefix of a `__CONN_REJ__`, so a tagged refusal is an ordinary rejection
+to it, and it ignores the `epoch` of a removal notice. No field changes the
+meaning of any frame that lacks it.
 
 ## Known limits
 

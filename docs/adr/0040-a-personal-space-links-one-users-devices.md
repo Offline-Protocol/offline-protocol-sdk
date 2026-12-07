@@ -61,9 +61,10 @@ Two shapes were rejected:
 
 6. **No new prefix.** The request is `__CONN_REQ__`, the refusal
    `__CONN_REJ__`, the admission `__GRP_MLS_WELCOME__` and
-   `__GRP_MLS_COMMIT__`, the removal `__GROUP_MEMBER_REMOVED__`. Both new
-   fields are optional, so an older build degrades to behaviour it already
-   had and admits nobody.
+   `__GRP_MLS_COMMIT__`, the removal `__GROUP_MEMBER_REMOVED__`. Every new
+   field (the request's proof, the refusal's tag, the Welcome's link id, the
+   removal notice's epoch) is optional, so an older build degrades to
+   behaviour it already had and admits nobody.
 
 7. **An unlinked device is told again when it is seen again**, because the
    removal notice is bounded by the outbox's retry budget and a device away

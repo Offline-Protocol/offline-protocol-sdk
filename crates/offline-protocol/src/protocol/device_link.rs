@@ -37,7 +37,10 @@ use tracing::{debug, info, warn};
 use zeroize::Zeroizing;
 
 use super::storage_keys;
-use super::{internal_prefixes, ConnectionRequestPayload, GroupMemberRemovedPayload};
+use super::{
+    internal_prefixes, ConnectionRejectedPayload, ConnectionRequestPayload,
+    GroupMemberRemovedPayload,
+};
 use crate::group_mesh::GroupInvite;
 use crate::{Error, Event, OfflineProtocol, Result};
 
@@ -112,6 +115,9 @@ const LINK_PROOF_DOMAIN: &[u8] = b"offline-protocol/device-link/proof/v1";
 /// Domain for the link id, the name an attempt goes by on the wire.
 const LINK_ID_DOMAIN: &[u8] = b"offline-protocol/device-link/id/v1";
 
+/// Domain for the refusal tag, the name a refused request goes by.
+const REFUSAL_TAG_DOMAIN: &[u8] = b"offline-protocol/device-link/refusal/v1";
+
 /// Refusal reasons, as the `device_link_refused` event spells them.
 pub(crate) mod refusal {
     /// No code this device holds matches the proof.
@@ -161,6 +167,10 @@ pub(crate) struct PendingLinkAttempt {
     pub(crate) issuer: String,
     /// The attempt's link id, which the issuer's Welcome names.
     pub(crate) link_id: String,
+    /// The tag a refusal of this attempt carries: a digest of the proof this
+    /// device sent. A refusal names the request it answers, so one that
+    /// arrives late clears no other attempt.
+    pub(crate) refusal_tag: String,
     /// Wall-clock ms after which a Welcome for it is no longer joined.
     pub(crate) until_ms: u64,
 }
@@ -310,6 +320,20 @@ fn link_proof(secret: &[u8], issuer: &str, joiner: &str) -> Option<Vec<u8>> {
 /// Constant-time check of a proof against one secret.
 fn proof_matches(secret: &[u8], issuer: &str, joiner: &str, proof: &[u8]) -> bool {
     link_mac(secret, issuer, joiner).is_some_and(|mac| mac.verify_slice(proof).is_ok())
+}
+
+/// The name a refusal gives the request it answers: a hash of the proof
+/// that request carried. The issuer can compute it for any request, whether
+/// or not the proof matched a code, and it tells the asker nothing it did
+/// not send.
+fn refusal_tag(proof: &[u8]) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(REFUSAL_TAG_DOMAIN);
+    hasher.update(proof);
+    hasher.finalize()[..16]
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 /// The name an attempt goes by on the wire: a hash of the secret, which
@@ -483,6 +507,7 @@ impl OfflineProtocol {
         let proof = link_proof(code.secret.as_slice(), &code.issuer, &self.local_id)
             .ok_or_else(|| Error::Other("device link proof unavailable".to_string()))?;
         let link_id = link_id(code.secret.as_slice());
+        let refusal_tag = refusal_tag(&proof);
 
         let payload = ConnectionRequestPayload {
             sender_name: String::new(),
@@ -508,6 +533,7 @@ impl OfflineProtocol {
         attempts.push(PendingLinkAttempt {
             issuer: code.issuer.clone(),
             link_id: link_id.clone(),
+            refusal_tag,
             until_ms: expires_at_ms.saturating_add(LINK_ATTEMPT_GRACE_MS),
         });
         self.persist_personal_space();
@@ -592,14 +618,17 @@ impl OfflineProtocol {
     ) {
         // The proof binds the sender's address, which means something only
         // when the gate attributed the frame to that address.
-        if !signed {
-            self.refuse_device_link(sender, refusal::INVALID_REQUEST);
-            return;
-        }
         let Ok(proof) = URL_SAFE_NO_PAD.decode(&request.proof) else {
-            self.refuse_device_link(sender, refusal::INVALID_REQUEST);
+            // Nothing to name the request by, and a requester that sent no
+            // decodable proof is waiting on nothing it could match.
+            self.refuse_device_link(sender, refusal::INVALID_REQUEST, None);
             return;
         };
+        let tag = refusal_tag(&proof);
+        if !signed {
+            self.refuse_device_link(sender, refusal::INVALID_REQUEST, Some(&tag));
+            return;
+        }
         let now = now_ms();
         self.prune_link_codes(now);
         let local = self.local_id.clone();
@@ -609,43 +638,43 @@ impl OfflineProtocol {
             .iter()
             .position(|code| proof_matches(code.secret.as_slice(), &local, sender, &proof))
         else {
-            self.refuse_device_link(sender, refusal::WRONG_SECRET);
+            self.refuse_device_link(sender, refusal::WRONG_SECRET, Some(&tag));
             return;
         };
         let code = &mut self.device_link.codes[index];
         if code.spent {
-            self.refuse_device_link(sender, refusal::ALREADY_USED);
+            self.refuse_device_link(sender, refusal::ALREADY_USED, Some(&tag));
             return;
         }
         if now >= code.expires_at_ms {
-            self.refuse_device_link(sender, refusal::EXPIRED);
+            self.refuse_device_link(sender, refusal::EXPIRED, Some(&tag));
             return;
         }
         code.spent = true;
         let link_id = link_id(code.secret.as_slice());
 
         let Some(space) = self.personal_space_id() else {
-            self.refuse_device_link(sender, refusal::UNAVAILABLE);
+            self.refuse_device_link(sender, refusal::UNAVAILABLE, Some(&tag));
             return;
         };
         let roster = match self.group_roster(&space) {
             Ok(roster) => roster,
             Err(e) => {
                 warn!(error = %e, "Personal space roster unreadable; refusing a device link");
-                self.refuse_device_link(sender, refusal::UNAVAILABLE);
+                self.refuse_device_link(sender, refusal::UNAVAILABLE, Some(&tag));
                 return;
             }
         };
         if roster.iter().any(|member| member == sender) {
-            self.refuse_device_link(sender, refusal::ALREADY_LINKED);
+            self.refuse_device_link(sender, refusal::ALREADY_LINKED, Some(&tag));
             return;
         }
         if roster.len() >= MAX_PERSONAL_SPACE_DEVICES {
-            self.refuse_device_link(sender, refusal::SPACE_FULL);
+            self.refuse_device_link(sender, refusal::SPACE_FULL, Some(&tag));
             return;
         }
         let Some(key_package) = key_package else {
-            self.refuse_device_link(sender, refusal::INVALID_REQUEST);
+            self.refuse_device_link(sender, refusal::INVALID_REQUEST, Some(&tag));
             return;
         };
 
@@ -663,7 +692,7 @@ impl OfflineProtocol {
         };
         if let Err(e) = self.invite_to_group_with(&space, sender, invite) {
             warn!(error = %e, "Adding a device to the personal space failed");
-            self.refuse_device_link(sender, refusal::INVITE_FAILED);
+            self.refuse_device_link(sender, refusal::INVITE_FAILED, Some(&tag));
             return;
         }
         self.device_link
@@ -677,7 +706,7 @@ impl OfflineProtocol {
 
     /// Reports a refusal and tells the requester, at most once per peer per
     /// window.
-    fn refuse_device_link(&mut self, peer: &str, reason: &'static str) {
+    fn refuse_device_link(&mut self, peer: &str, reason: &'static str, tag: Option<&str>) {
         warn!(reason, "Refused a device link request; nobody was admitted");
         let now = Instant::now();
         self.device_link
@@ -690,31 +719,49 @@ impl OfflineProtocol {
         }
         self.device_link.refusals.insert(peer.to_string(), now);
         self.emit_event(Event::device_link_refused(peer.to_string(), reason));
-        if let Err(e) = self.reject_connection_request(peer) {
+        // Answered only where `reject_connection_request` would answer.
+        let Some(tag) = tag.filter(|_| !self.is_user_blocked(peer)) else {
+            return;
+        };
+        let answer = ConnectionRejectedPayload {
+            device_link: Some(tag.to_string()),
+        };
+        let content = match serde_json::to_string(&answer) {
+            Ok(json) => format!("{}{}", internal_prefixes::CONN_REJECT, json),
+            Err(e) => {
+                debug!(error = %e, "Could not encode a device link refusal");
+                return;
+            }
+        };
+        if let Err(e) = self.send_internal_message(peer, content, MessagePriority::High) {
             debug!(error = %e, "Could not answer a refused device link request");
         }
     }
 
-    /// The joining side: a refusal from an issuer this device is waiting on.
+    /// The joining side: an issuer refused the link request whose proof
+    /// `tag` names.
     ///
-    /// Returns whether the rejection was the answer to a link attempt, in
-    /// which case the caller reports nothing else: the application asked to
-    /// link, not to connect.
-    pub(crate) fn take_device_link_refusal(&mut self, sender: &str) -> bool {
+    /// Clears only the attempt that request belongs to, so a refusal that
+    /// arrives late, after a newer attempt toward the same issuer was made,
+    /// leaves the newer one waiting. A refusal naming no attempt this device
+    /// still waits on is dropped: it answers a link request, never a contact
+    /// request, so it is not reported as `connection_rejected` either.
+    pub(crate) fn take_device_link_refusal(&mut self, sender: &str, tag: &str) {
         let before = self.device_link.record.pending_links.len();
         self.device_link
             .record
             .pending_links
-            .retain(|attempt| attempt.issuer != sender);
+            .retain(|attempt| !(attempt.issuer == sender && attempt.refusal_tag == tag));
         if self.device_link.record.pending_links.len() == before {
-            return false;
+            debug!(sender = %sender, "A device link refusal for no attempt this device waits on");
+            return;
         }
+        info!(sender = %sender, "Device link request refused");
         self.persist_personal_space();
         self.emit_event(Event::device_link_refused(
             sender.to_string(),
             refusal::REFUSED_BY_DEVICE,
         ));
-        true
     }
 
     /// Whether a Welcome naming `link_id` from `sender` answers an attempt

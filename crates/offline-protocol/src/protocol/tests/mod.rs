@@ -4763,7 +4763,7 @@ fn test_connection_answer_settles_pending_requests() {
         "requests toward other peers must survive"
     );
 
-    protocol.handle_connection_rejected("carol");
+    protocol.handle_connection_rejected("carol", "");
     assert!(
         protocol.pending_connection_requests.is_empty(),
         "reject must settle the request tracked toward the rejecter"

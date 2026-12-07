@@ -305,6 +305,19 @@ pub struct GroupMetadata {
     /// Deserialization falls back to migrating legacy `"role:*"` keys from `custom`.
     #[serde(default, skip_serializing_if = "std::collections::HashMap::is_empty")]
     pub roles: std::collections::HashMap<String, GroupRole>,
+
+    /// The group's epoch when this device last joined it from a Welcome.
+    ///
+    /// The epoch this device's current membership began at, which no commit
+    /// of its own can move: a removal at or after it removed this
+    /// membership, and one before it removed an earlier membership this
+    /// device has since been added back after. Comparing against the
+    /// current epoch instead would mistake a removed member that kept
+    /// committing on its own stale view for one added back. `None` for a
+    /// group this device created, and for one joined by a build that did not
+    /// record it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub joined_at_epoch: Option<u64>,
 }
 
 impl GroupMetadata {
@@ -321,6 +334,7 @@ impl GroupMetadata {
             custom: std::collections::HashMap::new(),
             created_by: None,
             roles: std::collections::HashMap::new(),
+            joined_at_epoch: None,
         }
     }
 

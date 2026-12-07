@@ -435,15 +435,13 @@ fn a_device_waiting_on_an_issuer_that_never_answers_can_take_a_space_of_its_own(
         .create_device_link_code(None)
         .expect("code");
 
-    // The request reaches the issuer, and the laptop goes out of reach
-    // before the answer comes back.
+    // The request is handed to the issuer, which has not answered yet: for
+    // all the laptop can tell, it never will.
     room.devices[LAPTOP]
         .protocol
         .link_device_with_code(&code)
         .expect("consume the code");
     room.step();
-    room.offline.push(LAPTOP);
-    room.run(10);
     assert_eq!(room.devices[LAPTOP].protocol.personal_space_id(), None);
 
     // Asking for a code is refused while the attempt is pending: that would
@@ -464,10 +462,8 @@ fn a_device_waiting_on_an_issuer_that_never_answers_can_take_a_space_of_its_own(
         .create_device_link_code(None)
         .is_ok());
 
-    // The issuer's Welcome for the abandoned attempt arrives late: the
-    // laptop declines it and keeps its own space.
-    room.offline.clear();
-    room.meet(PHONE, LAPTOP);
+    // The issuer answers the abandoned attempt now: the laptop declines the
+    // Welcome and keeps its own space.
     room.run(30);
     assert!(
         roster(&mut room.devices[PHONE]).contains(&laptop),
@@ -734,6 +730,47 @@ fn a_device_linked_again_ignores_a_stale_notice_of_its_old_removal() {
 }
 
 #[test]
+fn a_removed_device_that_kept_committing_still_hears_its_removal() {
+    // The laptop is away when it is removed and keeps working on its stale
+    // view of the space: two commits of its own take its epoch past the
+    // removal's. That is not a re-link, and the notice must still land.
+    let mut room = Room::new(&["phone", "laptop"]);
+    room.run(10);
+    room.link(PHONE, LAPTOP);
+    let space = space_of(&room.devices[PHONE]);
+    let laptop = room.devices[LAPTOP].address.clone();
+
+    room.offline.push(LAPTOP);
+    room.devices[PHONE]
+        .protocol
+        .unlink_device(&laptop)
+        .expect("unlink");
+    room.run(10);
+    {
+        let gid = offline_protocol_mls::GroupId::new(&space).unwrap();
+        let mls = room.devices[LAPTOP]
+            .protocol
+            .mls_manager_for_testing()
+            .read()
+            .unwrap();
+        mls.update_keys(&gid).expect("first stale commit");
+        mls.update_keys(&gid).expect("second stale commit");
+    }
+    room.run(10);
+    assert_eq!(
+        room.devices[LAPTOP].protocol.personal_space_id().as_deref(),
+        Some(space.as_str()),
+        "the laptop has not heard yet"
+    );
+
+    room.offline.clear();
+    room.meet(PHONE, LAPTOP);
+    room.run(30);
+    assert_eq!(room.devices[LAPTOP].protocol.personal_space_id(), None);
+    assert!(!room.devices[LAPTOP].stored_record());
+}
+
+#[test]
 fn a_device_can_unlink_itself() {
     let mut room = Room::new(&["phone", "laptop"]);
     room.run(10);
@@ -939,5 +976,207 @@ fn a_third_device_that_never_met_the_first_receives_its_documents() {
     assert_eq!(
         room.devices[PHONE].read(&space, "body"),
         Some(DataValue::text("from the tablet"))
+    );
+}
+
+#[test]
+fn a_late_refusal_of_one_attempt_leaves_a_newer_one_waiting() {
+    // The user scans a wrong code and then the right one from the same
+    // device before the first is answered. The refusal of the first names
+    // that request, so it does not clear the second, which then links.
+    let mut room = Room::new(&["phone", "laptop"]);
+    room.run(10);
+    let code = room.devices[PHONE]
+        .protocol
+        .create_device_link_code(None)
+        .expect("code");
+    let mut parts: Vec<String> = code.split('.').map(str::to_string).collect();
+    parts[3] = URL_SAFE_NO_PAD.encode([0x5au8; 16]);
+    let wrong = parts.join(".");
+
+    room.devices[LAPTOP]
+        .protocol
+        .link_device_with_code(&wrong)
+        .expect("well formed");
+    room.devices[LAPTOP]
+        .protocol
+        .link_device_with_code(&code)
+        .expect("the right code");
+    room.run(30);
+
+    let laptop = room.devices[LAPTOP].address.clone();
+    assert_eq!(
+        room.devices[PHONE].refusals(),
+        vec![(laptop.clone(), "wrong_secret".to_string())]
+    );
+    assert_eq!(
+        room.devices[LAPTOP].protocol.personal_space_id().as_deref(),
+        Some(space_of(&room.devices[PHONE]).as_str()),
+        "the refusal of the wrong code cleared the right one"
+    );
+    assert!(room.devices[LAPTOP].refusals().is_empty());
+    assert!(
+        !room.devices[LAPTOP]
+            .events()
+            .iter()
+            .any(|event| matches!(event, Event::ConnectionRejected { .. })),
+        "a link refusal is not a contact rejection"
+    );
+}
+
+/// What a joining device is waiting on, as its record holds it.
+fn pending_attempt(device: &Device) -> crate::protocol::device_link::PendingLinkAttempt {
+    device
+        .protocol
+        .device_link
+        .record
+        .pending_links
+        .first()
+        .cloned()
+        .expect("a pending attempt")
+}
+
+/// `inviter` adds `invitee` to `space` with a Welcome naming `link_id`, as
+/// the issuer's admission does, with a key package minted for the purpose.
+fn welcome_naming(room: &mut Room, inviter: usize, invitee: usize, space: &str, link_id: &str) {
+    let key_package = room.devices[invitee]
+        .protocol
+        .mls_manager_for_testing()
+        .read()
+        .unwrap()
+        .generate_publication_key_package()
+        .expect("key package")
+        .key_package_data;
+    let address = room.devices[invitee].address.clone();
+    room.devices[inviter]
+        .protocol
+        .invite_to_group_with(
+            space,
+            &address,
+            crate::group_mesh::GroupInvite {
+                key_package: Some(key_package),
+                role: offline_protocol_mls::GroupRole::Admin,
+                device_link: Some(link_id.to_string()),
+            },
+        )
+        .expect("invite");
+    room.run(30);
+}
+
+/// `device` joined nothing and calls nothing its personal space.
+fn assert_declined(device: &mut Device, space: &str) {
+    assert_eq!(device.protocol.personal_space_id(), None);
+    assert!(device.linked().is_empty());
+    assert!(!device
+        .protocol
+        .list_groups()
+        .expect("groups")
+        .iter()
+        .any(|group| group == space));
+}
+
+#[test]
+fn a_welcome_naming_the_attempt_from_another_device_is_declined() {
+    let mut room = Room::new(&["phone", "laptop", "stranger"]);
+    room.run(10);
+    let code = room.devices[PHONE]
+        .protocol
+        .create_device_link_code(None)
+        .expect("code");
+    // The issuer never hears the request.
+    room.offline.push(PHONE);
+    room.devices[LAPTOP]
+        .protocol
+        .link_device_with_code(&code)
+        .expect("consume");
+    room.run(10);
+    room.offline.clear();
+    let attempt = pending_attempt(&room.devices[LAPTOP]);
+
+    // Somebody else's space, the right link id.
+    let theirs = room.devices[STRANGER]
+        .protocol
+        .create_personal_space()
+        .expect("space");
+    welcome_naming(&mut room, STRANGER, LAPTOP, &theirs, &attempt.link_id);
+    assert_declined(&mut room.devices[LAPTOP], &theirs);
+}
+
+#[test]
+fn a_welcome_naming_another_attempt_is_declined() {
+    let mut room = Room::new(&["phone", "laptop"]);
+    room.run(10);
+    let code = room.devices[PHONE]
+        .protocol
+        .create_device_link_code(None)
+        .expect("code");
+    let space = space_of(&room.devices[PHONE]);
+    room.offline.push(PHONE);
+    room.devices[LAPTOP]
+        .protocol
+        .link_device_with_code(&code)
+        .expect("consume");
+    room.run(10);
+    room.offline.clear();
+
+    // The issuer, the wrong link id.
+    welcome_naming(&mut room, PHONE, LAPTOP, &space, &"0".repeat(32));
+    assert_declined(&mut room.devices[LAPTOP], &space);
+}
+
+#[test]
+fn a_welcome_past_the_attempt_deadline_is_declined() {
+    let mut room = Room::new(&["phone", "laptop"]);
+    room.run(10);
+    let code = room.devices[PHONE]
+        .protocol
+        .create_device_link_code(None)
+        .expect("code");
+    let space = space_of(&room.devices[PHONE]);
+    room.offline.push(PHONE);
+    room.devices[LAPTOP]
+        .protocol
+        .link_device_with_code(&code)
+        .expect("consume");
+    room.run(10);
+    room.offline.clear();
+    let attempt = pending_attempt(&room.devices[LAPTOP]);
+    for attempt in &mut room.devices[LAPTOP]
+        .protocol
+        .device_link
+        .record
+        .pending_links
+    {
+        attempt.until_ms = 1;
+    }
+
+    // The issuer, the right link id, too late.
+    welcome_naming(&mut room, PHONE, LAPTOP, &space, &attempt.link_id);
+    assert_declined(&mut room.devices[LAPTOP], &space);
+}
+
+#[test]
+fn a_joiner_that_restarts_before_its_welcome_still_joins() {
+    // The attempt is recorded before the request leaves, so a joiner that
+    // relaunches while the Welcome is on its way still recognises it.
+    let mut room = Room::new(&["phone", "laptop"]);
+    room.run(10);
+    let code = room.devices[PHONE]
+        .protocol
+        .create_device_link_code(None)
+        .expect("code");
+    room.devices[LAPTOP]
+        .protocol
+        .link_device_with_code(&code)
+        .expect("consume");
+    // The request is handed to the issuer, which has not answered yet.
+    room.step();
+
+    room.devices[LAPTOP].restart();
+    room.meet(PHONE, LAPTOP);
+    room.run(30);
+    assert_eq!(
+        room.devices[LAPTOP].protocol.personal_space_id().as_deref(),
+        Some(space_of(&room.devices[PHONE]).as_str())
     );
 }

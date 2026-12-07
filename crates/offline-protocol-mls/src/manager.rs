@@ -1517,6 +1517,20 @@ impl MlsManager {
         let mut info = self.group_manager.get_group_info(&group, &welcome.group_id);
         info.name = welcome.group_name.clone();
 
+        // Recorded here so every Welcome join records it. A failed write
+        // leaves the field as it was, which reads as no information and
+        // judges a removal notice as before; it does not undo the join.
+        let recorded = self
+            .load_group_metadata(&welcome.group_id)
+            .and_then(|metadata| {
+                let mut metadata = metadata.unwrap_or_else(|| GroupMetadata::new(None));
+                metadata.joined_at_epoch = Some(info.epoch);
+                self.save_group_metadata(&welcome.group_id, &metadata)
+            });
+        if let Err(e) = recorded {
+            warn!(group_id = %welcome.group_id, error = %e, "Failed to record the join epoch");
+        }
+
         info!(group_id = %welcome.group_id, "Joined group");
         Ok(info)
     }
