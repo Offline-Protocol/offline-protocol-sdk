@@ -177,6 +177,10 @@ impl Node {
             config.transport.nostr_username_discovery_enabled = nostr.username_discovery;
         }
         config.transport.wifi_direct_enabled = true;
+        // Replicated documents (`crate::data`), named here rather than left to
+        // the default: the page's document calls are this layer, and a
+        // default that moved would leave them all failing `DataDisabled`.
+        config.data.enabled = true;
 
         let mut protocol = OfflineProtocol::new(config)?;
         // A placeholder id until `initialize` derives the address, exactly as
@@ -288,10 +292,17 @@ impl Node {
         Ok(())
     }
 
-    /// Stops the engine. Every link is reported lost first, peer streams and
-    /// Bluetooth alike, so the engine's view of who is reachable ends empty
-    /// rather than stale.
+    /// Stops the engine. Every open document is flushed first, while the
+    /// store is still open: the worker closes it as soon as this returns, so
+    /// an edit left waiting for a flush would be lost (see [`crate::data`]).
+    /// Then every link is reported lost, peer streams and Bluetooth alike, so
+    /// the engine's view of who is reachable ends empty rather than stale.
     pub fn stop(&mut self) -> NodeResult<()> {
+        if self.protocol.local_address().is_some() {
+            if let Err(error) = self.protocol.data_flush_all() {
+                warn!(%error, "data: could not flush every document before stopping");
+            }
+        }
         let links: Vec<LinkId> = self.links.keys().copied().collect();
         for link in links {
             self.close_link(link);
