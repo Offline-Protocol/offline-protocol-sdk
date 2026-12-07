@@ -752,10 +752,14 @@ impl DataDoc {
         Ok(self.inner.get_text(collection).to_string())
     }
 
-    /// Add to a counter collection. Negative values subtract.
+    /// Add to a counter collection. Negative values subtract; a NaN or an
+    /// infinity is refused ([`DataError::InvalidAmount`]).
     pub fn counter_increment(&mut self, collection: &str, amount: f64) -> DataResult<()> {
         self.check_live()?;
         crate::validate_name(collection)?;
+        if !amount.is_finite() {
+            return Err(DataError::InvalidAmount { amount });
+        }
         self.inner
             .get_counter(collection)
             .increment(amount)

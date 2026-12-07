@@ -82,6 +82,18 @@ pub enum DataError {
         reason: &'static str,
     },
 
+    /// A counter amount is not a finite number.
+    ///
+    /// A counter's value is the sum of every increment any replica ever
+    /// made, and an increment is never retracted. One NaN or infinity would
+    /// replicate to every member of the space and fix the counter there for
+    /// good, so it is refused before it becomes an operation.
+    #[error("invalid counter amount {amount}: it must be a finite number")]
+    InvalidAmount {
+        /// The rejected amount.
+        amount: f64,
+    },
+
     /// A list or text position is outside the current length.
     #[error("position {position} is out of range for length {length}")]
     OutOfRange {

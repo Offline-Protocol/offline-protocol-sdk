@@ -156,6 +156,11 @@ Questions about a release, or about upgrading to one? Ask in the
   first, and the copy came too far behind to decrypt. It now goes one frame per
   member. Only native builds could reach this, and only through the API added
   above.
+- **A counter increment that is not a finite number is refused.** A NaN or an
+  infinity was accepted as an operation, and since a counter is the sum of
+  every increment and none is ever retracted, it replicated to every member
+  of the space and fixed the counter's value there for good. Every binding
+  now gets `InvalidArgument` for it and records nothing.
 - **A group message sent through the relay keeps its delivery backstop across
   a process death.** A broadcast waiting for the relay's delivery report was
   tracked in memory only, so an app killed inside the report window (up to
