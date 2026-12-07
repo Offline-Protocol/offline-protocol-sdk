@@ -9,46 +9,25 @@ use crate::constants::DEFAULT_MAX_MESSAGE_SIZE;
 use crate::{Error, Result, TransportMetrics};
 use offline_protocol_core::{Message, MutexExt, WireCodec, WIRE_V1_MAGIC};
 use offline_protocol_sealed::ACK_FOR_KEY;
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::sync::Mutex;
 
-/// How many direct frames may be queued ahead of one carried frame before
-/// it stops giving way. Past this a carried frame holds its place, so a
-/// steady stream of direct frames (a file to the neighbour, a chat burst)
-/// delays a frame we carry for someone else by at most this many frames
-/// instead of forever.
-pub(crate) const MAX_CARRIED_OVERTAKES: u16 = 16;
-
-/// The class a queued frame is sent in, highest first.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum SendClass {
-    /// Carries `ack_for`: it stops its sender's retry timer.
-    Acknowledgement,
-    /// Addressed to the peer it is queued for.
-    Direct,
-    /// Queued for a peer that only carries it toward its recipient: our own
-    /// frame handed to the mesh, or someone else's frame we forward.
-    Carried,
-}
-
-#[derive(Debug)]
-struct QueuedSend {
-    key: String,
-    message: Message,
-    class: SendClass,
-    /// How many direct frames have been queued ahead of this one since it
-    /// was queued. Counted for carried frames only.
-    overtaken: u16,
-}
+/// How many direct frames leave in a row while a carried frame is waiting.
+/// After that many the oldest carried frame goes next, so whenever both
+/// classes are waiting at least one frame in `DIRECT_FRAMES_PER_CARRIED + 1`
+/// is a carried one, and a direct frame waits behind at most one carried
+/// frame however long the carried backlog is.
+pub(crate) const DIRECT_FRAMES_PER_CARRIED: u16 = 16;
 
 /// The outbound queue of a link-local carrier (Bluetooth LE, Wi-Fi Direct),
 /// one entry per frame keyed by the peer it is written to.
 ///
-/// Frames leave in three classes, each first in first out within itself:
-/// acknowledgements, then frames addressed to the peer they are queued for,
-/// then frames that peer only carries for someone else (a queue key that is
-/// not the message's recipient). The fragments of a frame already being
-/// written are past this queue and are never overtaken.
+/// Frames are held in three classes, each first in first out within itself:
+/// acknowledgements, frames addressed to the peer they are queued for
+/// (direct), and frames that peer only carries for someone else (carried: a
+/// queue key that is not the message's recipient). The order is decided when
+/// a frame leaves, not when it is queued. The fragments of a frame already
+/// being written are past this queue and are never overtaken.
 ///
 /// - **Acknowledgements first.** An acknowledgement is what stops its
 ///   sender's retry timer. Queued behind data on a link carrying less than it
@@ -63,86 +42,131 @@ struct QueuedSend {
 ///   for more than eight minutes (issue #782). A carried frame is a best
 ///   effort toward someone else; the neighbour itself is waiting for a
 ///   direct frame.
-/// - **Carried frames still drain.** A carried frame gives way to at most
-///   [`MAX_CARRIED_OVERTAKES`] direct frames and then holds its place. Without
-///   the bound a link that is always busy with direct traffic would never
-///   send a frame it carries, and the mesh would silently stop working
-///   through that device. Acknowledgements are not counted: there is one per
-///   frame received, so their rate is bounded by the peer's own sending.
+/// - **Carried frames still drain, at a share of the link.** After
+///   [`DIRECT_FRAMES_PER_CARRIED`] direct frames sent while a carried frame
+///   waits, the oldest carried frame goes next. Without that a link always
+///   busy with direct traffic would never send a frame it carries, and the
+///   mesh would silently stop working through that device. The rule is a
+///   share of what leaves, never a count kept on each queued frame: a count
+///   per frame is worn down for a whole backlog at once, after which every
+///   direct frame waited behind all of it again. Acknowledgements are not
+///   counted: there is one per frame received, so their rate is bounded by
+///   the peer's own sending.
+/// - **One carried copy per frame and peer.** A carried frame queued again
+///   for the same peer under the same message id (the next resend generation
+///   of a frame still waiting) replaces the waiting copy in its place instead
+///   of queueing a second one. The newest bytes go out, at the oldest copy's
+///   turn. Without it every resend to an absent member added another copy,
+///   and the backlog grew with the resend count rather than with the number
+///   of frames.
 #[derive(Debug, Default)]
 pub(crate) struct SendQueue {
-    entries: VecDeque<QueuedSend>,
+    acknowledgements: VecDeque<(String, Message)>,
+    direct: VecDeque<(String, Message)>,
+    carried: VecDeque<(String, Message)>,
+    /// The `(peer, message id)` of every carried entry, so a repeat is found
+    /// without walking the backlog.
+    carried_ids: HashSet<(String, String)>,
+    /// Direct frames sent since the last carried frame while one was waiting.
+    directs_since_carried: u16,
 }
 
 impl SendQueue {
     /// Queues `message` to be written to the peer `key`, in its class.
     pub(crate) fn push(&mut self, key: String, message: Message) {
-        let class = if message.metadata.contains_key(ACK_FOR_KEY) {
-            SendClass::Acknowledgement
+        if message.metadata.contains_key(ACK_FOR_KEY) {
+            self.acknowledgements.push_back((key, message));
         } else if key == message.recipient.as_str() {
-            SendClass::Direct
+            self.direct.push_back((key, message));
         } else {
-            SendClass::Carried
-        };
-        let at = match class {
-            // Behind earlier acknowledgements, ahead of everything else.
-            SendClass::Acknowledgement => self
-                .entries
-                .iter()
-                .position(|queued| queued.class != SendClass::Acknowledgement)
-                .unwrap_or(self.entries.len()),
-            // Behind every frame it may not pass: an acknowledgement, an
-            // earlier direct frame, or a carried frame that has given way
-            // enough. The carried frames it passes are all behind that point.
-            SendClass::Direct => self
-                .entries
-                .iter()
-                .rposition(|queued| {
-                    queued.class != SendClass::Carried || queued.overtaken >= MAX_CARRIED_OVERTAKES
-                })
-                .map_or(0, |last| last + 1),
-            SendClass::Carried => self.entries.len(),
-        };
-        if class == SendClass::Direct {
-            for passed in self.entries.range_mut(at..) {
-                passed.overtaken = passed.overtaken.saturating_add(1);
+            let id = (key, message.id.as_str());
+            if self.carried_ids.contains(&id) {
+                if let Some(waiting) = self
+                    .carried
+                    .iter_mut()
+                    .find(|(queued_key, queued)| *queued_key == id.0 && queued.id == message.id)
+                {
+                    waiting.1 = message;
+                    return;
+                }
             }
+            self.carried.push_back((id.0.clone(), message));
+            self.carried_ids.insert(id);
         }
-        self.entries.insert(
-            at,
-            QueuedSend {
-                key,
-                message,
-                class,
-                overtaken: 0,
-            },
-        );
+    }
+
+    /// Whether the next data frame is a carried one.
+    fn carried_turn(
+        direct_waiting: bool,
+        carried_waiting: bool,
+        directs_since_carried: u16,
+    ) -> bool {
+        carried_waiting && (!direct_waiting || directs_since_carried >= DIRECT_FRAMES_PER_CARRIED)
     }
 
     /// Takes the next frame to write.
     pub(crate) fn pop_front(&mut self) -> Option<(String, Message)> {
-        self.entries
-            .pop_front()
-            .map(|queued| (queued.key, queued.message))
+        if let Some(acknowledgement) = self.acknowledgements.pop_front() {
+            return Some(acknowledgement);
+        }
+        if Self::carried_turn(
+            !self.direct.is_empty(),
+            !self.carried.is_empty(),
+            self.directs_since_carried,
+        ) {
+            self.directs_since_carried = 0;
+            let (key, message) = self.carried.pop_front()?;
+            self.carried_ids.remove(&(key.clone(), message.id.as_str()));
+            return Some((key, message));
+        }
+        let next = self.direct.pop_front()?;
+        if !self.carried.is_empty() {
+            self.directs_since_carried = self.directs_since_carried.saturating_add(1);
+        }
+        Some(next)
     }
 
-    /// The queued frames in the order they will be written.
+    /// The queued frames in the order they will be written if nothing more
+    /// is queued.
     pub(crate) fn iter(&self) -> impl Iterator<Item = (&String, &Message)> {
-        self.entries
+        let mut data = Vec::with_capacity(self.direct.len() + self.carried.len());
+        let (mut direct, mut carried) = (self.direct.iter(), self.carried.iter());
+        let (mut direct_left, mut carried_left) = (self.direct.len(), self.carried.len());
+        let mut since = self.directs_since_carried;
+        while direct_left + carried_left > 0 {
+            let next = if Self::carried_turn(direct_left > 0, carried_left > 0, since) {
+                since = 0;
+                carried_left -= 1;
+                carried.next()
+            } else {
+                direct_left -= 1;
+                if carried_left > 0 {
+                    since = since.saturating_add(1);
+                }
+                direct.next()
+            };
+            data.extend(next);
+        }
+        self.acknowledgements
             .iter()
-            .map(|queued| (&queued.key, &queued.message))
+            .chain(data)
+            .map(|(key, message)| (key, message))
     }
 
     pub(crate) fn len(&self) -> usize {
-        self.entries.len()
+        self.acknowledgements.len() + self.direct.len() + self.carried.len()
     }
 
     pub(crate) fn is_empty(&self) -> bool {
-        self.entries.is_empty()
+        self.len() == 0
     }
 
     pub(crate) fn clear(&mut self) {
-        self.entries.clear();
+        self.acknowledgements.clear();
+        self.direct.clear();
+        self.carried.clear();
+        self.carried_ids.clear();
+        self.directs_since_carried = 0;
     }
 }
 
@@ -293,6 +317,7 @@ pub fn recalculate_delivery_ratios(metrics: &mut TransportMetrics) {
 mod tests {
     use super::*;
     use offline_protocol_core::{AppId, UserId};
+    use offline_protocol_sealed::RESEND_META_KEY;
 
     fn sample() -> Message {
         Message::new(
@@ -475,15 +500,15 @@ mod tests {
     }
 
     #[test]
-    fn a_carried_frame_gives_way_to_a_bounded_number_of_direct_frames() {
+    fn a_carried_frame_goes_after_a_bounded_run_of_direct_frames() {
         let mut queue = SendQueue::default();
         let carried = queued_to("carol");
         queue.push("bob".into(), carried.clone());
 
         // Direct frames keep arriving as fast as the link drains them. Each
-        // pass is counted, and once the bound is reached the carried frame
-        // holds its place: the next direct frame queues behind it.
-        for _ in 0..MAX_CARRIED_OVERTAKES {
+        // goes first until a full run has left while the carried frame waited;
+        // then the carried frame is next, ahead of the next direct frame.
+        for _ in 0..DIRECT_FRAMES_PER_CARRIED {
             queue.push("bob".into(), queued_to("bob"));
             let (_, sent) = queue.pop_front().unwrap();
             assert_ne!(sent.id, carried.id, "a direct frame goes first");
@@ -497,29 +522,117 @@ mod tests {
         queue.push("bob".into(), ack.clone());
         assert_eq!(queue.pop_front().unwrap().1.id, ack.id);
         assert_eq!(queue.pop_front().unwrap().1.id, carried.id);
+        assert_eq!(queue.pop_front().unwrap().1.id, late.id);
+        assert!(queue.is_empty());
+    }
+
+    /// The #782 shape at scale: a deep backlog of carried copies and a chat
+    /// far longer than one run. A count kept on each queued frame was worn
+    /// down for the whole backlog by the first run, and the next chat message
+    /// queued behind every carried frame.
+    #[test]
+    fn a_direct_frame_waits_behind_at_most_one_carried_frame_however_deep_the_backlog() {
+        let mut queue = SendQueue::default();
+        for n in 0..1000 {
+            queue.push("bob".into(), queued_to(&format!("member{n}")));
+        }
+
+        for sent in 0..=(5 * usize::from(DIRECT_FRAMES_PER_CARRIED)) {
+            let chat = queued_to("bob");
+            queue.push("bob".into(), chat.clone());
+            let ahead = order(&queue)
+                .iter()
+                .position(|id| *id == chat.id.as_str())
+                .unwrap();
+            assert!(
+                ahead <= 1,
+                "chat message {sent} had {ahead} frames ahead of it"
+            );
+
+            let mut carried_sent = 0;
+            loop {
+                let (_, next) = queue.pop_front().unwrap();
+                if next.id == chat.id {
+                    break;
+                }
+                carried_sent += 1;
+            }
+            assert!(carried_sent <= 1);
+        }
+        // Five full runs of direct frames each let exactly one carried frame
+        // out, the fifth just ahead of the last chat message.
+        assert_eq!(queue.len(), 1000 - 5);
     }
 
     #[test]
-    fn a_direct_frame_passes_only_the_carried_frames_still_giving_way() {
+    fn direct_frames_sent_with_nothing_carried_earn_no_turn_for_a_later_carried_frame() {
         let mut queue = SendQueue::default();
-        let worn = queued_to("carol");
-        queue.push("bob".into(), worn.clone());
-        for _ in 0..MAX_CARRIED_OVERTAKES {
+        for _ in 0..(2 * DIRECT_FRAMES_PER_CARRIED) {
             queue.push("bob".into(), queued_to("bob"));
             queue.pop_front();
         }
-        // Queued after the first one stopped giving way: this one has not
-        // given way yet, so a direct frame still passes it but not the first.
-        let fresh = queued_to("dave");
-        queue.push("bob".into(), fresh.clone());
+        let carried = queued_to("carol");
+        queue.push("bob".into(), carried.clone());
         let direct = queued_to("bob");
         queue.push("bob".into(), direct.clone());
 
+        assert_eq!(order(&queue), vec![direct.id.as_str(), carried.id.as_str()]);
+    }
+
+    #[test]
+    fn a_resend_of_a_waiting_carried_frame_replaces_it_in_its_place() {
+        let mut queue = SendQueue::default();
+        let first = queued_to("carol");
+        let other = queued_to("dave");
+        queue.push("bob".into(), first.clone());
+        queue.push("bob".into(), other.clone());
+
+        // The next resend generation: the same message id, different bytes.
+        let mut resend = first.clone();
+        resend
+            .metadata
+            .insert(RESEND_META_KEY.to_string(), "2".to_string());
+        queue.push("bob".into(), resend.clone());
+        // The same frame for another neighbour is a separate copy.
+        queue.push("erin".into(), first.clone());
+
+        assert_eq!(queue.len(), 3);
+        let (key, sent) = queue.pop_front().unwrap();
+        assert_eq!((key.as_str(), &sent.id), ("bob", &first.id));
         assert_eq!(
-            order(&queue),
-            vec![worn.id.as_str(), direct.id.as_str(), fresh.id.as_str()]
+            sent.metadata.get(RESEND_META_KEY).map(String::as_str),
+            Some("2"),
+            "the newest generation goes out"
         );
+        assert_eq!(queue.pop_front().unwrap().1.id, other.id);
+        assert_eq!(queue.pop_front().unwrap().0, "erin");
+
+        // Once sent, the same frame queues again as a new copy.
+        queue.push("bob".into(), first.clone());
+        assert_eq!(queue.len(), 1);
         queue.clear();
         assert!(queue.is_empty());
+    }
+
+    #[test]
+    fn the_listed_order_is_the_order_frames_leave_in() {
+        let mut queue = SendQueue::default();
+        queue.push("bob".into(), acknowledgement_to("bob"));
+        for n in 0..40 {
+            let recipient = if n % 3 == 0 {
+                "bob".to_string()
+            } else {
+                format!("m{n}")
+            };
+            queue.push("bob".into(), queued_to(&recipient));
+        }
+        for _ in 0..DIRECT_FRAMES_PER_CARRIED {
+            queue.push("bob".into(), queued_to("bob"));
+        }
+        let listed = order(&queue);
+        let sent: Vec<String> = std::iter::from_fn(|| queue.pop_front())
+            .map(|(_, message)| message.id.as_str())
+            .collect();
+        assert_eq!(listed, sent);
     }
 }
