@@ -21,6 +21,7 @@
 //! status to `Available`; the platform overrides it via
 //! `on_status_changed()` if BLE is actually unavailable.
 
+use crate::common::SendQueue;
 use crate::constants::{
     BLE_FRAGMENT_TIMEOUT_SECS, BLE_MAX_FRAGMENT_ASSEMBLIES, BLE_MAX_FRAGMENT_COUNT,
     BLE_MAX_FRAGMENT_SIZE, DEFAULT_MAX_MESSAGE_SIZE, FRAGMENT_HEADER_FIXED, FRAGMENT_MAGIC,
@@ -29,7 +30,7 @@ use crate::constants::{
 use crate::{Result, SharedCallback, Transport, TransportMetrics, TransportStatus, TransportType};
 use offline_protocol_core::time::{Duration as StdDuration, SystemTime};
 use offline_protocol_core::{Message, MutexExt};
-use offline_protocol_sealed::{ACK_FOR_KEY, RESEND_META_KEY};
+use offline_protocol_sealed::RESEND_META_KEY;
 use std::collections::{HashMap, VecDeque};
 use std::convert::TryInto;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -157,7 +158,7 @@ pub struct BleTransport {
     /// Received message queue
     receive_queue: Arc<Mutex<VecDeque<Message>>>,
     /// Send queue
-    send_queue: Arc<Mutex<VecDeque<(String, Message)>>>,
+    send_queue: Arc<Mutex<SendQueue>>,
     /// Pending serialized fragments waiting to be delivered
     #[allow(clippy::type_complexity)]
     pending_fragments: Arc<Mutex<VecDeque<(String, Vec<u8>)>>>,
@@ -260,30 +261,6 @@ pub struct BleTransport {
     eviction_callback: Arc<Mutex<Option<FragmentEvictionCallback>>>,
 }
 
-/// Queues a message for the bridge, a delivery acknowledgement ahead of every
-/// queued data frame (behind earlier acknowledgements, so they keep their
-/// order).
-///
-/// An acknowledgement is what stops its sender's retry timer. Queued behind
-/// data on a link carrying less than it is offered, it arrived after that
-/// timer had fired, and each resend it provoked cost the receiver another
-/// acknowledgement on the same saturated link: in the 2026-10-19 volume test
-/// the acknowledgement round trip reached 196 seconds against a 10-second
-/// timeout. The fragments of a message already being written are not
-/// overtaken; they are past this queue.
-fn enqueue_send(queue: &mut VecDeque<(String, Message)>, entry: (String, Message)) {
-    let is_ack = |message: &Message| message.metadata.contains_key(ACK_FOR_KEY);
-    if is_ack(&entry.1) {
-        let at = queue
-            .iter()
-            .position(|(_, queued)| !is_ack(queued))
-            .unwrap_or(queue.len());
-        queue.insert(at, entry);
-    } else {
-        queue.push_back(entry);
-    }
-}
-
 impl BleTransport {
     /// Creates a new BLE transport.
     pub fn new(device_id: impl Into<String>) -> Self {
@@ -292,7 +269,7 @@ impl BleTransport {
             status: Arc::new(Mutex::new(TransportStatus::Unavailable)),
             peers: Arc::new(Mutex::new(HashMap::new())),
             receive_queue: Arc::new(Mutex::new(VecDeque::new())),
-            send_queue: Arc::new(Mutex::new(VecDeque::new())),
+            send_queue: Arc::new(Mutex::new(SendQueue::default())),
             pending_fragments: Arc::new(Mutex::new(VecDeque::new())),
             metrics: Arc::new(Mutex::new(TransportMetrics::default())),
             platform_handle: Arc::new(Mutex::new(None)),
@@ -1139,10 +1116,9 @@ impl Transport for BleTransport {
             }
         }
 
-        enqueue_send(
-            &mut self.send_queue.lock_or_recover(),
-            (recipient, message.clone()),
-        );
+        self.send_queue
+            .lock_or_recover()
+            .push(recipient, message.clone());
 
         self.update_queue_metric();
         self.notify_fragments_available();
@@ -1185,10 +1161,9 @@ impl Transport for BleTransport {
             }
         }
 
-        enqueue_send(
-            &mut self.send_queue.lock_or_recover(),
-            (peer_id.to_string(), message.clone()),
-        );
+        self.send_queue
+            .lock_or_recover()
+            .push(peer_id.to_string(), message.clone());
 
         self.update_queue_metric();
         self.notify_fragments_available();
@@ -1484,6 +1459,7 @@ impl BleTransportBuilder {
 mod tests {
     use super::*;
     use offline_protocol_core::{AppId, Message, MessagePriority, UserId, TTL};
+    use offline_protocol_sealed::ACK_FOR_KEY;
 
     fn peer_device(id: &str) -> PeerDevice {
         PeerDevice {
@@ -3081,6 +3057,47 @@ mod tests {
                 data[2].id.clone()
             ],
             "acknowledgements stop retry timers; queued behind data they arrived too late"
+        );
+    }
+
+    #[test]
+    fn a_frame_for_the_neighbour_is_queued_ahead_of_frames_it_only_carries() {
+        let transport = BleTransport::new("test-device");
+        transport.on_status_changed(TransportStatus::Available);
+        transport.on_peer_discovered(peer_device("bob"));
+
+        let to_carol = |content: &str| {
+            Message::new(
+                UserId::new("alice").unwrap(),
+                UserId::new("carol").unwrap(),
+                AppId::new("app").unwrap(),
+                content,
+            )
+        };
+        let carried = [to_carol("one"), to_carol("two")];
+        let direct = small_message();
+
+        // Handed to bob for carol, who is out of range: the copies a resend
+        // to an absent group member hands each neighbour.
+        transport.send_to_peer("bob", &carried[0]).unwrap();
+        transport.send_to_peer("bob", &carried[1]).unwrap();
+        transport.send(&direct).unwrap();
+
+        let order: Vec<_> = transport
+            .send_queue
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(key, message)| (key.clone(), message.id.clone()))
+            .collect();
+        assert_eq!(
+            order,
+            vec![
+                ("bob".to_string(), direct.id.clone()),
+                ("bob".to_string(), carried[0].id.clone()),
+                ("bob".to_string(), carried[1].id.clone()),
+            ],
+            "the neighbour's own frame must not wait behind a backlog for someone it cannot reach"
         );
     }
 }

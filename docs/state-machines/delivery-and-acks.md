@@ -143,11 +143,30 @@ five.** Both exist because an acknowledgement is what stops its sender's retry
 timer, and on a mesh link it shares a radio link that may carry less than it
 is offered.
 
-- **Ahead of data.** The Bluetooth LE carrier queues a frame carrying `ack_for`
-  ahead of every queued data frame, behind earlier acknowledgements. The
-  fragments of a message already being written are not overtaken. Behind data,
-  in run 4 of the 2026-10-19 volume test, the round trip reached 196 seconds
-  against a 10-second timeout.
+- **Ahead of data.** The Bluetooth LE and Wi-Fi Direct carriers queue a frame
+  carrying `ack_for` ahead of every queued data frame, behind earlier
+  acknowledgements. The fragments of a message already being written are not
+  overtaken. Behind data, in run 4 of the 2026-10-19 volume test, the round
+  trip reached 196 seconds against a 10-second timeout.
+- **Direct frames ahead of carried ones.** Behind the acknowledgements, the
+  same two carriers send frames addressed to the peer they are queued for
+  before frames that peer only carries toward someone else (our own frames
+  handed to the mesh, and frames we forward), each class first in first out.
+  Every resend of a message for a recipient nobody can reach hands a copy to
+  each neighbour, so one group member out of range for two days filled the
+  queue to the phone beside it, and a chat message between the two waited more
+  than eight minutes behind those copies (issue #782). The order is decided as
+  each frame leaves: while both classes are waiting, the oldest carried frame
+  goes after every 16 direct frames. Without that share a link always busy with
+  direct traffic would never send a frame it carries, and the mesh would stop
+  working through that device without any error. The share is counted on what
+  leaves, never on each queued frame: a count per frame is used up for a whole
+  backlog at once, after which every direct frame waited behind all of it
+  again. A direct frame therefore waits behind at most one carried frame. A
+  carried frame queued again for the same peer under the same message id (the
+  next resend generation of a frame still waiting) replaces the waiting copy in
+  its place, so the backlog grows with the number of frames, not with the
+  number of resends.
 - **Coalesced.** To a peer that advertised `ack_versions` entry 2, delivery
   acknowledgements for frames that arrived over a mesh carrier are held for up
   to 500 ms and sent as one frame of up to five: the first id in `ack_for`, the
