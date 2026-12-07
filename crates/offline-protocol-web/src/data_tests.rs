@@ -368,3 +368,66 @@ fn an_attachment_is_fetched_from_the_browser_that_holds_it_or_declined() {
             && e["reason"] == "declined"
     })));
 }
+
+/// Every `DataValue` kind is in the page's declared union and in the hint a
+/// malformed value gets.
+///
+/// Values cross as JSON, so no generator writes the page's type, and a
+/// missing member of a union is legal TypeScript: the React Native union
+/// once lacked `attachment` while every build stayed green, and an
+/// application switching on `kind` could not handle a value its types said
+/// could not exist. The kinds are read from the enum, so a new one is what
+/// fails this.
+#[test]
+fn the_page_types_name_every_data_value_kind() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let read = |path: &str| {
+        std::fs::read_to_string(root.join(path))
+            .ok()
+            .map(|text| text.replace("\r\n", "\n"))
+    };
+    let (Some(value_rs), Some(types)) = (
+        read("crates/offline-protocol-data/src/value.rs"),
+        read("bindings/web/src/index.d.ts"),
+    ) else {
+        // A published .crate archive has no workspace around it.
+        return;
+    };
+    let body = value_rs
+        .split_once("pub enum DataValue {")
+        .and_then(|(_, rest)| rest.split_once("\n}\n"))
+        .map(|(body, _)| body)
+        .expect("offline-protocol-data declares pub enum DataValue");
+    // A variant is `Name,` or `Name {` at one level of indent; the enum is
+    // `rename_all = "snake_case"` and every name is one word.
+    let kinds: Vec<String> = body
+        .lines()
+        .filter_map(|line| line.strip_prefix("    "))
+        .filter(|line| line.starts_with(|c: char| c.is_ascii_uppercase()))
+        .filter_map(|line| line.strip_suffix(" {").or_else(|| line.strip_suffix(',')))
+        .filter(|name| name.chars().all(|c| c.is_ascii_alphanumeric()))
+        .map(str::to_lowercase)
+        .collect();
+    assert!(
+        kinds.len() >= 7 && kinds.iter().any(|kind| kind == "attachment"),
+        "the variant parser is broken: {kinds:?}"
+    );
+    let union = types
+        .split_once("export type DataValue =")
+        .and_then(|(_, rest)| rest.split_once(";\n\n"))
+        .map(|(union, _)| union)
+        .expect("index.d.ts declares the DataValue union");
+    let hint = crate::data::value_from_json("{}")
+        .expect_err("not a value")
+        .0;
+    for kind in &kinds {
+        assert!(
+            union.contains(&format!("kind: \"{kind}\"")),
+            "DataValue::{kind} is missing from the DataValue union in bindings/web/src/index.d.ts"
+        );
+        assert!(
+            hint.contains(kind.as_str()),
+            "the value hint does not name {kind}"
+        );
+    }
+}
