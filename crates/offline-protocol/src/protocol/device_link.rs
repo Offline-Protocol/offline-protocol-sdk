@@ -94,6 +94,20 @@ const MAX_UNLINKED_NOTICES: usize = 32;
 /// How often an unlinked device that is seen again is told again.
 const UNLINK_NOTICE_INTERVAL: Duration = Duration::from_secs(600);
 
+/// How many times an unlinked device is told again before this device stops.
+/// Each notice rides the outbox with its own retry budget and goes out on a
+/// separate sighting at least ten minutes after the last, so three give a
+/// device that is around every chance to hear; past them the notices would
+/// only repeat what it already acted on, every ten minutes, for good.
+const MAX_RENOTICES: u8 = 3;
+
+/// How long after a removal an unlinked device is still told again. Bounds
+/// an entry for a device that is never seen again.
+const RENOTICE_HORIZON_MS: u64 = 7 * 24 * 60 * 60 * 1_000;
+
+/// Codes whose refusal this device remembers, so it does not ask again.
+const MAX_REFUSED_LINKS: usize = 8;
+
 /// How often one peer's refused attempts are reported and answered. A peer
 /// that sends link requests in a loop costs one event and one answer per
 /// window, not one per frame.
@@ -192,6 +206,12 @@ pub(crate) struct UnlinkedDevice {
     /// the notice so a device linked back in since ignores it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) epoch: Option<u64>,
+    /// Wall-clock ms of the removal, which starts the renotice horizon.
+    #[serde(default)]
+    pub(crate) removed_at_ms: u64,
+    /// How many times it has been told again.
+    #[serde(default)]
+    pub(crate) renotices: u8,
 }
 
 /// What survives a restart: the persisted record.
@@ -218,6 +238,11 @@ struct IssuedLinkCode {
     /// sender's address, so a later match from the same address is that
     /// device asking again, never somebody else.
     spent_by: Option<String>,
+    /// Whether spending it admitted that device. A repeat from it is left
+    /// unanswered only then, while its Welcome may be on the way; a repeat
+    /// after a refusal is refused again, or the asker would wait on an
+    /// answer that never comes.
+    admitted: bool,
 }
 
 /// Engine state for device linking.
@@ -227,10 +252,17 @@ pub(crate) struct DeviceLinkState {
     pub(crate) record: PersonalSpaceRecord,
     /// Codes this device issued, live, spent and recently expired.
     codes: Vec<IssuedLinkCode>,
-    /// When each peer's last refusal was reported.
-    refusals: HashMap<String, Instant>,
+    /// When each peer's refusal was last reported, and the tag of the
+    /// request last answered.
+    refusals: HashMap<String, (Instant, String)>,
     /// When each unlinked device was last told again.
     notices: HashMap<String, Instant>,
+    /// Link ids of codes an issuer refused. Every refusal is final for its
+    /// code (it was spent, wrong, expired or forgotten by a restart), so
+    /// this device does not ask with one again: the same proof would draw
+    /// the same answer, or none if the issuer answered it moments ago.
+    /// Memory only; a relaunch asks once more and is refused again.
+    refused_links: Vec<String>,
 }
 
 /// A parsed link code.
@@ -463,13 +495,24 @@ impl OfflineProtocol {
             secret: secret.clone(),
         };
         if self.device_link.codes.len() >= MAX_REMEMBERED_LINK_CODES {
-            // Oldest out; a forgotten code is a refused code.
-            self.device_link.codes.remove(0);
+            // The oldest spent or expired code out, never a live one while a
+            // dead one is left: a forgotten code is a refused code, and a
+            // long-lived code issued first would otherwise be revoked by a
+            // run of short ones. With at most 8 live of 32 remembered, a dead
+            // one is always there.
+            let oldest_dead = self
+                .device_link
+                .codes
+                .iter()
+                .position(|code| code.spent_by.is_some() || now >= code.expires_at_ms)
+                .unwrap_or(0);
+            self.device_link.codes.remove(oldest_dead);
         }
         self.device_link.codes.push(IssuedLinkCode {
             secret,
             expires_at_ms: expires_at_secs.saturating_mul(1_000),
             spent_by: None,
+            admitted: false,
         });
         info!(ttl_secs = ttl, "Issued a device link code");
         Ok(code.encode())
@@ -505,6 +548,12 @@ impl OfflineProtocol {
         }
 
         let link_id = link_id(code.secret.as_slice());
+        if self.device_link.refused_links.contains(&link_id) {
+            return Err(Error::InvalidState(
+                "the issuing device refused this device link code; ask it for a new one"
+                    .to_string(),
+            ));
+        }
         // The same code again, as a QR scanner that fires twice would send
         // it: the request is already on its way. A second one would carry
         // the same proof, so the issuer could only refuse it as spent, and
@@ -659,12 +708,11 @@ impl OfflineProtocol {
         };
         let code = &mut self.device_link.codes[index];
         if let Some(spender) = code.spent_by.as_deref() {
-            if spender == sender {
-                // The same device asking again, the first request already
-                // judged: answering would contradict that answer, and a
-                // refusal could clear the attempt the Welcome is on its way
+            if spender == sender && code.admitted {
+                // The same device asking again after it was admitted: a
+                // refusal would clear the attempt its Welcome is on the way
                 // to.
-                debug!("A repeated device link request; already answered");
+                debug!("A repeated device link request from the admitted device");
                 return;
             }
             self.refuse_device_link(sender, refusal::ALREADY_USED, Some(&tag));
@@ -712,12 +760,18 @@ impl OfflineProtocol {
         let invite = GroupInvite {
             key_package: Some(key_package),
             role: GroupRole::Admin,
-            device_link: Some(link_id),
+            device_link: Some(link_id.clone()),
         };
         if let Err(e) = self.invite_to_group_with(&space, sender, invite) {
             warn!(error = %e, "Adding a device to the personal space failed");
             self.refuse_device_link(sender, refusal::INVITE_FAILED, Some(&tag));
             return;
+        }
+        if let Some(code) = self.device_link.codes.iter_mut().find(|code| {
+            code.spent_by.as_deref() == Some(sender)
+                && self::link_id(code.secret.as_slice()) == link_id
+        }) {
+            code.admitted = true;
         }
         self.device_link
             .record
@@ -735,14 +789,29 @@ impl OfflineProtocol {
         let now = Instant::now();
         self.device_link
             .refusals
-            .retain(|_, at| now.duration_since(*at) < REFUSAL_REPORT_INTERVAL);
-        if self.device_link.refusals.contains_key(peer)
-            || self.device_link.refusals.len() >= MAX_REFUSAL_WINDOWS
-        {
-            return;
+            .retain(|_, (at, _)| now.duration_since(*at) < REFUSAL_REPORT_INTERVAL);
+        let answered = tag.unwrap_or_default().to_string();
+        let full = self.device_link.refusals.len() >= MAX_REFUSAL_WINDOWS;
+        match self.device_link.refusals.get_mut(peer) {
+            // Reported already this window. A request the peer has not been
+            // answered for is still answered once, or a second code tried
+            // within the window would leave its attempt waiting on nothing
+            // until its deadline; the peer pays a signed frame for each, so
+            // the answers cost it as much as they cost this device.
+            Some((_, last)) => {
+                if tag.is_none() || *last == answered {
+                    return;
+                }
+                *last = answered;
+            }
+            None if full => return,
+            None => {
+                self.device_link
+                    .refusals
+                    .insert(peer.to_string(), (now, answered));
+                self.emit_event(Event::device_link_refused(peer.to_string(), reason));
+            }
         }
-        self.device_link.refusals.insert(peer.to_string(), now);
-        self.emit_event(Event::device_link_refused(peer.to_string(), reason));
         // Answered only where `reject_connection_request` would answer.
         let Some(tag) = tag.filter(|_| !self.is_user_blocked(peer)) else {
             return;
@@ -771,6 +840,21 @@ impl OfflineProtocol {
     /// still waits on is dropped: it answers a link request, never a contact
     /// request, so it is not reported as `connection_rejected` either.
     pub(crate) fn take_device_link_refusal(&mut self, sender: &str, tag: &str) {
+        let refused: Vec<String> = self
+            .device_link
+            .record
+            .pending_links
+            .iter()
+            .filter(|attempt| attempt.issuer == sender && attempt.refusal_tag == tag)
+            .map(|attempt| attempt.link_id.clone())
+            .collect();
+        for link_id in refused {
+            let remembered = &mut self.device_link.refused_links;
+            if remembered.len() >= MAX_REFUSED_LINKS {
+                remembered.remove(0);
+            }
+            remembered.push(link_id);
+        }
         if !self
             .drop_link_attempts(|attempt| attempt.issuer == sender && attempt.refusal_tag == tag)
         {
@@ -861,6 +945,8 @@ impl OfflineProtocol {
                 address: device.clone(),
                 space_id: group_id.to_string(),
                 epoch,
+                removed_at_ms: now_ms(),
+                renotices: 0,
             });
             events.push(Event::device_unlinked(
                 group_id.to_string(),
@@ -911,16 +997,26 @@ impl OfflineProtocol {
         let Some(space) = self.device_link.record.space_id.clone() else {
             return;
         };
-        let Some(removed_at) = self
+        let Some(index) = self
             .device_link
             .record
             .unlinked
             .iter()
-            .find(|device| device.address == peer && device.space_id == space)
-            .map(|device| device.epoch)
+            .position(|device| device.address == peer && device.space_id == space)
         else {
             return;
         };
+        let entry = &self.device_link.record.unlinked[index];
+        if entry.renotices >= MAX_RENOTICES
+            || now_ms() >= entry.removed_at_ms.saturating_add(RENOTICE_HORIZON_MS)
+        {
+            // Told enough, or long enough ago: the entry retires, and the
+            // device is told nothing more.
+            self.device_link.record.unlinked.remove(index);
+            self.persist_personal_space();
+            return;
+        }
+        let removed_at = entry.epoch;
         let now = Instant::now();
         self.device_link
             .notices
@@ -932,6 +1028,8 @@ impl OfflineProtocol {
             return;
         }
         self.device_link.notices.insert(peer.to_string(), now);
+        self.device_link.record.unlinked[index].renotices += 1;
+        self.persist_personal_space();
         let payload = GroupMemberRemovedPayload {
             group_id: space,
             user_id: peer.to_string(),
@@ -1093,6 +1191,22 @@ impl OfflineProtocol {
 
     /// Moves every code this device issued past its expiry, as the clock
     /// would, without a test having to wait the 30 s minimum out.
+    /// Ends every refusal and renotice window, as five seconds and ten
+    /// minutes would.
+    #[cfg(test)]
+    pub(crate) fn end_device_link_windows_for_testing(&mut self) {
+        self.device_link.refusals.clear();
+        self.device_link.notices.clear();
+    }
+
+    /// The proof a device at `joiner` would send for `code`.
+    #[cfg(test)]
+    pub(crate) fn device_link_proof_for_testing(code: &str, joiner: &str) -> String {
+        let code = LinkCode::parse(code).expect("a link code");
+        let proof = link_proof(code.secret.as_slice(), &code.issuer, joiner).expect("proof");
+        URL_SAFE_NO_PAD.encode(proof)
+    }
+
     #[cfg(test)]
     pub(crate) fn expire_device_link_codes_for_testing(&mut self) {
         let now = now_ms();

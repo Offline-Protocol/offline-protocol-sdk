@@ -54,7 +54,7 @@ sealed by the state record key. It holds:
   issuer address, a link id, a refusal tag, the id of the key package
   minted for it and a wall-clock deadline;
 - `unlinked`: devices removed from the space that may not have heard, at most
-  32.
+  32, each with the removal's epoch and time and how often it was told again.
 
 A record whose group MLS no longer holds is dropped at start-up and reads as
 no personal space at any time. A record that fails to open reads as no
@@ -101,6 +101,11 @@ The joining device:
 2. Returns at once, sending nothing, when it is already waiting on this
    code: a QR scanner that fires twice hands the same code over twice, and a
    second request carrying the same proof could only be refused as spent.
+   Fails, sending nothing, when the issuer has refused this code before:
+   every refusal is final for its code (it was spent, wrong, expired, or
+   forgotten by the issuer's restart), and the same proof would draw the
+   same answer, or none if the issuer answered it moments ago. The device
+   remembers the last 8 refused codes, in memory.
 3. Mints a key package for this request alone. The package is withheld from
    both automatic hand-out paths, because one also pushed to the issuer would
    be consumed by whichever Welcome came first and the other would never
@@ -180,11 +185,13 @@ Step 2 is defence in depth: the [control-plane gate](control-messages.md)
 drops an unsigned `__CONN_REQ__` before it reaches this table, so in practice
 such a request is neither reported nor answered.
 
-Step 4's exception is the device that spent the code asking again. The proof
-binds the sender's address, so a matching proof from that device can only be
-the same device repeating itself, never a replay by somebody else, and an
-answer would contradict the first one: a refusal naming the attempt would
-clear it on the joining side while its Welcome is on the way.
+Step 4's exception is the device that spent the code asking again after it
+was admitted. The proof binds the sender's address, so a matching proof from
+that device can only be the same device repeating itself, never a replay by
+somebody else, and an answer would contradict the first one: a refusal naming
+the attempt would clear it on the joining side while its Welcome is on the
+way. When the spend ended in a refusal instead, no Welcome is coming, and the
+repeat is refused as `already_used` like any other.
 
 A refusal emits `device_link_refused` with the asker and the reason, and is
 answered with a `__CONN_REJ__` naming the request it refuses:
@@ -198,10 +205,14 @@ refusal tag = lowercase hex of SHA-256("offline-protocol/device-link/refusal/v1"
 name any request whose proof decodes, matched or not, and the tag tells the
 asker nothing it did not send. A request whose proof does not decode is
 reported but not answered: the asker has no attempt the answer could name.
-Both the event and the answer happen at most once per asking device per
-5 seconds, and for at most 64 asking devices at once: a peer that sends link
-requests in a loop costs one event and one answer per window, and a flood of
-distinct senders is refused silently rather than growing a table.
+The event is reported at most once per asking device per 5 seconds. Within
+that window each distinct request is still answered once, by its tag, and a
+repeat of the request last answered is not: otherwise a second code tried
+within the window would leave its attempt waiting on nothing until its
+deadline. A peer that sends link requests in a loop costs one event per
+window and at most one answer per signed request it sends. At most 64 asking
+devices are tracked at once, and a flood of distinct senders past that is
+refused silently rather than growing a table.
 
 Just before step 9 the issuer records the request's `data_versions` as an
 attestation for the joiner, so the Add commit carries it to the other devices.
@@ -268,7 +279,12 @@ it to their record's `unlinked` list, with the epoch it was removed at. The remo
 its retry budget, so a device away for longer than that would otherwise keep
 a record of a space it is no longer in. Whenever a device in that list is
 discovered again, it is sent the notice again, at most once per 10 minutes
-per device. A device linked again leaves the list.
+per device. An entry retires after the third such notice, or 7 days after the
+removal, whichever comes first: each notice rides the outbox with its own
+retry budget on a separate sighting, so a device that is around has every
+chance to hear, and without a bound a device that already acted on the
+notice would be sent it every 10 minutes for as long as it stayed in range.
+A device linked again leaves the list.
 
 ## Start-up
 

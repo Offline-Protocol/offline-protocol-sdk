@@ -69,7 +69,8 @@ Two shapes were rejected:
 7. **An unlinked device is told again when it is seen again**, because the
    removal notice is bounded by the outbox's retry budget and a device away
    longer would keep offering documents to devices that can no longer read
-   them.
+   them. The remedy has its own bound, three notices or seven days, or a
+   device that already heard would be told every ten minutes for good.
 
 8. **The personal space is swept at start-up.** It is the one group space
    that is: it has a handful of members, all the user's.

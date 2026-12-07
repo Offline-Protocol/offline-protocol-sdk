@@ -1267,9 +1267,10 @@ fn a_link_attempt_that_ends_without_a_join_leaves_no_key_package() {
 
     // Replaced by a newer code from the same device, and that one abandoned.
     room.offline.push(PHONE);
+    parts[3] = URL_SAFE_NO_PAD.encode([0x6bu8; 16]);
     room.devices[LAPTOP]
         .protocol
-        .link_device_with_code(&wrong)
+        .link_device_with_code(&parts.join("."))
         .expect("well formed");
     let replaced = pending_attempt(&room.devices[LAPTOP]).package_id;
     room.devices[LAPTOP]
@@ -1348,4 +1349,190 @@ fn the_issuer_does_not_refuse_the_device_it_admitted_asking_again() {
         room.devices[LAPTOP].protocol.personal_space_id().as_deref(),
         Some(space_of(&room.devices[PHONE]).as_str())
     );
+}
+
+#[test]
+fn a_second_code_refused_within_the_window_is_still_answered() {
+    // Two wrong codes from the same device within five seconds. The event is
+    // reported once, but each request is answered, or the second attempt
+    // would wait on nothing until its deadline.
+    let mut room = Room::new(&["phone", "laptop"]);
+    room.run(10);
+    let code = room.devices[PHONE]
+        .protocol
+        .create_device_link_code(None)
+        .expect("code");
+    let mut parts: Vec<String> = code.split('.').map(str::to_string).collect();
+    for byte in [0x5au8, 0x6bu8] {
+        parts[3] = URL_SAFE_NO_PAD.encode([byte; 16]);
+        room.devices[LAPTOP]
+            .protocol
+            .link_device_with_code(&parts.join("."))
+            .expect("well formed");
+        room.run(10);
+    }
+    room.run(20);
+
+    assert_eq!(room.devices[PHONE].refusals().len(), 1);
+    assert_eq!(room.devices[LAPTOP].refusals().len(), 2);
+    assert!(
+        room.devices[LAPTOP]
+            .protocol
+            .device_link
+            .record
+            .pending_links
+            .is_empty(),
+        "the second attempt was left waiting"
+    );
+}
+
+#[test]
+fn a_device_refused_after_spending_a_code_is_refused_again() {
+    // The code is spent by the laptop's first request, which is then refused
+    // (here for carrying no key package). The laptop asking again with the
+    // same code is answered, not left waiting: nothing was admitted, so no
+    // Welcome is on its way for an answer to contradict.
+    let mut room = Room::new(&["phone", "laptop"]);
+    room.run(10);
+    let code = room.devices[PHONE]
+        .protocol
+        .create_device_link_code(None)
+        .expect("code");
+    let laptop = room.devices[LAPTOP].address.clone();
+    let request = crate::protocol::device_link::DeviceLinkRequest {
+        proof: OfflineProtocol::device_link_proof_for_testing(&code, &laptop),
+        data_versions: Vec::new(),
+    };
+    room.devices[PHONE]
+        .protocol
+        .handle_device_link_request(&laptop, &request, None, true);
+    assert_eq!(
+        room.devices[PHONE].refusals(),
+        vec![(laptop.clone(), "invalid_request".to_string())]
+    );
+    room.devices[PHONE]
+        .protocol
+        .end_device_link_windows_for_testing();
+
+    room.devices[LAPTOP]
+        .protocol
+        .link_device_with_code(&code)
+        .expect("consume");
+    room.run(30);
+    assert_eq!(
+        room.devices[PHONE].refusals().last(),
+        Some(&(laptop, "already_used".to_string()))
+    );
+    assert_eq!(room.devices[LAPTOP].refusals().len(), 1);
+    assert!(room.devices[LAPTOP]
+        .protocol
+        .device_link
+        .record
+        .pending_links
+        .is_empty());
+}
+
+#[test]
+fn a_refused_code_is_not_sent_again() {
+    // Every refusal is final for its code, so asking again would only draw
+    // the same answer, or none if the issuer answered it moments ago.
+    let mut room = Room::new(&["phone", "laptop"]);
+    room.run(10);
+    let code = room.devices[PHONE]
+        .protocol
+        .create_device_link_code(None)
+        .expect("code");
+    let mut parts: Vec<String> = code.split('.').map(str::to_string).collect();
+    parts[3] = URL_SAFE_NO_PAD.encode([0x5au8; 16]);
+    let wrong = parts.join(".");
+    room.devices[LAPTOP]
+        .protocol
+        .link_device_with_code(&wrong)
+        .expect("well formed");
+    room.run(30);
+    assert_eq!(room.devices[LAPTOP].refusals().len(), 1);
+
+    room.devices[LAPTOP].transport.clear_sent_messages();
+    let again = room.devices[LAPTOP].protocol.link_device_with_code(&wrong);
+    assert!(matches!(again, Err(Error::InvalidState(_))), "{again:?}");
+    assert!(room.devices[LAPTOP].transport.sent_messages().is_empty());
+    assert!(room.devices[LAPTOP]
+        .protocol
+        .device_link
+        .record
+        .pending_links
+        .is_empty());
+}
+
+#[test]
+fn an_unlinked_device_is_told_again_a_bounded_number_of_times() {
+    let mut room = Room::new(&["phone", "laptop"]);
+    room.run(10);
+    room.link(PHONE, LAPTOP);
+    let laptop = room.devices[LAPTOP].address.clone();
+    room.offline.push(LAPTOP);
+    room.devices[PHONE]
+        .protocol
+        .unlink_device(&laptop)
+        .expect("unlink");
+    room.run(10);
+
+    let renotices = |device: &Device| {
+        device
+            .protocol
+            .device_link
+            .record
+            .unlinked
+            .iter()
+            .find(|entry| entry.address == laptop)
+            .map(|entry| entry.renotices)
+    };
+    assert_eq!(renotices(&room.devices[PHONE]), Some(0));
+    // Seen again, over and over, with every window run out in between.
+    for told in 1..=3 {
+        room.devices[PHONE]
+            .protocol
+            .end_device_link_windows_for_testing();
+        room.devices[PHONE]
+            .protocol
+            .renotify_unlinked_device(&laptop);
+        assert_eq!(renotices(&room.devices[PHONE]), Some(told));
+    }
+    room.devices[PHONE]
+        .protocol
+        .end_device_link_windows_for_testing();
+    room.devices[PHONE]
+        .protocol
+        .renotify_unlinked_device(&laptop);
+    assert_eq!(
+        renotices(&room.devices[PHONE]),
+        None,
+        "told three times, the entry retires"
+    );
+}
+
+#[test]
+fn an_unlinked_device_is_not_told_again_past_the_horizon() {
+    let mut room = Room::new(&["phone", "laptop"]);
+    room.run(10);
+    room.link(PHONE, LAPTOP);
+    let laptop = room.devices[LAPTOP].address.clone();
+    room.offline.push(LAPTOP);
+    room.devices[PHONE]
+        .protocol
+        .unlink_device(&laptop)
+        .expect("unlink");
+    room.run(10);
+    for entry in &mut room.devices[PHONE].protocol.device_link.record.unlinked {
+        entry.removed_at_ms = 1;
+    }
+    room.devices[PHONE]
+        .protocol
+        .renotify_unlinked_device(&laptop);
+    assert!(room.devices[PHONE]
+        .protocol
+        .device_link
+        .record
+        .unlinked
+        .is_empty());
 }

@@ -1670,8 +1670,9 @@ swapper's device and links the user's new device into the swapper's space.
 
 **Availability:** a peer that sends link requests costs the issuer one HMAC
 per remembered code per request (at most 32, spent and expired codes
-included), and at most one refusal event and one answer per
-5 seconds; beyond 64 asking devices at once, refusals are silent. Any linked
+included), at most one refusal event per 5 seconds, and at most one answer
+per signed request it sends, so answering costs it what it costs the issuer;
+beyond 64 asking devices at once, refusals are silent. Any linked
 device can remove any other, so a stolen, unlocked device can remove the
 user's other devices from the space. They keep the documents they already
 hold, and the user starts a new space from one of them.
