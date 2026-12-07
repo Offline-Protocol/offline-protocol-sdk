@@ -1405,7 +1405,7 @@ fn a_device_refused_after_spending_a_code_is_refused_again() {
     };
     room.devices[PHONE]
         .protocol
-        .handle_device_link_request(&laptop, &request, None, true);
+        .handle_device_link_request(&laptop, &request, None, 0, true);
     assert_eq!(
         room.devices[PHONE].refusals(),
         vec![(laptop.clone(), "invalid_request".to_string())]
@@ -1707,4 +1707,107 @@ fn a_code_claiming_to_outlive_any_code_is_refused_without_sending() {
         .record
         .pending_links
         .is_empty());
+}
+
+#[test]
+fn a_late_request_to_another_device_in_the_space_does_not_displace_the_linked_device() {
+    // The laptop scans the phone's code while the phone is out of reach,
+    // then the tablet's, and the tablet admits it. The request to the phone
+    // arrives afterwards, on a code still live. The phone did not admit the
+    // laptop, so it cannot know the laptop's member is dead, and it is not:
+    // it refuses rather than replacing it.
+    const TABLET: usize = 2;
+    let mut room = Room::new(&["phone", "laptop", "tablet"]);
+    room.run(10);
+    room.link(PHONE, TABLET);
+    let phone = room.devices[PHONE].address.clone();
+    let laptop = room.devices[LAPTOP].address.clone();
+
+    let from_phone = room.devices[PHONE]
+        .protocol
+        .create_device_link_code(None)
+        .expect("phone code");
+    room.devices[LAPTOP]
+        .protocol
+        .link_device_with_code(&from_phone)
+        .expect("phone code");
+    let held: Vec<Message> = room.devices[LAPTOP]
+        .transport
+        .sent_messages()
+        .into_iter()
+        .filter(|frame| frame.recipient.as_str() == phone)
+        .collect();
+    room.devices[LAPTOP].transport.clear_sent_messages();
+    assert_eq!(held.len(), 1, "one link request to the phone");
+
+    room.link(TABLET, LAPTOP);
+    let space = space_of(&room.devices[PHONE]);
+    assert_eq!(
+        room.devices[LAPTOP].protocol.personal_space_id().as_deref(),
+        Some(space.as_str())
+    );
+
+    for frame in held {
+        room.devices[PHONE]
+            .transport
+            .queue_message_from(frame, laptop.clone());
+    }
+    room.run(30);
+
+    assert_eq!(
+        room.devices[PHONE].refusals(),
+        vec![(laptop.clone(), "already_linked".to_string())]
+    );
+    assert!(room.devices[PHONE].unlinked().is_empty());
+    assert!(room.devices[LAPTOP].unlinked().is_empty());
+    assert_eq!(roster(&mut room.devices[PHONE]).len(), 3);
+    assert_documents_flow(&mut room, "after");
+}
+
+#[test]
+fn a_dead_member_is_replaced_after_the_issuer_restarts() {
+    // The laptop scans two codes; only the first request arrives, and is
+    // admitted on a key package the laptop already deleted. The phone then
+    // restarts, forgetting every code. The laptop's next request, on a new
+    // code, still replaces the dead member: who the phone admitted, and on
+    // which request, is persisted.
+    let mut room = Room::new(&["phone", "laptop"]);
+    room.run(10);
+    let phone = room.devices[PHONE].address.clone();
+    let laptop = room.devices[LAPTOP].address.clone();
+    for _ in 0..2 {
+        let code = room.devices[PHONE]
+            .protocol
+            .create_device_link_code(None)
+            .expect("code");
+        room.devices[LAPTOP]
+            .protocol
+            .link_device_with_code(&code)
+            .expect("consume");
+    }
+    let first = room.devices[LAPTOP]
+        .transport
+        .sent_messages()
+        .into_iter()
+        .find(|frame| frame.recipient.as_str() == phone)
+        .expect("the first request");
+    room.devices[LAPTOP].transport.clear_sent_messages();
+    room.devices[PHONE]
+        .transport
+        .queue_message_from(first, laptop.clone());
+    room.run(30);
+    assert!(roster(&mut room.devices[PHONE]).contains(&laptop));
+    assert!(room.devices[LAPTOP].protocol.personal_space_id().is_none());
+
+    room.devices[PHONE].restart();
+    room.meet(PHONE, LAPTOP);
+    room.run(10);
+    room.link(PHONE, LAPTOP);
+
+    assert_eq!(
+        room.devices[LAPTOP].protocol.personal_space_id().as_deref(),
+        Some(space_of(&room.devices[PHONE]).as_str())
+    );
+    assert_eq!(roster(&mut room.devices[PHONE]).len(), 2);
+    assert_documents_flow(&mut room, "after");
 }

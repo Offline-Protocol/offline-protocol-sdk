@@ -2025,7 +2025,13 @@ impl OfflineProtocol {
     pub(crate) fn handle_connection_request(&mut self, sender: &str, data: &str, signed: bool) {
         if let Ok(payload) = serde_json::from_str::<ConnectionRequestPayload>(data) {
             if let Some(request) = payload.device_link.as_ref() {
-                self.handle_device_link_request(sender, request, payload.key_package, signed);
+                self.handle_device_link_request(
+                    sender,
+                    request,
+                    payload.key_package,
+                    payload.timestamp_ms,
+                    signed,
+                );
                 return;
             }
             info!(sender = %sender, sender_name = %payload.sender_name, "Received connection request");

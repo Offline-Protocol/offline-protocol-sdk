@@ -55,6 +55,9 @@ sealed by the state record key. It holds:
   minted for it and a wall-clock deadline;
 - `unlinked`: devices removed from the space that may not have heard, at most
   32, each with the removal's epoch and time and how often it was told again.
+- `admitted`: devices this device admitted that are still in the space, each
+  with the `timestamp_ms` of the request that admitted it (see
+  [Linking again](#linking-again)).
 
 A record whose group MLS no longer holds is dropped at start-up and reads as
 no personal space at any time. A record that fails to open reads as no
@@ -138,7 +141,9 @@ The joining device:
    until the user unlinks it or the device links again with a newer code
    (see [Linking again](#linking-again)).
 5. Sends a `__CONN_REQ__` to the issuer whose JSON payload carries the key
-   package and the new field:
+   package and the new field. Its `timestamp_ms` is strictly later than
+   that of any link request the device made before in this process, so two
+   requests are ordered even when scanned within one millisecond:
 
 ```json
 "device_link": { "proof": "<base64url, no padding>", "data_versions": [2, 6] }
@@ -185,7 +190,7 @@ refusal that admits nobody:
 | 5 | That code had not expired when the request arrived | `expired` |
 | 6 | The code is spent here, whatever follows | |
 | 7 | This device still holds its personal space | `unavailable` |
-| 8 | The sender is not already in it on a code at least as new as this one, the space (not counting the sender) holds fewer than 16 devices, and the request carries a key package | `already_linked`, `space_full`, `invalid_request` |
+| 8 | The sender is not already in it, unless this device admitted it on an earlier request; the space (not counting the sender) holds fewer than 16 devices; and the request carries a key package | `already_linked`, `space_full`, `invalid_request` |
 | 9 | The device is added through the group invite path | `invite_failed` |
 
 Step 2 is defence in depth: the [control-plane gate](control-messages.md)
@@ -231,28 +236,41 @@ space emits `device_linked` when it applies the add commit.
 
 ### Linking again
 
-A sender already in the space that proves a code issued after the one that
-admitted it (or proves any live code, when this process did not admit it) is
-linking again, and the issuer replaces its member: it removes the sender,
-then admits it as in step 9 on the key package the request carries. Both
-changes are reported as for any other removal and admission.
+A sender already in the space is linking again when this device admitted it
+and the request is later, by its `timestamp_ms`, than the request that
+admitted it. The issuer replaces its member: it removes the sender, then
+admits it as in step 9 on the key package the request carries. Both changes
+are reported as for any other removal and admission.
 
-The sender holds no working member, which is why this is safe and why it is
-needed. A device that believes it is linked refuses to send a request, so a
-sender in the roster either never opened its Welcome (the Welcome was lost,
-or it answered an attempt the joiner replaced or abandoned and whose key
-package the joiner deleted) or never kept it. The member it left behind
-decrypts nothing, yet it counts toward the cap, is sent every commit, and
-would otherwise make every later code fail as `already_linked`: a joiner that
-scans a second code while its first request is still queued would be locked
-out with no way to tell why. The proof binds the sender's address under its
-signature, so only that device can ask to be replaced, and what it replaces
-is its own member: no other device is touched.
+Such a sender holds no working member, which is why replacing it is safe and
+why it is needed. A device that believes it is linked refuses to send a
+request, and keeps at most one attempt per issuer, the latest; so a later
+request from it means it never opened the Welcome the earlier one earned (the
+Welcome was lost, or answered an attempt it replaced and whose key package it
+deleted). The member it left behind decrypts nothing, yet it counts toward
+the cap, is sent every commit, and would otherwise make every later code
+fail as `already_linked`: a joiner that scans a second code while its first
+request is still queued would be locked out with no way to tell why. The
+proof binds the sender's address under its signature, and the timestamp is
+inside that signed frame, so only that device can ask to be replaced, and
+what it replaces is its own member.
 
-A sender that proves a code no newer than the one that admitted it is
-refused as `already_linked`. That is a request delivered late, after a newer
-one linked the device, and replacing the member would remove a device that
-works and readmit it on a key package it has already deleted.
+Every other sender in the roster is refused as `already_linked`:
+
+- **Admitted by another device.** Only the admitting device knows which
+  request its member answers. A request queued toward this device while the
+  joiner was linked by another one arrives with a live code, and replacing
+  the member would remove a device that works and readmit it on a key
+  package it has already deleted. A dead member admitted elsewhere is
+  replaced by a newer code from the device that admitted it, or removed with
+  `unlink_device` from any device.
+- **Admitted here on a request no earlier than this one.** That is a request
+  delivered late, after a later one linked the device, with the same
+  consequence.
+
+The `admitted` entries are persisted, so a restart does not widen the rule,
+and an entry is dropped when its device leaves the space, so a device that
+comes back through another device is that device's to replace.
 
 ## The Welcome
 

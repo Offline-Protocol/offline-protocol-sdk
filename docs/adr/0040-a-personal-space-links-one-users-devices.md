@@ -55,9 +55,12 @@ Two shapes were rejected:
    Welcome carries a `device_link` field naming the attempt (a hash of the
    secret). The joining device joins only a Welcome it is waiting on, from
    the device it asked, and records that group as its personal space. A
-   device already in the space that proves a newer code is linking again,
-   and its member is replaced: it can only be a member that never joined,
-   and refusing it would lock the device out behind a member it cannot use.
+   device the issuer admitted that asks again on a later request is linking
+   again, and its member is replaced: it can only be a member that never
+   joined, and refusing it would lock the device out behind a member it
+   cannot use. Only the admitting device replaces a member, because only it
+   knows which request the member answers; any other would evict a device
+   that works on the strength of a request queued before it was linked.
 
 5. **Every linked device is an admin, so any of them may link or unlink
    another.** There is no owner device to lose.

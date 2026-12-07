@@ -226,6 +226,21 @@ pub(crate) struct PersonalSpaceRecord {
     /// Devices removed from the space that may not have heard.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) unlinked: Vec<UnlinkedDevice>,
+    /// Devices this device admitted and that are still in the space, each
+    /// with the time its admitting request was made. Persisted, so a
+    /// restart neither forgets who may link again nor lets a request that
+    /// is not newer replace a member.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) admitted: Vec<AdmittedDevice>,
+}
+
+/// A device this device admitted to its personal space.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct AdmittedDevice {
+    pub(crate) address: String,
+    /// The `timestamp_ms` of the request that admitted it, by the joiner's
+    /// clock, which also stamps any later request it makes.
+    pub(crate) requested_at_ms: i64,
 }
 
 /// A code this device issued. Memory only: a restart forgets every code,
@@ -243,8 +258,6 @@ struct IssuedLinkCode {
     /// after a refusal is refused again, or the asker would wait on an
     /// answer that never comes.
     admitted: bool,
-    /// Issue order: a larger serial is a newer code.
-    serial: u64,
 }
 
 /// Engine state for device linking.
@@ -265,12 +278,10 @@ pub(crate) struct DeviceLinkState {
     /// the same answer, or none if the issuer answered it moments ago.
     /// Memory only; a relaunch asks once more and is refused again.
     refused_links: Vec<String>,
-    /// The serial the next issued code takes.
-    next_code_serial: u64,
-    /// For each device this process admitted, the serial of the code that
-    /// admitted it. Decides whether a device already in the space that
-    /// proves another code is linking again or replaying an older request.
-    admitted_with: HashMap<String, u64>,
+    /// The timestamp of the last link request this device made, so each
+    /// one it makes is stamped later than the one before, even within a
+    /// millisecond.
+    last_request_ms: i64,
 }
 
 /// A parsed link code.
@@ -521,9 +532,7 @@ impl OfflineProtocol {
             expires_at_ms: expires_at_secs.saturating_mul(1_000),
             spent_by: None,
             admitted: false,
-            serial: self.device_link.next_code_serial,
         });
-        self.device_link.next_code_serial += 1;
         info!(ttl_secs = ttl, "Issued a device link code");
         Ok(code.encode())
     }
@@ -601,9 +610,17 @@ impl OfflineProtocol {
         let package_id = bundle.package_id;
         let key_package = bundle.key_package_data;
 
+        // Strictly later than this device's previous link request: an issuer
+        // that already admitted this device replaces its member only for a
+        // later request, and two codes scanned in one millisecond must
+        // still be told apart.
+        let timestamp_ms = Utc::now()
+            .timestamp_millis()
+            .max(self.device_link.last_request_ms.saturating_add(1));
+        self.device_link.last_request_ms = timestamp_ms;
         let payload = ConnectionRequestPayload {
             sender_name: String::new(),
-            timestamp_ms: Utc::now().timestamp_millis(),
+            timestamp_ms,
             key_package: Some(key_package),
             initial_message: None,
             device_link: Some(DeviceLinkRequest {
@@ -705,6 +722,7 @@ impl OfflineProtocol {
         sender: &str,
         request: &DeviceLinkRequest,
         key_package: Option<Vec<u8>>,
+        requested_at_ms: i64,
         signed: bool,
     ) {
         // The proof binds the sender's address, which means something only
@@ -763,17 +781,20 @@ impl OfflineProtocol {
                 return;
             }
         };
-        let serial = self.device_link.codes[index].serial;
         let relinking = roster.iter().any(|member| member == sender);
         if relinking
-            && self
+            && !self
                 .device_link
-                .admitted_with
-                .get(sender)
-                .is_some_and(|&admitted| admitted >= serial)
+                .record
+                .admitted
+                .iter()
+                .any(|device| device.address == sender && device.requested_at_ms < requested_at_ms)
         {
-            // A request carrying an older code than the one that admitted
-            // the device, delivered late: the device is in on a newer one.
+            // Either another device admitted it, and only that one knows
+            // whether its member works, or this one did on a request no
+            // older than this: a late delivery, after which the device may
+            // be in and working. Replacing the member would remove a device
+            // that works and readmit it on a key package it has deleted.
             self.refuse_device_link(sender, refusal::ALREADY_LINKED, Some(&tag));
             return;
         }
@@ -787,8 +808,8 @@ impl OfflineProtocol {
             return;
         };
         if relinking {
-            // A device already in the space proving a newer code is linking
-            // again: it holds no working member. A device that believes it is
+            // A device this device admitted, asking again on a later request,
+            // is linking again: it holds no working member. A device that believes it is
             // linked refuses to send a request, so this one either never
             // opened its Welcome (lost on the way, or answering an attempt it
             // replaced, whose key package it deleted) or never kept it. The
@@ -828,12 +849,12 @@ impl OfflineProtocol {
             code.admitted = true;
         }
         // Bounded by the space: a device no longer in it needs no entry.
-        self.device_link
-            .admitted_with
-            .retain(|device, _| roster.contains(device));
-        self.device_link
-            .admitted_with
-            .insert(sender.to_string(), serial);
+        let admitted = &mut self.device_link.record.admitted;
+        admitted.retain(|device| device.address != sender && roster.contains(&device.address));
+        admitted.push(AdmittedDevice {
+            address: sender.to_string(),
+            requested_at_ms,
+        });
         self.device_link
             .record
             .unlinked
@@ -846,7 +867,7 @@ impl OfflineProtocol {
     /// Reports a refusal and tells the requester, at most once per peer per
     /// window.
     fn refuse_device_link(&mut self, peer: &str, reason: &'static str, tag: Option<&str>) {
-        warn!(reason, "Refused a device link request; nobody was admitted");
+        debug!(reason, "Refused a device link request; nobody was admitted");
         let now = Instant::now();
         self.device_link
             .refusals
@@ -867,6 +888,9 @@ impl OfflineProtocol {
             }
             None if full => return,
             None => {
+                // Logged at warn only here, once per window, as the event is:
+                // a peer looping requests would otherwise flood the log.
+                warn!(reason, "Refused a device link request; nobody was admitted");
                 self.device_link
                     .refusals
                     .insert(peer.to_string(), (now, answered));
@@ -995,6 +1019,11 @@ impl OfflineProtocol {
                 by.to_string(),
             ));
         }
+        // A removed device that comes back in through another device was
+        // admitted by that one, and only that one may replace its member.
+        record
+            .admitted
+            .retain(|admitted| !removed.contains(&admitted.address));
         for device in removed.iter().filter(|device| **device != local) {
             record
                 .unlinked
@@ -1036,6 +1065,7 @@ impl OfflineProtocol {
         let record = &mut self.device_link.record;
         record.space_id = None;
         record.unlinked.clear();
+        record.admitted.clear();
         self.device_link.codes.clear();
         self.device_link.notices.clear();
         self.persist_personal_space();
