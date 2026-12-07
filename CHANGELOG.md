@@ -161,7 +161,9 @@ Questions about a release, or about upgrading to one? Ask in the
   infinity was accepted as an operation, and since a counter is the sum of
   every increment and none is ever retracted, it replicated to every member
   of the space and fixed the counter's value there for good. Every binding
-  now gets `InvalidArgument` for it and records nothing.
+  now gets `InvalidArgument` for it and records nothing. This stops a device
+  creating one; an increment of that kind made by an earlier release is still
+  accepted when it arrives.
 - **A group message sent through the relay keeps its delivery backstop across
   a process death.** A broadcast waiting for the relay's delivery report was
   tracked in memory only, so an app killed inside the report window (up to

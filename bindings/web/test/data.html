@@ -19,13 +19,12 @@ function expect(what, actual, wanted) {
 }
 
 async function refused(what, call) {
-  let failed = false;
   try {
     await call();
-  } catch {
-    failed = true;
+  } catch (error) {
+    return String(error?.message ?? error);
   }
-  if (!failed) throw new Error(`${what} was accepted`);
+  throw new Error(`${what} was accepted`);
 }
 
 run(async (step) => {
@@ -119,7 +118,20 @@ run(async (step) => {
   await a.data.provideAttachment(ask.space_id, ask.peer_id, hash, photo);
   const bytes = Uint8Array.from(atob((await received).data), (c) => c.charCodeAt(0));
   expect("attachment bytes", [...bytes], [...photo]);
-  log("an attachment was fetched");
+  // A blob the holder will not hand over: the asker hears so at once.
+  const missing = await a.data.attachmentHash(new TextEncoder().encode("never kept"));
+  const askedMissing = waitFor(a, "data_attachment_requested", (e) => e.hash === missing);
+  const unavailable = waitFor(b, "data_attachment_unavailable", (e) => e.hash === missing);
+  await b.data.fetchAttachment(a.address, missing);
+  const askMissing = await askedMissing;
+  await a.data.declineAttachment(askMissing.space_id, askMissing.peer_id, missing);
+  expect("declined", (await unavailable).reason, "declined");
+  // A group fetch reaches the engine, which says a 1:1 space is not a group.
+  const notGroup = await refused("a group fetch in a 1:1 space", () =>
+    b.data.fetchAttachmentFrom(a.address, a.address, hash),
+  );
+  if (!notGroup.includes("not a group")) throw new Error(`group fetch refused for ${notGroup}`);
+  log("an attachment was fetched, and one was declined");
 
   step.name = "removal";
   await a.data.mapSet(b.address, "draft", "fields", "k", { kind: "text", value: "v" });
@@ -131,6 +143,34 @@ run(async (step) => {
   await removed;
   expect("docs after removal", await b.data.listDocs(a.address), ["notes"]);
   log("a removal replicated");
+
+  step.name = "every edit";
+  // The success path of each edit the steps above leave out, through the
+  // page, the worker and the module's signatures, on a document of its own.
+  await b.data.setInterest(a.address, ["*"]);
+  for (const item of ["one", "two", "three"]) {
+    await b.data.listPush(a.address, "scratch", "items", { kind: "text", value: item });
+  }
+  await b.data.listDelete(a.address, "scratch", "items", 1, 1);
+  expect("list after delete", await b.data.listLength(a.address, "scratch", "items"), 2);
+  await b.data.textInsert(a.address, "scratch", "body", 0, "abc");
+  await b.data.textDelete(a.address, "scratch", "body", 1, 1);
+  expect("text after delete", await b.data.textValue(a.address, "scratch", "body"), "ac");
+  await b.data.mapSet(a.address, "scratch", "fields", "gone", { kind: "bool", value: true });
+  await b.data.mapDelete(a.address, "scratch", "fields", "gone");
+  expect("deleted key", await b.data.mapGet(a.address, "scratch", "fields", "gone"), null);
+  // A DataView and a 16-bit view are written as their bytes, not their
+  // elements: the DataView has none, and would cross as an empty value.
+  const wide = new Uint16Array([1, 0x0201]);
+  await b.data.mapSet(a.address, "scratch", "fields", "view", { kind: "bytes", value: new DataView(wide.buffer) });
+  await b.data.mapSet(a.address, "scratch", "fields", "wide", { kind: "bytes", value: wide });
+  const wideBytes = [...new Uint8Array(wide.buffer)];
+  expect("DataView", await b.data.mapGet(a.address, "scratch", "fields", "view"), { kind: "bytes", value: wideBytes });
+  expect("Uint16Array", await b.data.mapGet(a.address, "scratch", "fields", "wide"), { kind: "bytes", value: wideBytes });
+  await b.data.flushAll();
+  await b.data.deleteDoc(a.address, "scratch");
+  if ((await b.data.listDocs(a.address)).includes("scratch")) throw new Error("deleteDoc kept the copy");
+  log("every edit ran through the worker");
 
   step.name = "restart";
   // An edit the page never flushed: stopping the node flushes it before
@@ -171,7 +211,15 @@ run(async (step) => {
   await refused("an index that is not an integer", () => b.data.listDelete(a.address, "notes", "items", 0.5, 1));
   expect("text untouched", await b.data.textValue(a.address, "notes", "body"), "hello world");
   expect("counter untouched", await b.data.counterValue(a.address, "notes", "votes"), 2);
+  await refused("a counter amount that is not a number", () => b.data.counterIncrement(a.address, "notes", "votes", "5"));
   log("interest is declared at start, and malformed arguments are refused");
+
+  step.name = "clear";
+  await b.data.removeSpace(a.address);
+  expect("docs after removeSpace", await b.data.listDocs(a.address), []);
+  await b.data.wipeAll();
+  if ((await b.data.listSpaces()).includes(a.address)) throw new Error("wipeAll kept the space");
+  log("a space was removed and the store wiped");
 
   await Promise.all([a.stop(), b.stop()]);
 });

@@ -87,11 +87,19 @@ export interface DataOptions {
 export type DataValue =
   | { kind: "null" }
   | { kind: "bool"; value: boolean }
+  /**
+   * A 64-bit integer on every other binding, but a JavaScript number here:
+   * one beyond ±2^53 (`Number.MAX_SAFE_INTEGER`) reads back rounded, and a
+   * page that writes it back replicates the rounded value.
+   */
   | { kind: "int"; value: number }
   | { kind: "float"; value: number }
   | { kind: "text"; value: string }
-  /** Read back as an array of byte values; written as one or a Uint8Array. */
-  | { kind: "bytes"; value: number[] | Uint8Array }
+  /**
+   * Read back as an array of byte values; written as one, or as any typed
+   * array, DataView or ArrayBuffer, which is written as its bytes.
+   */
+  | { kind: "bytes"; value: number[] | BufferSource }
   | {
       kind: "attachment";
       /** Lowercase hex SHA-256 of the blob, from `attachmentHash`. */

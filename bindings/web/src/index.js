@@ -34,11 +34,18 @@ function resolveAppLabel(rawAppLabel, rawAppId) {
 }
 
 /// A value as the definition's JSON text, for the engine to decode. The one
-/// liberty taken: a `bytes` value may be a Uint8Array, written as the array
-/// of byte values the definition names, since JSON.stringify would otherwise
-/// write it as an object keyed by index.
+/// liberty taken: a `bytes` value may be any typed array, a DataView or an
+/// ArrayBuffer, written as the array of its bytes the definition names, the
+/// rule the worker applies to attachment bytes. JSON.stringify would write a
+/// typed array as an object keyed by index and an ArrayBuffer as `{}`, and
+/// `Array.from` copies a view's elements rather than its bytes: a DataView,
+/// which has none, would cross as an empty value with no error.
 function valueJson(value) {
-  return JSON.stringify(value, (_, v) => (ArrayBuffer.isView(v) ? Array.from(v) : v));
+  return JSON.stringify(value, (_, v) => {
+    if (v instanceof ArrayBuffer) return Array.from(new Uint8Array(v));
+    if (ArrayBuffer.isView(v)) return Array.from(new Uint8Array(v.buffer, v.byteOffset, v.byteLength));
+    return v;
+  });
 }
 
 /// Replicated documents (W17): `node.data`. A space is the MLS scope it is

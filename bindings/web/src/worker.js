@@ -526,6 +526,9 @@ const handlers = {
     return engine.dataTextValue(spaceId, docId, collection);
   },
   dataCounterIncrement({ spaceId, docId, collection, amount }) {
+    // wasm-bindgen would take null as 0 and "5" as 5; a NaN or an infinity
+    // reaches the data layer, which refuses it on every binding.
+    if (typeof amount !== "number") throw new TypeError(`amount must be a number, not ${typeof amount}`);
     engine.dataCounterIncrement(spaceId, docId, collection, amount);
   },
   dataCounterValue({ spaceId, docId, collection }) {

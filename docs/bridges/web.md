@@ -845,11 +845,16 @@ a phone's address arrives on the phone in the page's address.
 or `{ kind: "attachment", hash, size, name?, mime? }`, decoded and encoded by
 the engine's own `DataValue` serde, the codec the UDL names. The page
 serializes the object and the worker passes the text through; the only
-liberty taken is that a `bytes` value may be written as a `Uint8Array`,
-which `JSON.stringify` would otherwise turn into an object keyed by index.
-So a value a page writes reads back the same on a phone, and the other way
-round, with no browser spelling of any kind. A malformed value is refused
-with every kind named.
+liberty taken is that a `bytes` value may be written as any typed array, a
+`DataView` or an `ArrayBuffer`, which the page writes as the array of its
+bytes. `JSON.stringify` would otherwise turn a typed array into an object
+keyed by index, and `Array.from` copies a view's elements, not its bytes, so
+a `DataView` would cross as an empty value with no error. So a value a page
+writes reads back the same on a phone, and the other way round, with no
+browser spelling of any kind. The one limit is the number: an `int` is 64
+bits on every other binding, and one beyond ±2^53 reads back rounded, so a
+page that writes it back replicates the rounded value. A malformed value is
+refused with every kind named.
 
 **Documents are sealed in the node's own store.** They go through the
 engine's sealing chokepoint into the protocol-state store the node started
@@ -884,10 +889,10 @@ attachment hash would name the empty blob, and a position given as
 `undefined` would cross as 0. Either is a wrong edit or a wrong address that
 replicates to every replica of the space, so the worker takes bytes as any
 typed array or an `ArrayBuffer`, refuses a position that is not an integer
-from 0 to 2^32-1, and refuses an interest that is not an array. A counter
-amount that is not finite is refused by the data layer itself, on every
-binding: an increment is never retracted, so one NaN would fix the counter on
-every replica for good.
+from 0 to 2^32-1, a counter amount that is not a number, and an interest
+that is not an array. A counter amount that is not finite is refused by the
+data layer itself, on every binding: an increment is never retracted, so one
+NaN would fix the counter on every replica for good.
 
 **Interest is declared before the first exchange.** The engine offers every
 space it holds when it starts, with the interest in force then, and
