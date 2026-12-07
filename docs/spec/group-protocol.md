@@ -31,6 +31,10 @@ Beyond the MLS Welcome itself, the invite carries:
   the group-relevant replication entries the inviter knows for each existing
   member ([Capability negotiation](capability-negotiation.md#persistence)).
   Same bounds.
+- **`device_link`**: present only on a Welcome into the inviter's personal
+  space, naming the link attempt it answers. A joiner that is not waiting on
+  exactly that attempt from exactly that sender declines the Welcome before
+  joining ([Device linking](device-linking.md#the-welcome)).
 
 ### Commit metadata
 

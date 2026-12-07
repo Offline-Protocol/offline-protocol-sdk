@@ -37,6 +37,33 @@ Questions about a release, or about upgrading to one? Ask in the
     exhaustive needs a case. Text beginning with `__REALTIME__` is now refused
     like the other reserved prefixes.
 
+- **One user's devices can share documents: device linking**
+  ([ADR 0040](docs/adr/0040-a-personal-space-links-one-users-devices.md),
+  [spec](docs/spec/device-linking.md)). A device creates its *personal
+  space*, an MLS group that holds only the user's own devices, with
+  `create_personal_space()`, and shows a one-time code from
+  `create_device_link_code(ttl_secs)` as a QR code or text. The new device
+  passes it to `link_device_with_code(code)` and joins the space;
+  `personal_space_id()` is then a `DataStore` space on both, and survives a
+  restart. `list_linked_devices()` lists the devices, and
+  `unlink_device(address)` removes one (naming the device itself leaves).
+  Three events report it: `device_linked`, `device_unlinked` and
+  `device_link_refused`, whose `reason` is a token and never a secret. A code
+  expires (600 s by default, 30 to 3600 s), admits one device, and is revoked
+  by a restart of the device that issued it; whoever presents it first is
+  admitted
+  ([R36](docs/security/threat-model.md#r36-a-device-link-code-admits-whoever-presents-it-first)),
+  so issue one only when the user asks and never log it. Every linked device
+  can link and unlink others. The personal space is the one group space
+  swept for documents at start-up. Known limits: snapshots over 32 KiB and
+  attachments over 1 MiB do not replicate in it (as in any group space),
+  message history is not shared between devices, a device holding a personal
+  space must leave it before joining another, the relay (when relay grouping
+  is on) learns which addresses are one user's devices, and the browser
+  binding does not expose it yet. The connection request and the group
+  Welcome each gain one optional field; an older build reads them as an
+  ordinary request and an ordinary invite and admits nobody.
+
 ### Changed
 
 - **An encrypted message writes one MLS record on each device, not two.**

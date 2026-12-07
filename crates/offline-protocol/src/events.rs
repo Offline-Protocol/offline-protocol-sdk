@@ -1735,8 +1735,8 @@ pub enum Event {
     DeviceLinkRefused {
         /// The other device in the attempt.
         peer_id: String,
-        /// `wrong_secret`, `expired`, `already_used`, `space_full`,
-        /// `unavailable`, `invalid_request`, `invite_failed` or
+        /// `wrong_secret`, `expired`, `already_used`, `already_linked`,
+        /// `space_full`, `unavailable`, `invalid_request`, `invite_failed` or
         /// `refused_by_device`.
         reason: String,
     },

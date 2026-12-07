@@ -1,0 +1,254 @@
+# Device linking
+
+One person, several devices. Every install has its own identity and address
+([Identity](identity.md)), and nothing else in the protocol says that two
+addresses belong to one person. This chapter specifies the one place that
+does: a **personal space**, an MLS group that only one user's devices join,
+and the **link ceremony** that admits a device to it. The decision record is
+[ADR 0040](../adr/0040-a-personal-space-links-one-users-devices.md).
+
+The ceremony adds no prefix. It rides an optional field on the connection
+request and an optional field on the group Welcome, and every other step is
+the [group protocol](group-protocol.md)'s own.
+
+## Invariants
+
+1. **A device joins a personal space only by proving a live link code.** The
+   proof is checked by a device already in the space, against a code that
+   device issued. No other request admits a device, and the ordinary invite
+   path refuses the personal space outright.
+2. **A code admits at most one device.** It is spent the moment a proof
+   matches it, before anything that can fail, so a request that matched and
+   then failed does not leave the code open for a second one.
+3. **A code stops working when it expires, and when its issuer's process
+   ends.** Codes are never persisted. A restart revokes every code the device
+   issued.
+4. **The secret never travels after the code is shown.** The joining device
+   sends a MAC keyed by it, bound to both addresses, inside a frame its own
+   identity key signs.
+5. **A device joins a personal-space Welcome only when it asked for that
+   Welcome.** The Welcome names the attempt it answers, and a device that is
+   not waiting on exactly that attempt from exactly that sender declines it
+   before joining.
+6. **A refusal admits nobody and says nothing about the code to the asker.**
+   The issuer reports its reason locally; the joining device hears only that
+   it was refused.
+7. **A device holds at most one personal space.** A device that has one
+   refuses to consume a code, because two spaces cannot be merged and one of
+   them would lose its documents.
+
+## The personal space
+
+A personal space is an ordinary MLS group created by `create_personal_space`
+or, lazily, by the first `create_device_link_code`. Its group id is a
+`DataStore` space id like any group's, and its documents replicate over the
+[group sync path](data-sync.md).
+
+What makes a group a device's personal space is the device's own persisted
+record, never the group's name or anything a peer says. The record is one
+protocol-state entry under the key type `personal_space`, id `current`,
+sealed by the state record key. It holds:
+
+- `space_id`: the group, when the device is in one;
+- `pending_links`: the link attempts the device is waiting on, each an
+  issuer address, a link id and a wall-clock deadline;
+- `unlinked`: devices removed from the space that may not have heard, at most
+  32.
+
+A record whose group MLS no longer holds is dropped at start-up and reads as
+no personal space at any time. A record that fails to open reads as no
+personal space too: the application sees that and links again.
+
+**Who may add and remove devices:** every member of a personal space is one
+of the user's own devices, and each is admitted as an admin of the group. Any
+linked device may therefore issue a code, and any linked device may unlink
+any other. No device in the space is more trusted than another, so there is
+no owner to lose.
+
+At most 16 devices share one personal space.
+
+## The link code
+
+```
+oplink1.<issuer address>.<expiry>.<secret>
+```
+
+| Part | Content |
+|------|---------|
+| `oplink1` | The format tag. The `1` is the version: a later format is refused by name, never misread |
+| issuer address | The issuing device's `off1` address in canonical form |
+| expiry | Unix seconds at which the code stops working, decimal, at most 12 digits |
+| secret | 16 random bytes, base64url without padding (22 characters) |
+
+The code is about 86 characters, short enough for a QR code and possible to
+type. A reader trims surrounding whitespace and refuses anything else that
+is not exactly four parts in this form, including a non-canonical address.
+
+The lifetime is chosen by the issuer: 600 seconds by default, from 30 to 3600
+seconds. Shorter than 30 and a code shown as a QR code expires while it is
+being scanned; longer than an hour and a photographed code stays a key for
+too long. A device holds at most 8 live codes, and remembers spent and
+expired ones for an hour past their expiry so that a replay is reported as
+`already_used` or `expired` rather than `wrong_secret`.
+
+## The request
+
+The joining device:
+
+1. Refuses locally, sending nothing, a code that is malformed, its own, or
+   expired by its own clock, and any code while it has a personal space.
+2. Mints a key package for this request alone. The package is withheld from
+   both automatic hand-out paths, because one also pushed to the issuer would
+   be consumed by whichever Welcome came first and the other would never
+   open.
+3. Records the attempt (issuer, link id, deadline) durably, before the
+   request leaves, so the Welcome it earns is recognised even if the process
+   dies in between. The deadline is the code's expiry plus one hour, because
+   the issuer admits a request that reached it before expiry and the Welcome
+   can take longer than that to come back over a mesh. At most 4 attempts are
+   kept.
+4. Sends a `__CONN_REQ__` to the issuer whose JSON payload carries the key
+   package and the new field:
+
+```json
+"device_link": { "proof": "<base64url, no padding>" }
+```
+
+The proof and the link id are:
+
+```
+proof   = HMAC-SHA256(secret,
+            "offline-protocol/device-link/proof/v1"
+            || u32be(len(issuer)) || issuer
+            || u32be(len(joiner)) || joiner)
+link_id = lowercase hex of SHA-256("offline-protocol/device-link/id/v1" || secret)[0..16]
+```
+
+Addresses are their canonical UTF-8 strings. The proof is bound to both
+addresses, so a proof seen on the wire admits nobody but the device that made
+it, at the device it was made for. The request is a control frame, signed by
+the joiner's identity key under the [control-plane signature](control-messages.md),
+which is what makes the joiner half of the binding mean something.
+
+A request with `device_link` is never surfaced as an ordinary connection
+request: the application asked to link a device, not to be asked about a
+contact.
+
+## Judging a request
+
+The issuing device answers in this order, and every exit before step 9 is a
+refusal that admits nobody:
+
+| Step | Check | Refusal reason |
+|------|-------|----------------|
+| 1 | The frame is signed by the sender's address | `invalid_request` |
+| 2 | The proof decodes | `invalid_request` |
+| 3 | The proof matches a code this device holds (constant-time) | `wrong_secret` |
+| 4 | That code is unspent | `already_used` |
+| 5 | That code had not expired when the request arrived | `expired` |
+| 6 | The code is spent here, whatever follows | |
+| 7 | This device still holds its personal space | `unavailable` |
+| 8 | The sender is not already in it, the space holds fewer than 16 devices, and the request carries a key package | `already_linked`, `space_full`, `invalid_request` |
+| 9 | The device is added through the group invite path | `invite_failed` |
+
+A refusal emits `device_link_refused` with the asker and the reason, and is
+answered with `__CONN_REJ__`. Both happen at most once per asking device per
+5 seconds, and for at most 64 asking devices at once: a peer that sends link
+requests in a loop costs one event and one answer per window, and a flood of
+distinct senders is refused silently rather than growing a table.
+
+On success the device is added as an admin, the Welcome carries the link id
+(below), and the issuer emits `device_linked`. Every other device in the
+space emits `device_linked` when it applies the add commit.
+
+## The Welcome
+
+The `__GRP_MLS_WELCOME__` payload gains one optional field:
+
+| Field | Content |
+|-------|---------|
+| `device_link` | The link id of the attempt this Welcome answers |
+
+The joining device joins such a Welcome only when it has no personal space
+and is waiting on an attempt with exactly this link id from exactly this
+sender, before its deadline. Otherwise it drops the Welcome before joining:
+joining a stranger's space would make this device count as one of that
+stranger's own and file the user's documents with them.
+
+Having joined, it records the group as its personal space, clears its link
+attempts, emits `device_linked` naming itself and the issuer, and asks the
+issuer for the space's documents with the group path's join offer.
+
+A `__CONN_REJ__` from an issuer the device is waiting on clears that attempt
+and emits `device_link_refused` with reason `refused_by_device`. The issuer's
+own reason is not sent, so a code cannot be probed from the asking side. Such
+a rejection is not also reported as `connection_rejected`.
+
+## Unlinking
+
+`unlink_device(address)` removes another device with the group path's removal
+(a remove commit to the remaining devices, and the `__GROUP_MEMBER_REMOVED__`
+notice to the removed one). Naming the device itself leaves the space with
+the group path's leave.
+
+When this device is removed, by either the commit or the notice, or leaves,
+it deletes its personal space record and every code it holds, and emits
+`device_unlinked` naming itself. The commit and the notice for one removal
+report it once. The device's group state goes with it, so documents edited
+afterwards never reach it: MLS moves the remaining devices to keys it never
+held. Documents it already holds stay on it.
+
+The remaining devices emit `device_unlinked` for the removed device and add
+it to their record's `unlinked` list. The removal notice rides the outbox and
+its retry budget, so a device away for longer than that would otherwise keep
+a record of a space it is no longer in. Whenever a device in that list is
+discovered again, it is sent the notice again, at most once per 10 minutes
+per device. A device linked again leaves the list.
+
+## Start-up
+
+At start the device drops a record whose group MLS no longer holds and link
+attempts past their deadline, and then offers the personal space's documents
+to every other device in it, with cause `start`. It is the one group space
+swept at start-up ([the replication state machine](../state-machines/data-replication.md)):
+a personal space has a handful of members, all of them the user's, so the
+sweep costs a few offers; without it a device that returns after the outbox
+gave up on its frames stays stale until somebody edits.
+
+## Events
+
+| Event | Fields | Emitted by |
+|-------|--------|-----------|
+| `device_linked` | `space_id`, `device_address`, `linked_by` | The issuer and every other member, naming the new device; the new device, naming itself |
+| `device_unlinked` | `space_id`, `device_address`, `unlinked_by` | Every remaining member, naming the removed device; the removed device, naming itself |
+| `device_link_refused` | `peer_id`, `reason` | The issuer, with its reason; the joining device, with `refused_by_device` |
+
+No event carries a code, a secret, a proof or a link id.
+
+## Compatibility
+
+Both new fields are optional and skipped when empty. A build that predates
+them reads a link request as an ordinary connection request and admits
+nobody, which the application on that side sees as a contact request from an
+unknown device. It reads a Welcome with `device_link` as an ordinary group
+invite, which is also what such a build would have asked for. Neither field
+changes the meaning of any frame that lacks it.
+
+## Known limits
+
+- **Large documents.** A group space has no media path: a document whose
+  snapshot is over 32 KiB is reported `data_doc_unsyncable` with
+  `group_space_has_no_media_path`, in a personal space as in any group.
+- **Large attachments.** A group attachment is capped at 1 MiB.
+- **Message history.** Linking shares documents, not conversations. Each
+  device keeps its own 1:1 sessions and messages, and a linked device does
+  not receive messages sent to the others' addresses.
+- **The relay learns the space.** When relay grouping is on, the personal
+  space is registered with the relay like any group, and its membership tells
+  the relay which addresses are one person's devices.
+- **One space per device.** Two existing personal spaces cannot be merged. A
+  device that already has one must unlink itself before it joins another, and
+  the documents in its old space stay where they are.
+- **A restart revokes codes.** An issuer that restarts while a code is out
+  refuses it as `wrong_secret`; the user issues a new one.
+- **The browser.** The browser binding does not expose device linking.

@@ -2651,8 +2651,9 @@ export interface DeviceLinkRefusedEvent extends BaseEvent {
   peer_id: string;
   /**
    * On the issuing device: `wrong_secret`, `expired`, `already_used`,
-   * `space_full`, `unavailable`, `invalid_request` or `invite_failed`. On the
-   * device that consumed the code: `refused_by_device`.
+   * `already_linked`, `space_full`, `unavailable`, `invalid_request` or
+   * `invite_failed`. On the device that consumed the code:
+   * `refused_by_device`.
    */
   reason: string;
 }
