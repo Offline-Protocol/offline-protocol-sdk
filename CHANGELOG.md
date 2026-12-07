@@ -86,11 +86,12 @@ Questions about a release, or about upgrading to one? Ask in the
   Nostr, Web Bluetooth, the tab carrier), with no sync server. Values are
   the same `{ kind, value }` JSON every binding uses, so a document a page
   writes reads the same on a phone. Documents are sealed in the node's own
-  OPFS log beside its identity, survive a restart, and arrive with the same
+  OPFS log under its account's key, survive a restart, and arrive with the same
   `data_changed`, `data_doc_removed` and `data_attachment_*` events.
   `start({ data: { interest } })` declares which documents the page wants
   before the engine's first exchange. Stopping the node flushes every open
-  document, so an edit made just before a page closes is not lost.
+  document before its store closes, so an edit is not lost to a `stop()`;
+  closing the page stops it only as a best effort, so flush while editing.
 
 ### Changed
 

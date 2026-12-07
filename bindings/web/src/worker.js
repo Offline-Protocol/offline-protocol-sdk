@@ -194,6 +194,31 @@ function nearbyRoom(id) {
   return room;
 }
 
+// A document argument is checked here, before it reaches the module, because
+// wasm-bindgen converts what it is given rather than refusing it: an
+// ArrayBuffer has no `length` and crosses as zero bytes, and a u32 parameter
+// takes `undefined` as 0. Either would be a wrong edit or a wrong address
+// that replicates to every replica of the space, with no error anywhere.
+function documentBytes(name, bytes) {
+  if (bytes instanceof ArrayBuffer) return new Uint8Array(bytes);
+  if (ArrayBuffer.isView(bytes)) return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  throw new TypeError(`${name} must be a Uint8Array, another typed array or an ArrayBuffer`);
+}
+
+function documentPosition(name, value) {
+  if (!Number.isInteger(value) || value < 0 || value > 0xffffffff) {
+    throw new TypeError(`${name} must be an integer from 0 to ${0xffffffff}, not ${value}`);
+  }
+  return value;
+}
+
+function interestJson(spaceId, patterns) {
+  if (!Array.isArray(patterns)) {
+    throw new TypeError(`the interest for ${spaceId} must be an array of names, not ${typeof patterns}`);
+  }
+  return JSON.stringify(patterns);
+}
+
 const handlers = {
   async start({ appId, profile, storage = "durable", tabs = true, instance, wasm, nostr: relays, ble = false, data }) {
     if (engine) throw new Error("this worker already runs a node");
@@ -231,7 +256,7 @@ const handlers = {
       // A refused pattern fails the start, as starting would replicate the
       // space whole.
       for (const [spaceId, patterns] of Object.entries(data?.interest ?? {})) {
-        next.dataSetInterest(spaceId, JSON.stringify(patterns));
+        next.dataSetInterest(spaceId, interestJson(spaceId, patterns));
       }
       next.start();
     } catch (error) {
@@ -452,7 +477,7 @@ const handlers = {
     engine.dataRemoveSpace(spaceId);
   },
   dataSetInterest({ spaceId, patterns }) {
-    engine.dataSetInterest(spaceId, JSON.stringify(patterns));
+    engine.dataSetInterest(spaceId, interestJson(spaceId, patterns));
   },
   dataListDocs({ spaceId }) {
     return JSON.parse(engine.dataListDocs(spaceId));
@@ -474,16 +499,28 @@ const handlers = {
     engine.dataListPush(spaceId, docId, collection, value);
   },
   dataListDelete({ spaceId, docId, collection, index, count }) {
-    engine.dataListDelete(spaceId, docId, collection, index, count);
+    engine.dataListDelete(
+      spaceId,
+      docId,
+      collection,
+      documentPosition("index", index),
+      documentPosition("count", count),
+    );
   },
   dataListLength({ spaceId, docId, collection }) {
     return engine.dataListLen(spaceId, docId, collection);
   },
   dataTextInsert({ spaceId, docId, collection, position, text }) {
-    engine.dataTextInsert(spaceId, docId, collection, position, text);
+    engine.dataTextInsert(spaceId, docId, collection, documentPosition("position", position), text);
   },
   dataTextDelete({ spaceId, docId, collection, position, count }) {
-    engine.dataTextDelete(spaceId, docId, collection, position, count);
+    engine.dataTextDelete(
+      spaceId,
+      docId,
+      collection,
+      documentPosition("position", position),
+      documentPosition("count", count),
+    );
   },
   dataTextValue({ spaceId, docId, collection }) {
     return engine.dataTextValue(spaceId, docId, collection);
@@ -513,7 +550,7 @@ const handlers = {
     engine.dataWipeAll();
   },
   dataAttachmentHash({ bytes }) {
-    return dataAttachmentHash(bytes);
+    return dataAttachmentHash(documentBytes("bytes", bytes));
   },
   dataFetchAttachment({ spaceId, hash }) {
     engine.dataFetchAttachment(spaceId, hash);
@@ -522,7 +559,7 @@ const handlers = {
     engine.dataFetchAttachmentFrom(spaceId, peerId, hash);
   },
   dataProvideAttachment({ spaceId, peerId, hash, bytes }) {
-    engine.dataProvideAttachment(spaceId, peerId, hash, bytes);
+    engine.dataProvideAttachment(spaceId, peerId, hash, documentBytes("bytes", bytes));
   },
   dataDeclineAttachment({ spaceId, peerId, hash }) {
     engine.dataDeclineAttachment(spaceId, peerId, hash);

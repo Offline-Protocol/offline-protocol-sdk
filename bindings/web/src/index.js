@@ -83,7 +83,7 @@ class DataStore {
   /// ending in "*". Not persisted; `start({ data: { interest } })` declares
   /// it before the engine's start-up exchange.
   setInterest(spaceId, patterns) {
-    return this.#call("dataSetInterest", { spaceId, patterns: [...patterns] });
+    return this.#call("dataSetInterest", { spaceId, patterns });
   }
 
   listDocs(spaceId) {

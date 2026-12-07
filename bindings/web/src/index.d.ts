@@ -170,13 +170,13 @@ export interface DataStore {
    */
   wipeAll(): Promise<void>;
   /** The hash an attachment reference names these bytes by. */
-  attachmentHash(bytes: Uint8Array): Promise<string>;
+  attachmentHash(bytes: BufferSource): Promise<string>;
   /** Asks the peer a 1:1 space is named after for a reference's bytes. */
   fetchAttachment(spaceId: string, hash: string): Promise<void>;
   /** Asks one member of a group space for a reference's bytes (at most 1 MiB). */
   fetchAttachmentFrom(spaceId: string, peerId: string, hash: string): Promise<void>;
   /** Answers `data_attachment_requested`; rejects bytes that do not hash to `hash`. */
-  provideAttachment(spaceId: string, peerId: string, hash: string, bytes: Uint8Array): Promise<void>;
+  provideAttachment(spaceId: string, peerId: string, hash: string, bytes: BufferSource): Promise<void>;
   /** Answers `data_attachment_requested` with a refusal. */
   declineAttachment(spaceId: string, peerId: string, hash: string): Promise<void>;
 }

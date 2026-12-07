@@ -853,8 +853,8 @@ with every kind named.
 
 **Documents are sealed in the node's own store.** They go through the
 engine's sealing chokepoint into the protocol-state store the node started
-with: on a durable node the sealed OPFS log (W8), beside the identity, under
-the same account lock. There is no second store, so there is no second key a
+with: on a durable node the protocol-state half of the sealed OPFS log (W8),
+under the same key and account lock as the identity in its MLS half. There is no second store, so there is no second key a
 page could lose or a second lock two tabs could hold apart. For the same
 reason the browser has no `withStorage`
 ([C11](README.md#c11-a-storage-adapter-is-a-supported-extension-point-and-is-verified)):
@@ -867,14 +867,27 @@ document hands it back; `removeSpace` clears the room.
 **Stopping flushes.** Edits wait in memory until `flush`, which makes them
 durable and pushes them to the space. The worker closes the store as soon as
 the engine stops, before anything frees the engine, so the flush the engine
-does when it is dropped comes after the store is gone: `stop` (and with it
-`pagehide`) flushes every open document first. Without that, a page that
-edited and closed lost every edit since its last flush, with no error. The
-host test was checked by taking the flush out, and fails. A trap or
-`terminate()` is a
-crash, and loses what was not flushed, as a native crash does. A page flushes
-on a short throttle while a person edits, at most about twice a second, and
-once when editing stops: each flush is a frame to every peer.
+does when it is dropped comes after the store is gone: `stop` flushes every
+open document first. Without that, a page that edited and stopped lost every
+edit since its last flush, with no error. The host test was checked by
+taking the flush out, and fails. `pagehide` posts the same stop, but only as
+a best effort: a closing document may end its worker before the worker runs
+it. A trap or `terminate()` is a crash, and loses what was not flushed, as a
+native crash does. So a page flushes on a short throttle while a person
+edits, at most about twice a second, and once when editing stops, and does
+not count on closing to flush: each flush is a frame to every peer.
+
+**A document argument is checked before it reaches the module.**
+wasm-bindgen converts what it is given rather than refusing it: an
+`ArrayBuffer` has no `length` and would cross as zero bytes, so an
+attachment hash would name the empty blob, and a position given as
+`undefined` would cross as 0. Either is a wrong edit or a wrong address that
+replicates to every replica of the space, so the worker takes bytes as any
+typed array or an `ArrayBuffer`, refuses a position that is not an integer
+from 0 to 2^32-1, and refuses an interest that is not an array. A counter
+amount that is not finite is refused by the data layer itself, on every
+binding: an increment is never retracted, so one NaN would fix the counter on
+every replica for good.
 
 **Interest is declared before the first exchange.** The engine offers every
 space it holds when it starts, with the interest in force then, and

@@ -47,6 +47,13 @@ run(async (step) => {
   const photo = new TextEncoder().encode("a photo, in bytes");
   const hash = await a.data.attachmentHash(photo);
   if (!/^[0-9a-f]{64}$/.test(hash)) throw new Error(`attachment hash ${hash}`);
+  // The same bytes as an ArrayBuffer, or as a view into a larger buffer, name
+  // the same blob: the glue alone would read an ArrayBuffer as no bytes.
+  expect("hash of an ArrayBuffer", await a.data.attachmentHash(photo.slice().buffer), hash);
+  const padded = new Uint8Array(photo.length + 4);
+  padded.set(photo, 2);
+  expect("hash of a view", await a.data.attachmentHash(padded.subarray(2, 2 + photo.length)), hash);
+  await refused("bytes that are not bytes", () => a.data.attachmentHash("a photo, in bytes"));
   const values = {
     title: { kind: "text", value: "plan ✓" },
     done: { kind: "bool", value: false },
@@ -156,7 +163,15 @@ run(async (step) => {
   });
   await narrow.stop();
   await refused("a value with no kind", () => b.data.mapSet(a.address, "notes", "fields", "bad", { value: 1 }));
-  log("interest is declared at start, and refused when malformed");
+  await refused("an interest that is not an array", () => b.data.setInterest(a.address, "notes"));
+  // Each of these would otherwise cross as 0, or as NaN, and replicate.
+  await refused("a counter amount left out", () => b.data.counterIncrement(a.address, "notes", "votes"));
+  await refused("a position left out", () => b.data.textInsert(a.address, "notes", "body", undefined, "x"));
+  await refused("a negative count", () => b.data.textDelete(a.address, "notes", "body", 0, -1));
+  await refused("an index that is not an integer", () => b.data.listDelete(a.address, "notes", "items", 0.5, 1));
+  expect("text untouched", await b.data.textValue(a.address, "notes", "body"), "hello world");
+  expect("counter untouched", await b.data.counterValue(a.address, "notes", "votes"), 2);
+  log("interest is declared at start, and malformed arguments are refused");
 
   await Promise.all([a.stop(), b.stop()]);
 });
