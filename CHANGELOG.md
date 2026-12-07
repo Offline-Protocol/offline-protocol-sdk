@@ -76,6 +76,21 @@ Questions about a release, or about upgrading to one? Ask in the
   `ephemeral` in the `sendMessageRich` options and the `meshSendGroupMessage`
   arguments. With no live link the send fails with `SendFailed` and nothing
   was queued. Before, only the browser binding had it.
+- **Replicated documents in the browser.** A web page reaches the same
+  document store every native binding has, as `node.data`
+  ([web bridge W17](docs/bridges/web.md#w17-replicated-documents-are-the-engines-in-the-nodes-own-store)):
+  create, edit, read and remove documents in a space, with maps, lists,
+  text and counters, and attachments fetched from the device that holds
+  them. A space replicates with the phone, the Python host or the other
+  browser it is named after over whichever carriers the page has (WebRTC,
+  Nostr, Web Bluetooth, the tab carrier), with no sync server. Values are
+  the same `{ kind, value }` JSON every binding uses, so a document a page
+  writes reads the same on a phone. Documents are sealed in the node's own
+  OPFS log beside its identity, survive a restart, and arrive with the same
+  `data_changed`, `data_doc_removed` and `data_attachment_*` events.
+  `start({ data: { interest } })` declares which documents the page wants
+  before the engine's first exchange. Stopping the node flushes every open
+  document, so an edit made just before a page closes is not lost.
 
 ### Changed
 

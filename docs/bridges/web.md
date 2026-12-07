@@ -12,7 +12,8 @@ a nearby room (W13). In Chromium a page can also link to a phone or a board
 over Bluetooth LE, as a central the person points at a device, and through
 that device reach another page linked to it (W14). A page can also dial the
 native app on its network from a code the app shows, with no server and no
-second code (W16).
+second code (W16). A page edits replicated documents that sync with phones
+and other browsers over all of these, with no sync server (W17).
 
 Read [the shared contract](README.md) first. This document covers what is
 specific to a page that runs the engine.
@@ -818,6 +819,96 @@ Real Safari on an iPhone 16 (iOS 27.2), on one Wi-Fi network, connected in
 82 to 250 ms, or 1.2 to 3.0 s before the listener stopped waiting for a
 nomination (ADR 0039, decision 5). It moved 1 MiB in 0.2 to 1.6 s each way.
 
+### W17. Replicated documents are the engine's, in the node's own store
+
+`node.data` is the browser's copy of the `DataStore` every native binding
+has: documents in a space, edited as maps, lists, text and counters, merged
+deterministically when replicas meet
+([the chapter](../spec/data-sync.md),
+[the state machine](../state-machines/data-replication.md),
+[ADR 0018](../adr/0018-data-layer-engine-and-storage-seams.md)). A space is
+the MLS scope it is named for, a 1:1 peer's address or a group's id, so a
+page replicates with a phone, a Python host or another browser exactly as
+two phones do, over whichever carriers the node has.
+
+**The engine owns the document; the page moves values.** Every call is one
+call into the engine's data layer (`crates/offline-protocol-web/src/data.rs`
+over `OfflineProtocol::data_*`), the one the native bindings delegate to.
+No JavaScript merges, encodes a document, names a space or reads a sync
+frame (W3): a second copy of any of them would be a replica that converges
+by a rule the others do not share, and would see none of the chapter's
+vectors. The space is derived on both ends, so a document a page writes in
+a phone's address arrives on the phone in the page's address.
+
+**A value crosses as the definition's JSON.** `{ kind, value }` with kind
+`null`, `bool`, `int`, `float`, `text` or `bytes` (an array of byte values),
+or `{ kind: "attachment", hash, size, name?, mime? }`, decoded and encoded by
+the engine's own `DataValue` serde, the codec the UDL names. The page
+serializes the object and the worker passes the text through; the only
+liberty taken is that a `bytes` value may be written as a `Uint8Array`,
+which `JSON.stringify` would otherwise turn into an object keyed by index.
+So a value a page writes reads back the same on a phone, and the other way
+round, with no browser spelling of any kind. A malformed value is refused
+with every kind named.
+
+**Documents are sealed in the node's own store.** They go through the
+engine's sealing chokepoint into the protocol-state store the node started
+with: on a durable node the sealed OPFS log (W8), beside the identity, under
+the same account lock. There is no second store, so there is no second key a
+page could lose or a second lock two tabs could hold apart. For the same
+reason the browser has no `withStorage`
+([C11](README.md#c11-a-storage-adapter-is-a-supported-extension-point-and-is-verified)):
+a backend the page supplied would be a JavaScript store under the worker's
+synchronous contract that `Ok` is durable, which only the OPFS log keeps
+(W1). On a node in memory they end with the worker, as its identity does.
+`wipeAll` clears this device and records no removal, so a peer that holds a
+document hands it back; `removeSpace` clears the room.
+
+**Stopping flushes.** Edits wait in memory until `flush`, which makes them
+durable and pushes them to the space. The worker closes the store as soon as
+the engine stops, before anything frees the engine, so the flush the engine
+does when it is dropped comes after the store is gone: `stop` (and with it
+`pagehide`) flushes every open document first. Without that, a page that
+edited and closed lost every edit since its last flush, with no error. The
+host test was checked by taking the flush out, and fails. A trap or
+`terminate()` is a
+crash, and loses what was not flushed, as a native crash does. A page flushes
+on a short throttle while a person edits, at most about twice a second, and
+once when editing stops: each flush is a frame to every peer.
+
+**Interest is declared before the first exchange.** The engine offers every
+space it holds when it starts, with the interest in force then, and
+narrowing afterwards deletes nothing that exchange pulled in. So
+`start({ data: { interest: { [space]: patterns } } })` applies it between
+loading the store and starting the engine, and a pattern the engine refuses
+rejects the start rather than replicating the space whole. Interest is not
+persisted: declare it at every start. `node.data.setInterest` changes it
+later.
+
+**Events are the engine's.** `data_changed`, `data_doc_removed`,
+`data_doc_size_warning`, `data_attachment_requested`,
+`data_attachment_received`, `data_attachment_unavailable` and
+`data_doc_unsyncable` reach the page through the event queue every event
+takes (W2, C3), unchanged. `data_changed` fires once the change is durable.
+
+**The application holds attachment bytes.** A document holds a reference;
+the bytes travel the media path on request. `attachmentHash(bytes)` gives
+the reference's hash (computed in Rust, as two spellings of one address are
+two addresses), `fetchAttachment` asks the 1:1 peer and `fetchAttachmentFrom`
+a group member (at most 1 MiB). The holder gets `data_attachment_requested`
+and answers with `provideAttachment`, which refuses bytes that do not match
+the hash, or `declineAttachment`, so the asker is not left waiting out a
+timeout. The bytes arrive in `data_attachment_received` as base64. A page
+keeps the bytes it may be asked for itself, in OPFS or IndexedDB: the SDK
+keeps no copy.
+
+`data.html` checks every value kind across two workers, convergence both
+ways, an attachment fetch, a removal, a restart that reads an edit the page
+never flushed, and interest declared at start
+([Testing](#testing)); the host tests in `data_tests.rs` do the same over two
+engines and the sealed log, and check that no document text reaches the log
+in the clear.
+
 ## Services and subscriptions
 
 The worker exposes the service registry and service subscriptions
@@ -842,7 +933,7 @@ group info does.
 | [C5](README.md#c5-hand-mirrored-constants-must-be-pinned-in-every-language) | The resolution-query completion deadline is the one mirrored constant here, pinned in `nostr-relays.js` beside the two mobile trackers (W12) |
 | [C7](README.md#c7-ordering-constraints-across-the-boundary) | `initialize` before `start`: the address replaces the placeholder the transport was built on |
 | [C9](README.md#c9-bridge-behaviour-is-not-covered-by-the-rust-test-suite) | The browser test page is the binding's own test; the Rust tests in the crate run two or three engines over links on the host |
-| [C11](README.md#c11-a-storage-adapter-is-a-supported-extension-point-and-is-verified) | The durable log store passes both conformance suites on the host, and so does the in-memory protocol-state store (W8) |
+| [C11](README.md#c11-a-storage-adapter-is-a-supported-extension-point-and-is-verified) | The durable log store passes both conformance suites on the host, and so does the in-memory protocol-state store (W8). Documents live in the same store; there is no `withStorage` (W17) |
 | [C12](README.md#c12-telemetry-is-callback-free-and-the-binding-fills-the-platform) | Not built: the pipe's uploader is a thread and a blocking client. A browser build has no telemetry until it has a `fetch` seam |
 
 ## What the host owes
@@ -874,6 +965,9 @@ group info does.
 - A service worker that caches the page, the SDK and the module as one
   build, with the engine's worker inside its scope, if the page is to load
   offline (W15).
+- For documents (W17), a `flush` on a short throttle while a person edits,
+  and the bytes behind any attachment reference it wrote, kept where it can
+  answer `data_attachment_requested` with them.
 - Nothing about framing, identity, encryption or storage: those are the
   engine's. The client posts `stop` to the worker on `pagehide` itself.
 
@@ -956,6 +1050,15 @@ start there, because Firefox answers it by asking the user.
   `bindings/python/.venv`), which prints the same lines and takes the same
   commands, so the same page checks the Python bridge
   ([Python bridge P18](python.md#p18-a-dialled-stream-is-a-row-in-the-one-stream-table-and-the-newer-of-two-wins)).
+- `data.html`: two durable nodes over the tab carrier, through `node.data`
+  (W17). Every value kind written on one arrives on the other in the same
+  JSON, a `Uint8Array` bytes value included; text, a counter and a list
+  replicate, an edit comes back and both replicas' `docJson` agree;
+  `exportRaw` is bytes. An attachment is fetched, the holder's wrong bytes
+  are refused and the right ones arrive. A removal reaches the other node as
+  `data_doc_removed` by `peer`. A node stopped with an edit it never flushed
+  starts again as the same device and reads it. An interest pattern the
+  engine refuses rejects the start, and a value with no kind is refused.
 - `nostr-signal.html`: two nodes that share only a room code meet through
   a Nostr relay, link over WebRTC and send an ephemeral direct message. A
   join to a room nobody hosts gives up at its deadline, and a call to a
@@ -1105,6 +1208,11 @@ app from the code it shows (W16).
   offline in three engines on one machine, which installs nothing and is
   not Safari. Opening it offline on two phones and installing it is step 9
   of the [two-device checklist](web-devices.md), not run yet (W15).
+- **Documents between a browser and a native device, run.** The page and the
+  phone run one engine and one value codec (W17), so they agree by
+  construction, but the tests replicate between two browser engines only,
+  and no device run has synced a document between a page and a phone. A
+  group space and `fetchAttachmentFrom` are not exercised from a page either.
 - **Service discovery and request/response.** The worker exposes the service
   registry and subscriptions, and a page must already know a provider's
   address to subscribe to it.
