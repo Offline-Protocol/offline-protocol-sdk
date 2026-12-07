@@ -178,11 +178,45 @@ run(async (step) => {
   await a.data.mapSet(b.address, "notes", "fields", "late", { kind: "text", value: "kept" });
   const address = a.address;
   await a.stop();
-  a = await OfflineNode.start({ appLabel: label, profile: "alice" });
+  // While a is down, b writes a document a never held. a comes back wanting
+  // only "notes" in that space, declared at start, so "other" must not
+  // arrive however the exchange runs.
+  await b.data.mapSet(a.address, "other", "fields", "k", { kind: "text", value: "not wanted" });
+  await b.data.flush(a.address, "other");
+  a = await OfflineNode.start({ appLabel: label, profile: "alice", data: { interest: { [b.address]: ["notes"] } } });
+  const otherArrived = [];
+  a.addEventListener("data_changed", ({ detail }) => {
+    if (detail.doc_id === "other") otherArrived.push(detail);
+  });
   expect("same device", a.address, address);
   expect("after restart", await a.data.mapGet(b.address, "notes", "fields", "late"), { kind: "text", value: "kept" });
   expect("text after restart", await a.data.textValue(b.address, "notes", "body"), "hello world");
   log("documents survived a restart");
+
+  step.name = "interest at start";
+  // b edits "notes" until a has it, which proves the two exchange again.
+  const pinged = waitFor(a, "data_changed", (e) => e.space_id === b.address && e.doc_id === "notes", 60000);
+  let synced = false;
+  pinged.then(() => (synced = true), () => {});
+  for (let attempt = 0; !synced && attempt < 100; attempt++) {
+    await b.data.counterIncrement(a.address, "notes", "pings", 1);
+    await b.data.flush(a.address, "notes");
+    await Promise.race([pinged, new Promise((r) => setTimeout(r, 500))]);
+  }
+  await pinged;
+  // Long enough for the rest of b's answer to the start-up offer to land.
+  await new Promise((r) => setTimeout(r, 2000));
+  expect("docs a holds", (await a.data.listDocs(b.address)).includes("other"), false);
+  expect("other arrivals", otherArrived.length, 0);
+  // The control: widening asks for it, so it was the narrowing that kept it.
+  const widened = waitFor(a, "data_changed", (e) => e.space_id === b.address && e.doc_id === "other", 30000);
+  await a.data.setInterest(b.address, ["*"]);
+  await widened;
+  expect("other after widening", await a.data.mapGet(b.address, "other", "fields", "k"), {
+    kind: "text",
+    value: "not wanted",
+  });
+  log("interest declared at start kept a document out until it was widened");
 
   step.name = "interest";
   await refused("an interest pattern the document charset cannot express", () =>
@@ -202,6 +236,15 @@ run(async (step) => {
     data: { interest: { [b.address]: ["notes", "pics-*"] } },
   });
   await narrow.stop();
+  await refused("an interest that is not a plain object", () =>
+    OfflineNode.start({
+      appLabel: label,
+      profile: "erin",
+      storage: "memory",
+      tabs: false,
+      data: { interest: new Map([[b.address, ["notes"]]]) },
+    }),
+  );
   await refused("a value with no kind", () => b.data.mapSet(a.address, "notes", "fields", "bad", { value: 1 }));
   await refused("an interest that is not an array", () => b.data.setInterest(a.address, "notes"));
   // Each of these would otherwise cross as 0, or as NaN, and replicate.

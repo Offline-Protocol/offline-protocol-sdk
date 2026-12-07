@@ -287,6 +287,13 @@ export class OfflineNode extends EventTarget {
     const appId = resolveAppLabel(appLabel, oldAppId);
     signal?.throwIfAborted();
     if (nostr !== undefined) checkRelays(nostr?.relays);
+    const interest = data?.interest;
+    // A Map or an array would spread to no spaces or to spaces named "0",
+    // "1", ...: the start would succeed with the real space unnarrowed,
+    // which is the whole-space replication a refused pattern prevents.
+    if (interest !== undefined && (interest === null || Object.getPrototypeOf(interest) !== Object.prototype)) {
+      throw new TypeError("data.interest must be a plain object of space id to an array of patterns");
+    }
     if (storage === "durable") {
       // Best effort: without it the browser may evict the origin's files
       // under storage pressure, identity included. Never awaited: Firefox
@@ -309,7 +316,7 @@ export class OfflineNode extends EventTarget {
         instance,
         wasm,
         ble: Boolean(ble),
-        data: data?.interest === undefined ? undefined : { interest: { ...data.interest } },
+        data: interest === undefined ? undefined : { interest: { ...interest } },
         // The worker applies the defaults; it is the one place that does.
         nostr:
           nostr === undefined
@@ -616,7 +623,8 @@ export class OfflineNode extends EventTarget {
   /// Ends the worker at once, without stopping the engine: what a crash or a
   /// killed tab does. Everything the engine had acknowledged is durable, so
   /// starting a node again with the same `appLabel` and `profile` is the same
-  /// device. The tab carrier's other ends are told now, as the worker can no
+  /// device; a document edit not yet flushed is lost, as it is in a crash
+  /// (W17). The tab carrier's other ends are told now, as the worker can no
   /// longer tell them.
   terminate() {
     this.#fail("the node was terminated");

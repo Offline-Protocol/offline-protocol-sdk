@@ -859,8 +859,9 @@ refused with every kind named.
 **Documents are sealed in the node's own store.** They go through the
 engine's sealing chokepoint into the protocol-state store the node started
 with: on a durable node the protocol-state half of the sealed OPFS log (W8),
-under the same key and account lock as the identity in its MLS half. There is no second store, so there is no second key a
-page could lose or a second lock two tabs could hold apart. For the same
+under the same key and account lock as the identity in its MLS half. There
+is no second store, so there is no second key a page could lose or a second
+lock two tabs could hold apart. For the same
 reason the browser has no `withStorage`
 ([C11](README.md#c11-a-storage-adapter-is-a-supported-extension-point-and-is-verified)):
 a backend the page supplied would be a JavaScript store under the worker's
@@ -899,7 +900,9 @@ space it holds when it starts, with the interest in force then, and
 narrowing afterwards deletes nothing that exchange pulled in. So
 `start({ data: { interest: { [space]: patterns } } })` applies it between
 loading the store and starting the engine, and a pattern the engine refuses
-rejects the start rather than replicating the space whole. Interest is not
+rejects the start rather than replicating the space whole. So does an
+interest that is not a plain object: a `Map` would spread to no spaces, and
+the start would succeed with the space unnarrowed. Interest is not
 persisted: declare it at every start. `node.data.setInterest` changes it
 later.
 
@@ -922,8 +925,8 @@ keeps no copy.
 
 `data.html` checks every value kind across two workers, convergence both
 ways, an attachment fetch, a removal, a restart that reads an edit the page
-never flushed, and interest declared at start
-([Testing](#testing)); the host tests in `data_tests.rs` do the same over two
+never flushed, and interest declared at start keeping a document out until
+it is widened ([Testing](#testing)); the host tests in `data_tests.rs` do the same over two
 engines and the sealed log, and check that no document text reaches the log
 in the clear.
 
@@ -1075,8 +1078,11 @@ start there, because Firefox answers it by asking the user.
   `exportRaw` is bytes. An attachment is fetched, the holder's wrong bytes
   are refused and the right ones arrive. A removal reaches the other node as
   `data_doc_removed` by `peer`. A node stopped with an edit it never flushed
-  starts again as the same device and reads it. An interest pattern the
-  engine refuses rejects the start, and a value with no kind is refused.
+  starts again as the same device and reads it, and, restarted wanting only
+  one document of the space, never takes another the peer wrote meanwhile
+  until the page widens its interest, when that one arrives. An interest
+  pattern the engine refuses, or an interest that is not a plain object,
+  rejects the start, and a value with no kind is refused.
 - `nostr-signal.html`: two nodes that share only a room code meet through
   a Nostr relay, link over WebRTC and send an ephemeral direct message. A
   join to a room nobody hosts gives up at its deadline, and a call to a
