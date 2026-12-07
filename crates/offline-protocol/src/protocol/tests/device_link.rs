@@ -1536,3 +1536,175 @@ fn an_unlinked_device_is_not_told_again_past_the_horizon() {
         .unlinked
         .is_empty());
 }
+
+/// The phone and the laptop share the space's documents both ways, so the
+/// laptop holds a working member and not one that can decrypt nothing.
+fn assert_documents_flow(room: &mut Room, key: &str) {
+    let space = space_of(&room.devices[PHONE]);
+    room.devices[PHONE].write(&space, key, "from the phone");
+    room.run(30);
+    assert_eq!(
+        room.devices[LAPTOP].read(&space, key),
+        Some(DataValue::text("from the phone"))
+    );
+}
+
+#[test]
+fn a_second_code_scanned_before_the_first_is_answered_links_without_a_dead_member() {
+    // Both requests go out before either is answered, as when the first was
+    // queued while the devices were apart. The first is admitted with a key
+    // package the laptop deleted when the second replaced it, so it leaves a
+    // member nobody can use; the second, a newer code, replaces that member.
+    let mut room = Room::new(&["phone", "laptop"]);
+    room.run(10);
+    let first = room.devices[PHONE]
+        .protocol
+        .create_device_link_code(None)
+        .expect("first code");
+    let second = room.devices[PHONE]
+        .protocol
+        .create_device_link_code(None)
+        .expect("second code");
+    room.devices[LAPTOP]
+        .protocol
+        .link_device_with_code(&first)
+        .expect("first");
+    room.devices[LAPTOP]
+        .protocol
+        .link_device_with_code(&second)
+        .expect("second");
+    room.run(40);
+
+    let laptop = room.devices[LAPTOP].address.clone();
+    let both = sorted(vec![room.devices[PHONE].address.clone(), laptop]);
+    assert_eq!(
+        room.devices[LAPTOP].protocol.personal_space_id().as_deref(),
+        Some(space_of(&room.devices[PHONE]).as_str())
+    );
+    assert_eq!(roster(&mut room.devices[PHONE]), both);
+    assert!(room.devices[PHONE].refusals().is_empty());
+    assert!(room.devices[LAPTOP].refusals().is_empty());
+    assert_documents_flow(&mut room, "after");
+}
+
+#[test]
+fn a_device_whose_welcome_was_lost_links_again_with_a_new_code() {
+    let mut room = Room::new(&["phone", "laptop"]);
+    room.run(10);
+    let first = room.devices[PHONE]
+        .protocol
+        .create_device_link_code(None)
+        .expect("first code");
+    room.devices[LAPTOP]
+        .protocol
+        .link_device_with_code(&first)
+        .expect("first");
+    // The request reaches the phone; the Welcome it answers with is lost.
+    room.step();
+    room.offline.push(PHONE);
+    room.step();
+    room.offline.clear();
+    let laptop = room.devices[LAPTOP].address.clone();
+    assert!(roster(&mut room.devices[PHONE]).contains(&laptop));
+    assert!(room.devices[LAPTOP].protocol.personal_space_id().is_none());
+
+    // Scanning the same code again is a no-op while the attempt is open,
+    // so the user issues another.
+    room.link(PHONE, LAPTOP);
+
+    assert_eq!(
+        room.devices[LAPTOP].protocol.personal_space_id().as_deref(),
+        Some(space_of(&room.devices[PHONE]).as_str())
+    );
+    assert_eq!(roster(&mut room.devices[PHONE]).len(), 2);
+    assert!(room.devices[LAPTOP].refusals().is_empty());
+    assert_documents_flow(&mut room, "after");
+}
+
+#[test]
+fn a_late_request_with_an_older_code_does_not_displace_the_linked_device() {
+    // The second request arrives first and links; the first, carrying an
+    // older code, arrives afterwards. It is refused as already linked, and
+    // the working member stays.
+    let mut room = Room::new(&["phone", "laptop"]);
+    room.run(10);
+    let first = room.devices[PHONE]
+        .protocol
+        .create_device_link_code(None)
+        .expect("first code");
+    let second = room.devices[PHONE]
+        .protocol
+        .create_device_link_code(None)
+        .expect("second code");
+    room.devices[LAPTOP]
+        .protocol
+        .link_device_with_code(&first)
+        .expect("first");
+    room.devices[LAPTOP]
+        .protocol
+        .link_device_with_code(&second)
+        .expect("second");
+    let laptop = room.devices[LAPTOP].address.clone();
+    let phone = room.devices[PHONE].address.clone();
+    let mut frames: Vec<Message> = room.devices[LAPTOP]
+        .transport
+        .sent_messages()
+        .into_iter()
+        .filter(|frame| frame.recipient.as_str() == phone)
+        .collect();
+    room.devices[LAPTOP].transport.clear_sent_messages();
+    assert_eq!(frames.len(), 2, "two link requests");
+    frames.reverse();
+    let (late, early) = (frames.pop().expect("late"), frames.pop().expect("early"));
+    room.devices[PHONE]
+        .transport
+        .queue_message_from(early, laptop.clone());
+    room.run(30);
+    assert!(room.devices[LAPTOP].protocol.personal_space_id().is_some());
+    room.devices[PHONE]
+        .transport
+        .queue_message_from(late, laptop.clone());
+    room.run(30);
+
+    assert_eq!(
+        room.devices[PHONE].refusals(),
+        vec![(laptop.clone(), "already_linked".to_string())]
+    );
+    assert_eq!(
+        room.devices[PHONE].unlinked(),
+        Vec::new(),
+        "the working member was not replaced"
+    );
+    assert_eq!(roster(&mut room.devices[PHONE]).len(), 2);
+    assert!(room.devices[LAPTOP].refusals().is_empty());
+    assert_documents_flow(&mut room, "after");
+}
+
+#[test]
+fn a_code_claiming_to_outlive_any_code_is_refused_without_sending() {
+    let mut room = Room::new(&["phone", "laptop"]);
+    room.run(10);
+    let code = room.devices[PHONE]
+        .protocol
+        .create_device_link_code(None)
+        .expect("code");
+    let mut parts: Vec<String> = code.split('.').map(str::to_string).collect();
+    let expiry: u64 = parts[2].parse().expect("expiry");
+    parts[2] = (expiry + 10 * 24 * 60 * 60).to_string();
+    room.devices[LAPTOP].transport.clear_sent_messages();
+
+    let consumed = room.devices[LAPTOP]
+        .protocol
+        .link_device_with_code(&parts.join("."));
+    assert!(
+        matches!(consumed, Err(Error::InvalidArgument(_))),
+        "{consumed:?}"
+    );
+    assert!(room.devices[LAPTOP].transport.sent_messages().is_empty());
+    assert!(room.devices[LAPTOP]
+        .protocol
+        .device_link
+        .record
+        .pending_links
+        .is_empty());
+}

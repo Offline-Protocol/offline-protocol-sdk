@@ -243,6 +243,8 @@ struct IssuedLinkCode {
     /// after a refusal is refused again, or the asker would wait on an
     /// answer that never comes.
     admitted: bool,
+    /// Issue order: a larger serial is a newer code.
+    serial: u64,
 }
 
 /// Engine state for device linking.
@@ -263,6 +265,12 @@ pub(crate) struct DeviceLinkState {
     /// the same answer, or none if the issuer answered it moments ago.
     /// Memory only; a relaunch asks once more and is refused again.
     refused_links: Vec<String>,
+    /// The serial the next issued code takes.
+    next_code_serial: u64,
+    /// For each device this process admitted, the serial of the code that
+    /// admitted it. Decides whether a device already in the space that
+    /// proves another code is linking again or replaying an older request.
+    admitted_with: HashMap<String, u64>,
 }
 
 /// A parsed link code.
@@ -513,7 +521,9 @@ impl OfflineProtocol {
             expires_at_ms: expires_at_secs.saturating_mul(1_000),
             spent_by: None,
             admitted: false,
+            serial: self.device_link.next_code_serial,
         });
+        self.device_link.next_code_serial += 1;
         info!(ttl_secs = ttl, "Issued a device link code");
         Ok(code.encode())
     }
@@ -523,8 +533,9 @@ impl OfflineProtocol {
     ///
     /// The outcome is asynchronous: `device_linked` when the issuer's
     /// Welcome lands, `device_link_refused` when the issuer says no. A code
-    /// that is malformed, expired by this device's clock, or this device's
-    /// own is refused here and nothing is sent.
+    /// that is malformed, expired by this device's clock, claiming to live
+    /// longer than any code can, or this device's own is refused here and
+    /// nothing is sent.
     pub fn link_device_with_code(&mut self, code: &str) -> Result<String> {
         let code = LinkCode::parse(code)?;
         self.require_device_link_identity()?;
@@ -538,6 +549,21 @@ impl OfflineProtocol {
         if now >= expires_at_ms {
             return Err(Error::InvalidState(
                 "the device link code has expired".to_string(),
+            ));
+        }
+        // No issuer makes a code that lives longer than the maximum, so one
+        // that claims to is crafted, or from a clock far ahead of this one.
+        // Taken at its word, it would hold an attempt open for as long as it
+        // says: blocking this device's own codes, pinning a key package, and
+        // letting whoever made it pull this device into their space whenever
+        // they next come into range. The grace allows the same clock skew
+        // the attempt deadline already allows.
+        let latest = now
+            .saturating_add(u64::from(MAX_LINK_CODE_TTL_SECS) * 1_000)
+            .saturating_add(LINK_ATTEMPT_GRACE_MS);
+        if expires_at_ms > latest {
+            return Err(Error::InvalidArgument(
+                "the device link code claims to live longer than any code can".to_string(),
             ));
         }
         if self.personal_space_id().is_some() {
@@ -737,11 +763,22 @@ impl OfflineProtocol {
                 return;
             }
         };
-        if roster.iter().any(|member| member == sender) {
+        let serial = self.device_link.codes[index].serial;
+        let relinking = roster.iter().any(|member| member == sender);
+        if relinking
+            && self
+                .device_link
+                .admitted_with
+                .get(sender)
+                .is_some_and(|&admitted| admitted >= serial)
+        {
+            // A request carrying an older code than the one that admitted
+            // the device, delivered late: the device is in on a newer one.
             self.refuse_device_link(sender, refusal::ALREADY_LINKED, Some(&tag));
             return;
         }
-        if roster.len() >= MAX_PERSONAL_SPACE_DEVICES {
+        let devices = roster.len() - usize::from(relinking);
+        if devices >= MAX_PERSONAL_SPACE_DEVICES {
             self.refuse_device_link(sender, refusal::SPACE_FULL, Some(&tag));
             return;
         }
@@ -749,6 +786,23 @@ impl OfflineProtocol {
             self.refuse_device_link(sender, refusal::INVALID_REQUEST, Some(&tag));
             return;
         };
+        if relinking {
+            // A device already in the space proving a newer code is linking
+            // again: it holds no working member. A device that believes it is
+            // linked refuses to send a request, so this one either never
+            // opened its Welcome (lost on the way, or answering an attempt it
+            // replaced, whose key package it deleted) or never kept it. The
+            // member it left behind can decrypt nothing, yet it counts toward
+            // the cap, is sent every commit, and would refuse every code as
+            // `already_linked`. It goes first, and the device comes back in
+            // on the key package it sent now.
+            info!(device = %sender, "A linked device is linking again; replacing its member");
+            if let Err(e) = self.remove_from_group(&space, sender) {
+                warn!(error = %e, "Removing a device that is linking again failed");
+                self.refuse_device_link(sender, refusal::INVITE_FAILED, Some(&tag));
+                return;
+            }
+        }
 
         // What the joiner attests for itself, so the add commit can attest it
         // to the devices that have never met it. Recorded only now: a
@@ -773,6 +827,13 @@ impl OfflineProtocol {
         }) {
             code.admitted = true;
         }
+        // Bounded by the space: a device no longer in it needs no entry.
+        self.device_link
+            .admitted_with
+            .retain(|device, _| roster.contains(device));
+        self.device_link
+            .admitted_with
+            .insert(sender.to_string(), serial);
         self.device_link
             .record
             .unlinked
@@ -1189,8 +1250,6 @@ impl OfflineProtocol {
             .retain(|code| code.expires_at_ms.saturating_add(LINK_CODE_MEMORY_MS) > now);
     }
 
-    /// Moves every code this device issued past its expiry, as the clock
-    /// would, without a test having to wait the 30 s minimum out.
     /// Ends every refusal and renotice window, as five seconds and ten
     /// minutes would.
     #[cfg(test)]
@@ -1207,6 +1266,8 @@ impl OfflineProtocol {
         URL_SAFE_NO_PAD.encode(proof)
     }
 
+    /// Moves every code this device issued past its expiry, as the clock
+    /// would, without a test having to wait the 30 s minimum out.
     #[cfg(test)]
     pub(crate) fn expire_device_link_codes_for_testing(&mut self) {
         let now = now_ms();

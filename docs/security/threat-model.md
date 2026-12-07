@@ -1658,7 +1658,11 @@ default, at most an hour), and only while the issuing process runs: codes are
 never persisted, so a restart revokes them all. A device holds at most 8 live
 codes. Nobody is admitted on a wrong, expired or spent code, and a refusal
 tells the asker only that it was refused, so a code cannot be probed from
-the asking side. A joining device joins a personal-space Welcome only when it
+the asking side. A joining device refuses a code claiming to live more than
+two hours, so a crafted code cannot hold it waiting for a Welcome from the
+crafter's device indefinitely. A device already in the space that proves a
+newer code has its member replaced, which touches no other device: the proof
+is bound to its own signed address, and only a live code proves anything. A joining device joins a personal-space Welcome only when it
 is waiting on exactly that attempt from exactly that device, so a stranger
 cannot pull a device into the stranger's space by inviting it.
 

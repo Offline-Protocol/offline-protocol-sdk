@@ -64,7 +64,8 @@ Questions about a release, or about upgrading to one? Ask in the
   expose it: React Native and Flutter parse the three events but have no
   methods for it yet, and the browser binding does not expose it. A device
   waiting on an issuer that never answers takes a space of its own with
-  `create_personal_space()`, which abandons the attempt. The connection
+  `create_personal_space()`, which abandons the attempt, and a device whose
+  Welcome never arrived links again with a new code. The connection
   request and the group Welcome each gain one optional field, and the
   removal notice gains the removal's epoch; an older build reads them as an
   ordinary request, an ordinary invite and an ordinary notice, and admits

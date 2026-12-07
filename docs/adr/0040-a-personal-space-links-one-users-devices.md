@@ -54,7 +54,10 @@ Two shapes were rejected:
    the requester with the key package from the request, as an admin, and the
    Welcome carries a `device_link` field naming the attempt (a hash of the
    secret). The joining device joins only a Welcome it is waiting on, from
-   the device it asked, and records that group as its personal space.
+   the device it asked, and records that group as its personal space. A
+   device already in the space that proves a newer code is linking again,
+   and its member is replaced: it can only be a member that never joined,
+   and refusing it would lock the device out behind a member it cannot use.
 
 5. **Every linked device is an admin, so any of them may link or unlink
    another.** There is no owner device to lose.

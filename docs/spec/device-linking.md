@@ -97,7 +97,13 @@ expired ones for an hour past their expiry so that a replay is reported as
 The joining device:
 
 1. Refuses locally, sending nothing, a code that is malformed, its own, or
-   expired by its own clock, and any code while it has a personal space.
+   expired by its own clock, and any code while it has a personal space. It
+   also refuses a code whose expiry lies more than two hours ahead of its own
+   clock (the longest code lifetime plus the hour of clock skew the attempt
+   deadline allows). No issuer makes such a code, and taking one at its word
+   would hold an attempt open for as long as it claims: blocking this
+   device's own codes, pinning a key package, and letting whoever crafted it
+   pull this device into their space whenever they next come into range.
 2. Returns at once, sending nothing, when it is already waiting on this
    code: a QR scanner that fires twice hands the same code over twice, and a
    second request carrying the same proof could only be refused as spent.
@@ -129,7 +135,8 @@ The joining device:
    out of a space of its own until the deadline. A Welcome that answers an
    abandoned attempt is declined like any other unrequested one, and the
    issuer, which admitted the request, lists a device that never joined
-   until the user unlinks it.
+   until the user unlinks it or the device links again with a newer code
+   (see [Linking again](#linking-again)).
 5. Sends a `__CONN_REQ__` to the issuer whose JSON payload carries the key
    package and the new field:
 
@@ -174,11 +181,11 @@ refusal that admits nobody:
 | 1 | The proof decodes | `invalid_request`, answered without a tag |
 | 2 | The frame is signed by the sender's address | `invalid_request` |
 | 3 | The proof matches a code this device holds (constant-time) | `wrong_secret` |
-| 4 | That code is unspent, or was spent by this same sender | `already_used` when another device spent it; nothing at all when the sender did |
+| 4 | That code is unspent, or was spent by this same sender | `already_used`, unless the sender spent it and was admitted, which gets no answer at all |
 | 5 | That code had not expired when the request arrived | `expired` |
 | 6 | The code is spent here, whatever follows | |
 | 7 | This device still holds its personal space | `unavailable` |
-| 8 | The sender is not already in it, the space holds fewer than 16 devices, and the request carries a key package | `already_linked`, `space_full`, `invalid_request` |
+| 8 | The sender is not already in it on a code at least as new as this one, the space (not counting the sender) holds fewer than 16 devices, and the request carries a key package | `already_linked`, `space_full`, `invalid_request` |
 | 9 | The device is added through the group invite path | `invite_failed` |
 
 Step 2 is defence in depth: the [control-plane gate](control-messages.md)
@@ -221,6 +228,31 @@ A request refused before step 9 teaches the issuer nothing.
 On success the device is added as an admin, the Welcome carries the link id
 (below), and the issuer emits `device_linked`. Every other device in the
 space emits `device_linked` when it applies the add commit.
+
+### Linking again
+
+A sender already in the space that proves a code issued after the one that
+admitted it (or proves any live code, when this process did not admit it) is
+linking again, and the issuer replaces its member: it removes the sender,
+then admits it as in step 9 on the key package the request carries. Both
+changes are reported as for any other removal and admission.
+
+The sender holds no working member, which is why this is safe and why it is
+needed. A device that believes it is linked refuses to send a request, so a
+sender in the roster either never opened its Welcome (the Welcome was lost,
+or it answered an attempt the joiner replaced or abandoned and whose key
+package the joiner deleted) or never kept it. The member it left behind
+decrypts nothing, yet it counts toward the cap, is sent every commit, and
+would otherwise make every later code fail as `already_linked`: a joiner that
+scans a second code while its first request is still queued would be locked
+out with no way to tell why. The proof binds the sender's address under its
+signature, so only that device can ask to be replaced, and what it replaces
+is its own member: no other device is touched.
+
+A sender that proves a code no newer than the one that admitted it is
+refused as `already_linked`. That is a request delivered late, after a newer
+one linked the device, and replacing the member would remove a device that
+works and readmit it on a key package it has already deleted.
 
 ## The Welcome
 
