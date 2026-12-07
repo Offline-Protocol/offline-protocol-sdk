@@ -173,6 +173,11 @@ pub(crate) struct PendingLinkAttempt {
     pub(crate) refusal_tag: String,
     /// Wall-clock ms after which a Welcome for it is no longer joined.
     pub(crate) until_ms: u64,
+    /// The key package minted for this attempt alone. It is reserved, so no
+    /// hand-out path or publication slot will ever reclaim it: every path
+    /// that drops the attempt without joining deletes it, private init key
+    /// and all, or it would sit on the device for its whole lifetime.
+    pub(crate) package_id: String,
 }
 
 /// A device removed from the personal space, which this device tells again
@@ -209,7 +214,10 @@ pub(crate) struct PersonalSpaceRecord {
 struct IssuedLinkCode {
     secret: Zeroizing<[u8; LINK_SECRET_BYTES]>,
     expires_at_ms: u64,
-    spent: bool,
+    /// The device whose proof spent the code. A proof is bound to the
+    /// sender's address, so a later match from the same address is that
+    /// device asking again, never somebody else.
+    spent_by: Option<String>,
 }
 
 /// Engine state for device linking.
@@ -387,9 +395,8 @@ impl OfflineProtocol {
         if let Some(space) = self.personal_space_id() {
             return Ok(space);
         }
-        if !self.device_link.record.pending_links.is_empty() {
-            info!("Abandoning device link attempts for a personal space of this device's own");
-            self.device_link.record.pending_links.clear();
+        if self.drop_link_attempts(|_| true) {
+            info!("Abandoned device link attempts for a personal space of this device's own");
             self.persist_personal_space();
         }
         let info = self.create_group(PERSONAL_SPACE_GROUP_NAME)?;
@@ -439,7 +446,7 @@ impl OfflineProtocol {
             .device_link
             .codes
             .iter()
-            .filter(|code| !code.spent && now < code.expires_at_ms)
+            .filter(|code| code.spent_by.is_none() && now < code.expires_at_ms)
             .count();
         if live >= MAX_LIVE_LINK_CODES {
             return Err(Error::InvalidState(format!(
@@ -462,7 +469,7 @@ impl OfflineProtocol {
         self.device_link.codes.push(IssuedLinkCode {
             secret,
             expires_at_ms: expires_at_secs.saturating_mul(1_000),
-            spent: false,
+            spent_by: None,
         });
         info!(ttl_secs = ttl, "Issued a device link code");
         Ok(code.encode())
@@ -497,17 +504,27 @@ impl OfflineProtocol {
             ));
         }
 
+        let link_id = link_id(code.secret.as_slice());
+        // The same code again, as a QR scanner that fires twice would send
+        // it: the request is already on its way. A second one would carry
+        // the same proof, so the issuer could only refuse it as spent, and
+        // that refusal names the attempt the Welcome is answering.
+        if self.device_link.record.pending_links.iter().any(|attempt| {
+            attempt.issuer == code.issuer && attempt.link_id == link_id && now < attempt.until_ms
+        }) {
+            debug!(issuer = %code.issuer, "Device link request already sent");
+            return Ok(code.issuer);
+        }
+        let proof = link_proof(code.secret.as_slice(), &code.issuer, &self.local_id)
+            .ok_or_else(|| Error::Other("device link proof unavailable".to_string()))?;
+        let refusal_tag = refusal_tag(&proof);
+
         // A package minted for this request alone, and withheld from both
         // hand-out paths: one pushed to the issuer as well would be spent by
         // whichever Welcome came first, and the other would never open.
-        let key_package = self
-            .read_mls_guard()?
-            .generate_publication_key_package()?
-            .key_package_data;
-        let proof = link_proof(code.secret.as_slice(), &code.issuer, &self.local_id)
-            .ok_or_else(|| Error::Other("device link proof unavailable".to_string()))?;
-        let link_id = link_id(code.secret.as_slice());
-        let refusal_tag = refusal_tag(&proof);
+        let bundle = self.read_mls_guard()?.generate_publication_key_package()?;
+        let package_id = bundle.package_id;
+        let key_package = bundle.key_package_data;
 
         let payload = ConnectionRequestPayload {
             sender_name: String::new(),
@@ -524,27 +541,26 @@ impl OfflineProtocol {
         let content = format!("{}{}", internal_prefixes::CONN_REQUEST, serialized);
 
         // Recorded and persisted before the request leaves, so the Welcome it
-        // earns is recognised even if this process dies in between.
-        let attempts = &mut self.device_link.record.pending_links;
-        attempts.retain(|attempt| attempt.until_ms > now && attempt.issuer != code.issuer);
-        if attempts.len() >= MAX_PENDING_LINK_ATTEMPTS {
-            attempts.remove(0);
+        // earns is recognised even if this process dies in between. A newer
+        // code from the same issuer replaces the older attempt.
+        self.drop_link_attempts(|attempt| attempt.until_ms <= now || attempt.issuer == code.issuer);
+        if self.device_link.record.pending_links.len() >= MAX_PENDING_LINK_ATTEMPTS {
+            let oldest = self.device_link.record.pending_links.remove(0);
+            self.discard_link_package(&oldest);
         }
-        attempts.push(PendingLinkAttempt {
+        let attempt = PendingLinkAttempt {
             issuer: code.issuer.clone(),
-            link_id: link_id.clone(),
+            link_id,
             refusal_tag,
             until_ms: expires_at_ms.saturating_add(LINK_ATTEMPT_GRACE_MS),
-        });
-        self.persist_personal_space();
-
-        if let Err(e) =
+            package_id,
+        };
+        self.device_link.record.pending_links.push(attempt.clone());
+        let sent = self.try_persist_personal_space().and_then(|()| {
             self.send_internal_message_alerting(&code.issuer, content, MessagePriority::High, true)
-        {
-            self.device_link
-                .record
-                .pending_links
-                .retain(|attempt| attempt.link_id != link_id);
+        });
+        if let Err(e) = sent {
+            self.drop_link_attempts(|pending| pending.link_id == attempt.link_id);
             self.persist_personal_space();
             return Err(e);
         }
@@ -642,7 +658,15 @@ impl OfflineProtocol {
             return;
         };
         let code = &mut self.device_link.codes[index];
-        if code.spent {
+        if let Some(spender) = code.spent_by.as_deref() {
+            if spender == sender {
+                // The same device asking again, the first request already
+                // judged: answering would contradict that answer, and a
+                // refusal could clear the attempt the Welcome is on its way
+                // to.
+                debug!("A repeated device link request; already answered");
+                return;
+            }
             self.refuse_device_link(sender, refusal::ALREADY_USED, Some(&tag));
             return;
         }
@@ -650,7 +674,7 @@ impl OfflineProtocol {
             self.refuse_device_link(sender, refusal::EXPIRED, Some(&tag));
             return;
         }
-        code.spent = true;
+        code.spent_by = Some(sender.to_string());
         let link_id = link_id(code.secret.as_slice());
 
         let Some(space) = self.personal_space_id() else {
@@ -747,12 +771,9 @@ impl OfflineProtocol {
     /// still waits on is dropped: it answers a link request, never a contact
     /// request, so it is not reported as `connection_rejected` either.
     pub(crate) fn take_device_link_refusal(&mut self, sender: &str, tag: &str) {
-        let before = self.device_link.record.pending_links.len();
-        self.device_link
-            .record
-            .pending_links
-            .retain(|attempt| !(attempt.issuer == sender && attempt.refusal_tag == tag));
-        if self.device_link.record.pending_links.len() == before {
+        if !self
+            .drop_link_attempts(|attempt| attempt.issuer == sender && attempt.refusal_tag == tag)
+        {
             debug!(sender = %sender, "A device link refusal for no attempt this device waits on");
             return;
         }
@@ -783,9 +804,11 @@ impl OfflineProtocol {
 
     /// The joining side: the Welcome landed and this device is in the space.
     pub(crate) fn adopt_linked_personal_space(&mut self, group_id: &str, issuer: &str) {
+        // Every attempt ends here. The joined one's package was spent by
+        // the join, and the others' will never be.
+        self.drop_link_attempts(|_| true);
         let record = &mut self.device_link.record;
         record.space_id = Some(group_id.to_string());
-        record.pending_links.clear();
         record.unlinked.clear();
         self.persist_personal_space();
         info!(space = %group_id, issuer = %issuer, "Joined a personal space");
@@ -939,12 +962,7 @@ impl OfflineProtocol {
                 changed = true;
             }
         }
-        let before = self.device_link.record.pending_links.len();
-        self.device_link
-            .record
-            .pending_links
-            .retain(|attempt| attempt.until_ms > now);
-        changed |= self.device_link.record.pending_links.len() != before;
+        changed |= self.drop_link_attempts(|attempt| attempt.until_ms <= now);
         if changed {
             self.persist_personal_space();
         }
@@ -999,9 +1017,40 @@ impl OfflineProtocol {
         }
     }
 
+    /// Removes the link attempts `drop` names, deleting the key package each
+    /// was minted with. Returns whether any went; persisting is the
+    /// caller's.
+    fn drop_link_attempts(&mut self, drop: impl Fn(&PendingLinkAttempt) -> bool) -> bool {
+        let (dropped, kept): (Vec<_>, Vec<_>) =
+            std::mem::take(&mut self.device_link.record.pending_links)
+                .into_iter()
+                .partition(|attempt| drop(attempt));
+        self.device_link.record.pending_links = kept;
+        for attempt in &dropped {
+            self.discard_link_package(attempt);
+        }
+        !dropped.is_empty()
+    }
+
+    fn discard_link_package(&self, attempt: &PendingLinkAttempt) {
+        let deleted = self.read_mls_guard().and_then(|mls| {
+            mls.delete_key_package(&attempt.package_id)
+                .map_err(Error::from)
+        });
+        if let Err(e) = deleted {
+            warn!(error = %e, "Failed to delete a device link key package");
+        }
+    }
+
     fn persist_personal_space(&mut self) {
+        if let Err(e) = self.try_persist_personal_space() {
+            warn!(error = %e, "Failed to persist the personal space record");
+        }
+    }
+
+    fn try_persist_personal_space(&mut self) -> Result<()> {
         let Some(storage) = self.protocol_state_storage.clone() else {
-            return;
+            return Ok(());
         };
         let result = if self.device_link.record == PersonalSpaceRecord::default() {
             storage.delete(
@@ -1009,13 +1058,8 @@ impl OfflineProtocol {
                 storage_keys::PERSONAL_SPACE_ID,
             )
         } else {
-            let bytes = match serde_json::to_vec(&self.device_link.record) {
-                Ok(bytes) => bytes,
-                Err(e) => {
-                    warn!(error = %e, "Failed to serialize the personal space record");
-                    return;
-                }
-            };
+            let bytes = serde_json::to_vec(&self.device_link.record)
+                .map_err(|e| Error::Serialization(e.to_string()))?;
             self.write_state_record(
                 storage.as_ref(),
                 storage_keys::PERSONAL_SPACE,
@@ -1023,9 +1067,7 @@ impl OfflineProtocol {
                 &bytes,
             )
         };
-        if let Err(e) = result {
-            warn!(error = %e, "Failed to persist the personal space record");
-        }
+        result.map_err(|e| Error::Other(format!("personal space record not stored: {e}")))
     }
 
     fn require_device_link_identity(&self) -> Result<()> {

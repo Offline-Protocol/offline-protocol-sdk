@@ -51,7 +51,8 @@ sealed by the state record key. It holds:
 
 - `space_id`: the group, when the device is in one;
 - `pending_links`: the link attempts the device is waiting on, each an
-  issuer address, a link id, a refusal tag and a wall-clock deadline;
+  issuer address, a link id, a refusal tag, the id of the key package
+  minted for it and a wall-clock deadline;
 - `unlinked`: devices removed from the space that may not have heard, at most
   32.
 
@@ -97,16 +98,24 @@ The joining device:
 
 1. Refuses locally, sending nothing, a code that is malformed, its own, or
    expired by its own clock, and any code while it has a personal space.
-2. Mints a key package for this request alone. The package is withheld from
+2. Returns at once, sending nothing, when it is already waiting on this
+   code: a QR scanner that fires twice hands the same code over twice, and a
+   second request carrying the same proof could only be refused as spent.
+3. Mints a key package for this request alone. The package is withheld from
    both automatic hand-out paths, because one also pushed to the issuer would
    be consumed by whichever Welcome came first and the other would never
-   open.
-3. Records the attempt (issuer, link id, deadline) durably, before the
-   request leaves, so the Welcome it earns is recognised even if the process
-   dies in between. The deadline is the code's expiry plus one hour, because
-   the issuer admits a request that reached it before expiry and the Welcome
-   can take longer than that to come back over a mesh. At most 4 attempts are
-   kept.
+   open. Being withheld, nothing else ever deletes it, so every path that
+   ends the attempt without a join (a refusal, a newer code from the same
+   issuer, abandonment, the deadline, the cap, a failed send) deletes the
+   package and its private init key.
+4. Records the attempt (issuer, link id, refusal tag, key package, deadline)
+   durably, before the request leaves, so the Welcome it earns is recognised
+   even if the process dies in between. A record that cannot be written
+   fails the call and nothing is sent. The deadline is the code's expiry
+   plus one hour, because the issuer admits a request that reached it before
+   expiry and the Welcome can take longer than that to come back over a
+   mesh. At most 4 attempts are kept, and a newer code from the same issuer
+   replaces the older attempt.
 
    While an attempt is pending the device refuses to issue a code, since
    that would create a space and abandon the attempt as a side effect.
@@ -116,7 +125,7 @@ The joining device:
    abandoned attempt is declined like any other unrequested one, and the
    issuer, which admitted the request, lists a device that never joined
    until the user unlinks it.
-4. Sends a `__CONN_REQ__` to the issuer whose JSON payload carries the key
+5. Sends a `__CONN_REQ__` to the issuer whose JSON payload carries the key
    package and the new field:
 
 ```json
@@ -160,7 +169,7 @@ refusal that admits nobody:
 | 1 | The proof decodes | `invalid_request`, answered without a tag |
 | 2 | The frame is signed by the sender's address | `invalid_request` |
 | 3 | The proof matches a code this device holds (constant-time) | `wrong_secret` |
-| 4 | That code is unspent | `already_used` |
+| 4 | That code is unspent, or was spent by this same sender | `already_used` when another device spent it; nothing at all when the sender did |
 | 5 | That code had not expired when the request arrived | `expired` |
 | 6 | The code is spent here, whatever follows | |
 | 7 | This device still holds its personal space | `unavailable` |
@@ -170,6 +179,12 @@ refusal that admits nobody:
 Step 2 is defence in depth: the [control-plane gate](control-messages.md)
 drops an unsigned `__CONN_REQ__` before it reaches this table, so in practice
 such a request is neither reported nor answered.
+
+Step 4's exception is the device that spent the code asking again. The proof
+binds the sender's address, so a matching proof from that device can only be
+the same device repeating itself, never a replay by somebody else, and an
+answer would contradict the first one: a refusal naming the attempt would
+clear it on the joining side while its Welcome is on the way.
 
 A refusal emits `device_link_refused` with the asker and the reason, and is
 answered with a `__CONN_REJ__` naming the request it refuses:

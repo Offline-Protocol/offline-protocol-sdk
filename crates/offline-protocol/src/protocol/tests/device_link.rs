@@ -771,6 +771,53 @@ fn a_removed_device_that_kept_committing_still_hears_its_removal() {
 }
 
 #[test]
+fn a_device_linked_again_ignores_a_stale_remove_commit_naming_it() {
+    // The remove commit of an earlier membership reaching a device linked
+    // again since, as a relay fanning out to an old roster could deliver it.
+    // It can never apply, and must not tear the new membership down.
+    let mut room = Room::new(&["phone", "laptop"]);
+    room.run(10);
+    room.link(PHONE, LAPTOP);
+    let space = space_of(&room.devices[PHONE]);
+    let laptop = room.devices[LAPTOP].address.clone();
+    let phone = room.devices[PHONE].address.clone();
+    room.devices[PHONE]
+        .protocol
+        .unlink_device(&laptop)
+        .expect("unlink");
+    room.run(30);
+    let removed_at = room.devices[PHONE]
+        .protocol
+        .group_epoch(&space)
+        .expect("epoch");
+    room.link(PHONE, LAPTOP);
+    assert_eq!(
+        room.devices[LAPTOP].protocol.personal_space_id().as_deref(),
+        Some(space.as_str())
+    );
+
+    let stale = crate::group_mesh::GroupMlsCommitPayload {
+        group_id: space.clone(),
+        commit_type: crate::group_mesh::GroupCommitType::Remove,
+        ciphertext: crate::protocol::base64_encode(b"not a commit for this epoch"),
+        epoch: removed_at,
+        affected_member: Some(laptop.clone()),
+        role: None,
+        affected_member_rich: None,
+        affected_member_data: None,
+    };
+    let data = serde_json::to_string(&stale).unwrap();
+    room.devices[LAPTOP]
+        .protocol
+        .handle_group_mls_commit("stale-remove", &phone, &data);
+    assert_eq!(
+        room.devices[LAPTOP].protocol.personal_space_id().as_deref(),
+        Some(space.as_str()),
+        "a stale remove commit evicted a device linked again since"
+    );
+}
+
+#[test]
 fn a_device_can_unlink_itself() {
     let mut room = Room::new(&["phone", "laptop"]);
     room.run(10);
@@ -1175,6 +1222,128 @@ fn a_joiner_that_restarts_before_its_welcome_still_joins() {
     room.devices[LAPTOP].restart();
     room.meet(PHONE, LAPTOP);
     room.run(30);
+    assert_eq!(
+        room.devices[LAPTOP].protocol.personal_space_id().as_deref(),
+        Some(space_of(&room.devices[PHONE]).as_str())
+    );
+}
+
+/// Whether `device` still holds the key package `package_id` names.
+fn holds_key_package(device: &Device, package_id: &str) -> bool {
+    device
+        .protocol
+        .mls_manager_for_testing()
+        .read()
+        .unwrap()
+        .key_package_by_id(package_id)
+        .expect("read")
+        .is_some()
+}
+
+#[test]
+fn a_link_attempt_that_ends_without_a_join_leaves_no_key_package() {
+    // The package minted for an attempt is reserved, so nothing else would
+    // ever delete it: a refused, replaced or abandoned attempt must.
+    let mut room = Room::new(&["phone", "laptop"]);
+    room.run(10);
+    let code = room.devices[PHONE]
+        .protocol
+        .create_device_link_code(None)
+        .expect("code");
+    let mut parts: Vec<String> = code.split('.').map(str::to_string).collect();
+    parts[3] = URL_SAFE_NO_PAD.encode([0x5au8; 16]);
+    let wrong = parts.join(".");
+
+    // Refused.
+    room.devices[LAPTOP]
+        .protocol
+        .link_device_with_code(&wrong)
+        .expect("well formed");
+    let refused = pending_attempt(&room.devices[LAPTOP]).package_id;
+    assert!(holds_key_package(&room.devices[LAPTOP], &refused));
+    room.run(30);
+    assert_eq!(room.devices[LAPTOP].refusals().len(), 1);
+    assert!(!holds_key_package(&room.devices[LAPTOP], &refused));
+
+    // Replaced by a newer code from the same device, and that one abandoned.
+    room.offline.push(PHONE);
+    room.devices[LAPTOP]
+        .protocol
+        .link_device_with_code(&wrong)
+        .expect("well formed");
+    let replaced = pending_attempt(&room.devices[LAPTOP]).package_id;
+    room.devices[LAPTOP]
+        .protocol
+        .link_device_with_code(&code)
+        .expect("the right code");
+    let abandoned = pending_attempt(&room.devices[LAPTOP]).package_id;
+    assert!(!holds_key_package(&room.devices[LAPTOP], &replaced));
+    assert!(holds_key_package(&room.devices[LAPTOP], &abandoned));
+    room.devices[LAPTOP]
+        .protocol
+        .create_personal_space()
+        .expect("a space of its own");
+    assert!(!holds_key_package(&room.devices[LAPTOP], &abandoned));
+}
+
+#[test]
+fn a_code_consumed_twice_links_once_and_refuses_nothing() {
+    // A QR scanner that fires twice hands the same code over twice.
+    let mut room = Room::new(&["phone", "laptop"]);
+    room.run(10);
+    let code = room.devices[PHONE]
+        .protocol
+        .create_device_link_code(None)
+        .expect("code");
+    for _ in 0..2 {
+        room.devices[LAPTOP]
+            .protocol
+            .link_device_with_code(&code)
+            .expect("consume");
+    }
+    room.run(30);
+    let space = space_of(&room.devices[PHONE]);
+    assert_eq!(
+        room.devices[LAPTOP].protocol.personal_space_id().as_deref(),
+        Some(space.as_str())
+    );
+    assert_eq!(room.devices[PHONE].linked().len(), 1);
+    assert_eq!(room.devices[LAPTOP].linked().len(), 1);
+    assert!(room.devices[PHONE].refusals().is_empty());
+    assert!(room.devices[LAPTOP].refusals().is_empty());
+}
+
+#[test]
+fn the_issuer_does_not_refuse_the_device_it_admitted_asking_again() {
+    // A second request with the same proof reaches the issuer after the
+    // first admitted the device, as one from a joiner that lost track of
+    // its first would. The code is spent by that same device, so it is not
+    // a replay: the issuer stays quiet and the Welcome still lands.
+    let mut room = Room::new(&["phone", "laptop"]);
+    room.run(10);
+    let code = room.devices[PHONE]
+        .protocol
+        .create_device_link_code(None)
+        .expect("code");
+    room.devices[LAPTOP]
+        .protocol
+        .link_device_with_code(&code)
+        .expect("consume");
+    // Forget the attempt without reclaiming its package, so the second call
+    // sends a second request rather than recognising the first.
+    room.devices[LAPTOP]
+        .protocol
+        .device_link
+        .record
+        .pending_links
+        .clear();
+    room.devices[LAPTOP]
+        .protocol
+        .link_device_with_code(&code)
+        .expect("consume again");
+    room.run(30);
+    assert!(room.devices[PHONE].refusals().is_empty());
+    assert!(room.devices[LAPTOP].refusals().is_empty());
     assert_eq!(
         room.devices[LAPTOP].protocol.personal_space_id().as_deref(),
         Some(space_of(&room.devices[PHONE]).as_str())

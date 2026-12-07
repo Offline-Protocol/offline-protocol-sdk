@@ -239,7 +239,10 @@ processed that Welcome, and never its current epoch: a removed member that
 has not heard yet can commit on its own stale view and pass the removal's
 epoch, and it must still be torn down. A notice without `epoch`, from a build
 that predates it, and a member with no recorded join epoch (it created the
-group, or joined before the epoch was recorded) are judged as before.
+group, or joined before the epoch was recorded) are judged as before. The
+same rule applies to a Remove commit naming this member that it cannot
+decrypt, the other path that tears a removed member down: one older than its
+join is dropped.
 
 ### The delta is derived only when both roster reads succeed
 

@@ -2011,6 +2011,20 @@ impl OfflineProtocol {
                         .check_is_admin(&payload.group_id, sender)
                         .unwrap_or(false)
                 {
+                    // The removal notice's own rule: a removal older than the
+                    // Welcome that joined us is about a membership we have
+                    // been added back after, and can never apply here.
+                    if self
+                        .group_joined_epoch(&payload.group_id)
+                        .is_some_and(|joined| joined > payload.epoch)
+                    {
+                        info!(
+                            group_id = %payload.group_id,
+                            removed_at = payload.epoch,
+                            "Ignoring a remove-commit older than our membership"
+                        );
+                        return CommitOutcome::Rejected;
+                    }
                     info!(
                         group_id = %payload.group_id,
                         "Received remove-commit targeting us — cleaning up local state"
