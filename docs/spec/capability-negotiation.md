@@ -156,6 +156,13 @@ member, which today is entries 2 and 6, read independently. It opens the
 package from that peer overrides it in both directions. Absence of an attestation means "no information" and MUST NOT be
 read as a downgrade.
 
+A device asking to join a personal space attests entries 2 and 6 for itself
+in its link request, because the issuer has usually never heard from it and
+would otherwise have nothing to attest in the Add commit. The issuer records
+that claim only from a request whose proof matched a live code, with the same
+standing as an inviter's attestation
+([Device linking](device-linking.md#the-request)).
+
 `link_versions` persists with the rest, for the plainer reason: a peer met
 before a restart could otherwise not be offered a fast link until its next key
 package. It gates no security decision. What protects an offer is the session

@@ -8790,6 +8790,7 @@ fn test_plaintext_removal_notification_from_admin_cleans_up() {
         group_id: group_id.clone(),
         user_id: id("bob"),
         removed_by: id("alice"),
+        epoch: None,
     };
     let content = format!(
         "{}{}",
@@ -8853,6 +8854,7 @@ fn test_plaintext_removal_notification_from_non_admin_member_rejected() {
         group_id: group_id.clone(),
         user_id: id("user123"),
         removed_by: id("mallory"),
+        epoch: None,
     };
     let content = format!(
         "{}{}",
@@ -8903,6 +8905,7 @@ fn test_plaintext_removal_notification_from_nonmember_naming_admin_rejected() {
         group_id: group_id.clone(),
         user_id: id("user123"),
         removed_by: id("user123"),
+        epoch: None,
     };
     let content = format!(
         "{}{}",
@@ -8942,6 +8945,7 @@ fn test_plaintext_removal_notification_from_relay_unverifiable_rejected() {
         group_id: group_id.clone(),
         user_id: id("user123"),
         removed_by: "fake-admin".to_string(),
+        epoch: None,
     };
     let content = format!(
         "{}{}",
@@ -8995,6 +8999,7 @@ fn test_other_member_removal_from_non_admin_does_not_poison_send_cache() {
         group_id: group_id.clone(),
         user_id: id("bob"),
         removed_by: id("admin_alice"),
+        epoch: None,
     };
     let content = format!(
         "{}{}",

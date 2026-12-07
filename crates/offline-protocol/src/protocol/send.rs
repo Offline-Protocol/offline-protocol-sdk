@@ -1522,6 +1522,33 @@ impl OfflineProtocol {
         }
     }
 
+    /// The group replication entries this device attests for itself: in a
+    /// Welcome it sends as the inviter, and in a device link request
+    /// (ADR 0040), where the issuer has not yet heard from it.
+    ///
+    /// Attests the entry itself, not merely that some data version is
+    /// advertised. The two coincide today because one switch produces both,
+    /// but claiming [`DATA_GROUP_V1`] for a build that does not intercept
+    /// group frames is the single error that puts `__DATA_V1__` in front of
+    /// a user as text, and a self-attestation is the one place the claim
+    /// cannot be corrected by a direct exchange. Read off the same list
+    /// every peer is told, so a self-attestation can never claim more than
+    /// this device advertises. Entry 2 is what makes the attestation usable
+    /// at all; the blob entry rides beside it and is read independently.
+    ///
+    /// [`DATA_GROUP_V1`]: crate::protocol::types::DATA_GROUP_V1
+    pub(crate) fn self_attested_data_versions(&self) -> Option<Vec<u8>> {
+        use super::types::{DATA_GROUP_BLOB_V1, DATA_GROUP_V1};
+        let advertised = self.advertised_data_versions();
+        advertised.contains(&DATA_GROUP_V1).then(|| {
+            let mut versions = vec![DATA_GROUP_V1];
+            if advertised.contains(&DATA_GROUP_BLOB_V1) {
+                versions.push(DATA_GROUP_BLOB_V1);
+            }
+            versions
+        })
+    }
+
     /// The sync versions we can attest for a peer when inviting it into (or
     /// welcoming it to) a group.
     ///

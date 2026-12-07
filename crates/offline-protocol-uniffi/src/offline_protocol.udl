@@ -2359,7 +2359,7 @@ interface OfflineProtocol {
 
     // Create this device's personal space (an MLS group holding only this
     // user's devices, usable as a DataStore space), or return the one it
-    // has. Refused while this device is being linked into another's
+    // has. Abandons any link attempt this device is waiting on
     [Throws=ProtocolError]
     string create_personal_space();
 

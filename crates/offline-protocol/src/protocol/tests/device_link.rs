@@ -182,16 +182,23 @@ const STRANGER: usize = 2;
 
 impl Room {
     fn new(labels: &[&str]) -> Self {
-        let mut room = Self {
-            devices: labels.iter().map(|label| Device::new(label)).collect(),
-            offline: Vec::new(),
-        };
+        let mut room = Self::strangers(labels);
         for a in 0..room.devices.len() {
             for b in (a + 1)..room.devices.len() {
                 room.meet(a, b);
             }
         }
         room
+    }
+
+    /// Devices that have never discovered one another. Frames still reach
+    /// their recipient, as a mesh or a relay would carry them, but no pair
+    /// has exchanged anything until a test says so.
+    fn strangers(labels: &[&str]) -> Self {
+        Self {
+            devices: labels.iter().map(|label| Device::new(label)).collect(),
+            offline: Vec::new(),
+        }
     }
 
     fn meet(&mut self, a: usize, b: usize) {
@@ -418,6 +425,66 @@ fn an_expired_code_is_refused_by_the_issuer_and_admits_nobody() {
 }
 
 #[test]
+fn a_device_waiting_on_an_issuer_that_never_answers_can_take_a_space_of_its_own() {
+    let mut room = Room::new(&["phone", "laptop"]);
+    room.run(10);
+    let phone = room.devices[PHONE].address.clone();
+    let laptop = room.devices[LAPTOP].address.clone();
+    let code = room.devices[PHONE]
+        .protocol
+        .create_device_link_code(None)
+        .expect("code");
+
+    // The request reaches the issuer, and the laptop goes out of reach
+    // before the answer comes back.
+    room.devices[LAPTOP]
+        .protocol
+        .link_device_with_code(&code)
+        .expect("consume the code");
+    room.step();
+    room.offline.push(LAPTOP);
+    room.run(10);
+    assert_eq!(room.devices[LAPTOP].protocol.personal_space_id(), None);
+
+    // Asking for a code is refused while the attempt is pending: that would
+    // abandon it as a side effect.
+    let refused = room.devices[LAPTOP].protocol.create_device_link_code(None);
+    assert!(
+        matches!(refused, Err(Error::InvalidState(_))),
+        "{refused:?}"
+    );
+
+    // Creating a space is the deliberate way out, and it abandons the attempt.
+    let own = room.devices[LAPTOP]
+        .protocol
+        .create_personal_space()
+        .expect("a space of its own");
+    assert!(room.devices[LAPTOP]
+        .protocol
+        .create_device_link_code(None)
+        .is_ok());
+
+    // The issuer's Welcome for the abandoned attempt arrives late: the
+    // laptop declines it and keeps its own space.
+    room.offline.clear();
+    room.meet(PHONE, LAPTOP);
+    room.run(30);
+    assert!(
+        roster(&mut room.devices[PHONE]).contains(&laptop),
+        "the issuer admitted the request before the laptop gave up on it"
+    );
+    assert_eq!(
+        room.devices[LAPTOP].protocol.personal_space_id().as_deref(),
+        Some(own.as_str())
+    );
+    assert_eq!(roster(&mut room.devices[LAPTOP]), vec![laptop.clone()]);
+    assert!(!room.devices[LAPTOP]
+        .linked()
+        .iter()
+        .any(|(_, _, by)| *by == phone));
+}
+
+#[test]
 fn a_code_past_its_expiry_is_refused_before_anything_is_sent() {
     let mut room = Room::new(&["phone", "laptop"]);
     room.run(10);
@@ -622,6 +689,51 @@ fn an_unlinked_device_that_missed_the_notice_is_told_when_seen_again() {
 }
 
 #[test]
+fn a_device_linked_again_ignores_a_stale_notice_of_its_old_removal() {
+    // The laptop applies the tablet's removal, then misses its re-link. When
+    // it next sees the tablet it tells it again that it was removed; the
+    // tablet, back in the space at a later epoch, must not believe it.
+    let mut room = Room::new(&["phone", "laptop", "tablet"]);
+    room.run(10);
+    room.link(PHONE, LAPTOP);
+    room.link(PHONE, 2);
+    let space = space_of(&room.devices[PHONE]);
+    let tablet = room.devices[2].address.clone();
+
+    room.devices[PHONE]
+        .protocol
+        .unlink_device(&tablet)
+        .expect("unlink");
+    room.run(30);
+    assert_eq!(room.devices[2].protocol.personal_space_id(), None);
+
+    room.offline.push(LAPTOP);
+    room.link(PHONE, 2);
+    assert_eq!(
+        room.devices[2].protocol.personal_space_id().as_deref(),
+        Some(space.as_str())
+    );
+
+    room.offline.clear();
+    room.meet(LAPTOP, 2);
+    room.run(30);
+    assert_eq!(
+        room.devices[2].protocol.personal_space_id().as_deref(),
+        Some(space.as_str()),
+        "a stale removal notice evicted a device linked again since"
+    );
+    assert!(
+        roster(&mut room.devices[2]).contains(&tablet),
+        "the tablet still holds the space's group"
+    );
+    assert_eq!(
+        room.devices[2].unlinked().len(),
+        1,
+        "the tablet heard of its one real removal only"
+    );
+}
+
+#[test]
 fn a_device_can_unlink_itself() {
     let mut room = Room::new(&["phone", "laptop"]);
     room.run(10);
@@ -775,5 +887,57 @@ fn a_device_that_comes_back_asks_its_other_devices_at_start() {
     assert_eq!(
         room.devices[LAPTOP].read(&space, "title"),
         Some(DataValue::text("while you were away"))
+    );
+}
+
+#[test]
+fn a_device_links_at_first_contact_and_receives_the_documents() {
+    // The usual real case: the issuer has never heard from the joiner when
+    // the request arrives, so there is no 1:1 session and no exchanged key
+    // package between them.
+    let mut room = Room::strangers(&["phone", "laptop"]);
+    room.link(PHONE, LAPTOP);
+    let space = space_of(&room.devices[PHONE]);
+    assert_eq!(
+        room.devices[LAPTOP].protocol.personal_space_id().as_deref(),
+        Some(space.as_str())
+    );
+    room.devices[PHONE].write(&space, "title", "first contact");
+    room.run(30);
+    assert_eq!(
+        room.devices[LAPTOP].read(&space, "title"),
+        Some(DataValue::text("first contact"))
+    );
+    room.devices[LAPTOP].write(&space, "body", "back");
+    room.run(30);
+    assert_eq!(
+        room.devices[PHONE].read(&space, "body"),
+        Some(DataValue::text("back"))
+    );
+}
+
+#[test]
+fn a_third_device_that_never_met_the_first_receives_its_documents() {
+    // The tablet is linked by the laptop and has never exchanged anything
+    // with the phone, which hears of it only through the add commit.
+    let mut room = Room::strangers(&["phone", "laptop", "tablet"]);
+    room.link(PHONE, LAPTOP);
+    room.link(LAPTOP, 2);
+    let space = space_of(&room.devices[PHONE]);
+    assert_eq!(
+        room.devices[2].protocol.personal_space_id().as_deref(),
+        Some(space.as_str())
+    );
+    room.devices[PHONE].write(&space, "title", "from the phone");
+    room.run(30);
+    assert_eq!(
+        room.devices[2].read(&space, "title"),
+        Some(DataValue::text("from the phone"))
+    );
+    room.devices[2].write(&space, "body", "from the tablet");
+    room.run(30);
+    assert_eq!(
+        room.devices[PHONE].read(&space, "body"),
+        Some(DataValue::text("from the tablet"))
     );
 }

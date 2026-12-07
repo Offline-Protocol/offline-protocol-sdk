@@ -107,12 +107,28 @@ The joining device:
    the issuer admits a request that reached it before expiry and the Welcome
    can take longer than that to come back over a mesh. At most 4 attempts are
    kept.
+
+   While an attempt is pending the device refuses to issue a code, since
+   that would create a space and abandon the attempt as a side effect.
+   `create_personal_space` is the deliberate way out: it abandons every
+   pending attempt, so an issuer that never answers does not hold the device
+   out of a space of its own until the deadline. A Welcome that answers an
+   abandoned attempt is declined like any other unrequested one, and the
+   issuer, which admitted the request, lists a device that never joined
+   until the user unlinks it.
 4. Sends a `__CONN_REQ__` to the issuer whose JSON payload carries the key
    package and the new field:
 
 ```json
-"device_link": { "proof": "<base64url, no padding>" }
+"device_link": { "proof": "<base64url, no padding>", "data_versions": [2, 6] }
 ```
+
+`data_versions` is the joiner's own group replication entries
+([Capability negotiation](capability-negotiation.md)), omitted when it has
+none. The issuer has usually never heard from the joiner, so without it the
+issuer would have nothing to attest for the new device in the Add commit, and
+a device already in the space that has not met the newcomer would hold the
+space's replication closed on its account until the two happened to meet.
 
 The proof and the link id are:
 
@@ -157,6 +173,10 @@ answered with `__CONN_REJ__`. Both happen at most once per asking device per
 requests in a loop costs one event and one answer per window, and a flood of
 distinct senders is refused silently rather than growing a table.
 
+Just before step 9 the issuer records the request's `data_versions` as an
+attestation for the joiner, so the Add commit carries it to the other devices.
+A request that is refused teaches the issuer nothing.
+
 On success the device is added as an admin, the Welcome carries the link id
 (below), and the issuer emits `device_linked`. Every other device in the
 space emits `device_linked` when it applies the add commit.
@@ -198,8 +218,15 @@ report it once. The device's group state goes with it, so documents edited
 afterwards never reach it: MLS moves the remaining devices to keys it never
 held. Documents it already holds stay on it.
 
+The removal notice carries the group's MLS epoch once the removal was
+merged, and a removed device at a later epoch ignores it: it has been linked
+again since, at the later epoch the new Welcome gave it. Without that check, a
+device that applied the removal and missed the re-link would evict the
+re-linked device the next time it saw it, leaving it out of a space every
+other device still lists it in.
+
 The remaining devices emit `device_unlinked` for the removed device and add
-it to their record's `unlinked` list. The removal notice rides the outbox and
+it to their record's `unlinked` list, with the epoch it was removed at. The removal notice rides the outbox and
 its retry budget, so a device away for longer than that would otherwise keep
 a record of a space it is no longer in. Whenever a device in that list is
 discovered again, it is sent the notice again, at most once per 10 minutes
@@ -251,4 +278,7 @@ changes the meaning of any frame that lacks it.
   the documents in its old space stay where they are.
 - **A restart revokes codes.** An issuer that restarts while a code is out
   refuses it as `wrong_secret`; the user issues a new one.
-- **The browser.** The browser binding does not expose device linking.
+- **The bindings.** The UniFFI bindings (Swift, Kotlin, Python, Ruby, Java),
+  the C API and C# expose device linking. React Native and Flutter do not
+  expose its methods yet: React Native parses the three events, which an
+  application there cannot cause. The browser binding does not expose it.

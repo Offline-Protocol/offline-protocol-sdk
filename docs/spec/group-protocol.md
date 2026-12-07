@@ -230,6 +230,12 @@ is the removing administrator's own signed notification. This is a consequence
 of the rule, not a gap in it: restoring relay-native reconciliation means moving
 relay answers onto a dedicated entry point rather than weakening the check.
 
+That notification carries the group's MLS epoch once the removal commit was
+merged, as `epoch`. A removed member whose own epoch in that group is later
+ignores it: it has been added back since, and the notice is either late or
+was sent again by a member that missed the re-add. A notice without `epoch`,
+from a build that predates it, is judged as before.
+
 ### The delta is derived only when both roster reads succeed
 
 The membership delta comes from a pre-commit roster read and a post-merge roster

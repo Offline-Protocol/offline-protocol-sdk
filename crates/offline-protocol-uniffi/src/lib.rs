@@ -7933,7 +7933,7 @@ impl OfflineProtocol {
     }
 
     /// Create this device's personal space, or return the one it has
-    /// (ADR 0040).
+    /// (ADR 0040). Abandons any link attempt this device is waiting on.
     pub fn create_personal_space(&self) -> Result<String, ProtocolError> {
         let mut guard = self.lock_inner()?;
         guard.create_personal_space().map_err(ProtocolError::from)

@@ -94,7 +94,8 @@ are in [Device linking](../spec/device-linking.md).
   joins another.
 - Snapshots over 32 KiB and attachments over 1 MiB do not replicate in a
   group space, and so not in this one either.
-- The browser binding does not expose it yet.
+- React Native and Flutter do not expose the methods yet (React Native
+  parses the three events), and the browser binding does not expose it.
 
 ## What would undo this
 

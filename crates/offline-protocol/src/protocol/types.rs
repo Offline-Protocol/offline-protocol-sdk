@@ -1453,6 +1453,15 @@ pub(crate) struct GroupMemberRemovedPayload {
     pub(crate) group_id: String,
     pub(crate) user_id: String,
     pub(crate) removed_by: String,
+    /// The group's MLS epoch once the removal commit was merged.
+    ///
+    /// A removed member that is at a later epoch has been added back since,
+    /// and ignores the notice: without this, a notice delivered late, or
+    /// sent again by a member that missed the re-add, tears down a
+    /// membership every other member still lists. Absent from builds that
+    /// predate it, and an absent epoch is judged as before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) epoch: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

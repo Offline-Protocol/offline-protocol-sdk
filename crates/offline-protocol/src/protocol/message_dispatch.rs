@@ -2394,6 +2394,24 @@ impl OfflineProtocol {
                             return;
                         }
                     }
+                    // A notice older than our membership is about a removal
+                    // we have since been added back after: our epoch passed
+                    // the removal's when the re-add's Welcome put us at a
+                    // later one. Tearing down on it would leave us out of a
+                    // group every other member still lists us in.
+                    if let Some(removed_at) = payload.epoch {
+                        if self
+                            .group_epoch(&payload.group_id)
+                            .is_ok_and(|ours| ours > removed_at)
+                        {
+                            info!(
+                                group_id = %payload.group_id,
+                                removed_at,
+                                "Ignoring a removal notice older than our membership"
+                            );
+                            return;
+                        }
+                    }
                     info!(
                         group_id = %payload.group_id,
                         "We were removed from the group — cleaning up local state"

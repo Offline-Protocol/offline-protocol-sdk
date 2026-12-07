@@ -142,6 +142,16 @@ type HmacSha256 = Hmac<Sha256>;
 pub(crate) struct DeviceLinkRequest {
     /// HMAC-SHA256 under the code's secret, base64url without padding.
     pub(crate) proof: String,
+    /// The joining device's group replication entries, which it attests for
+    /// itself.
+    ///
+    /// The issuer has usually never heard from the joiner, so it knows
+    /// nothing to attest in the add commit, and a device already in the
+    /// space that has not met the joiner either then holds the space's
+    /// replication closed on its account. Recorded only from a request whose
+    /// proof matched, as an attestation a direct key package overrides.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) data_versions: Vec<u8>,
 }
 
 /// A link attempt this device made and is waiting on.
@@ -163,6 +173,10 @@ pub(crate) struct UnlinkedDevice {
     pub(crate) address: String,
     /// The space it was removed from.
     pub(crate) space_id: String,
+    /// The space's MLS epoch once the removal was applied here, sent with
+    /// the notice so a device linked back in since ignores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) epoch: Option<u64>,
 }
 
 /// What survives a restart: the persisted record.
@@ -338,15 +352,21 @@ impl OfflineProtocol {
     /// call this first: a device holding a personal space cannot consume a
     /// link code, because two spaces cannot be merged and one of them would
     /// lose its documents.
+    ///
+    /// Abandons every link attempt this device is waiting on. An issuer
+    /// that never answers would otherwise hold this device out of a space
+    /// of its own until the attempt's deadline, up to two hours, and this
+    /// call is the application saying that this device holds its own space
+    /// after all. A Welcome that answers an abandoned attempt is declined.
     pub fn create_personal_space(&mut self) -> Result<String> {
         self.require_device_link_identity()?;
         if let Some(space) = self.personal_space_id() {
             return Ok(space);
         }
-        if self.has_pending_link_attempt(now_ms()) {
-            return Err(Error::InvalidState(
-                "this device is being linked into another device's personal space".to_string(),
-            ));
+        if !self.device_link.record.pending_links.is_empty() {
+            info!("Abandoning device link attempts for a personal space of this device's own");
+            self.device_link.record.pending_links.clear();
+            self.persist_personal_space();
         }
         let info = self.create_group(PERSONAL_SPACE_GROUP_NAME)?;
         let space = info.group_id.as_str().to_string();
@@ -372,9 +392,14 @@ impl OfflineProtocol {
         }
         self.require_device_link_identity()?;
         let now = now_ms();
+        // Creating the space here would abandon the attempt as a side effect
+        // of asking for a code, which is more likely a slip than a choice:
+        // `create_personal_space` is the deliberate way out.
         if self.has_pending_link_attempt(now) {
             return Err(Error::InvalidState(
-                "this device is being linked into another device's personal space".to_string(),
+                "this device is being linked into another device's personal space; \
+                 call create_personal_space to abandon that"
+                    .to_string(),
             ));
         }
         let space = self.create_personal_space()?;
@@ -466,6 +491,7 @@ impl OfflineProtocol {
             initial_message: None,
             device_link: Some(DeviceLinkRequest {
                 proof: URL_SAFE_NO_PAD.encode(proof),
+                data_versions: self.self_attested_data_versions().unwrap_or_default(),
             }),
         };
         let serialized =
@@ -623,6 +649,11 @@ impl OfflineProtocol {
             return;
         };
 
+        // What the joiner attests for itself, so the add commit can attest it
+        // to the devices that have never met it. Recorded only now: a
+        // request that matched no code, or was refused, teaches nothing.
+        self.record_attested_data(sender, &request.data_versions);
+
         // Admin, so the new device can link and unlink devices in turn:
         // the space has no device more trusted than another.
         let invite = GroupInvite {
@@ -731,6 +762,12 @@ impl OfflineProtocol {
             return;
         }
         let local = self.local_id.clone();
+        // Read after the change was applied, so it is the removal's epoch.
+        let epoch = if removed.is_empty() {
+            None
+        } else {
+            self.group_epoch(group_id).ok()
+        };
         let mut events = Vec::new();
         let record = &mut self.device_link.record;
         for device in added {
@@ -753,6 +790,7 @@ impl OfflineProtocol {
             record.unlinked.push(UnlinkedDevice {
                 address: device.clone(),
                 space_id: group_id.to_string(),
+                epoch,
             });
             events.push(Event::device_unlinked(
                 group_id.to_string(),
@@ -803,15 +841,16 @@ impl OfflineProtocol {
         let Some(space) = self.device_link.record.space_id.clone() else {
             return;
         };
-        if !self
+        let Some(removed_at) = self
             .device_link
             .record
             .unlinked
             .iter()
-            .any(|device| device.address == peer && device.space_id == space)
-        {
+            .find(|device| device.address == peer && device.space_id == space)
+            .map(|device| device.epoch)
+        else {
             return;
-        }
+        };
         let now = Instant::now();
         self.device_link
             .notices
@@ -827,6 +866,9 @@ impl OfflineProtocol {
             group_id: space,
             user_id: peer.to_string(),
             removed_by: self.local_id.clone(),
+            // A device linked back in since this device last heard is at a
+            // later epoch, and ignores a notice naming this one.
+            epoch: removed_at,
         };
         let Ok(json) = serde_json::to_string(&payload) else {
             return;
@@ -971,13 +1013,7 @@ impl OfflineProtocol {
     }
 
     fn holds_group(&self, group_id: &str) -> bool {
-        let Ok(gid) = offline_protocol_mls::GroupId::new(group_id) else {
-            return false;
-        };
-        self.read_mls_guard()
-            .ok()
-            .and_then(|mls| mls.get_group_info(&gid).ok().flatten())
-            .is_some()
+        self.group_epoch(group_id).is_ok()
     }
 }
 

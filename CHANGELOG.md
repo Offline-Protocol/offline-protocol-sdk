@@ -59,10 +59,16 @@ Questions about a release, or about upgrading to one? Ask in the
   attachments over 1 MiB do not replicate in it (as in any group space),
   message history is not shared between devices, a device holding a personal
   space must leave it before joining another, the relay (when relay grouping
-  is on) learns which addresses are one user's devices, and the browser
-  binding does not expose it yet. The connection request and the group
-  Welcome each gain one optional field; an older build reads them as an
-  ordinary request and an ordinary invite and admits nobody.
+  is on) learns which addresses are one user's devices, and only the
+  UniFFI bindings (Swift, Kotlin, Python, Ruby, Java), the C API and C#
+  expose it: React Native and Flutter parse the three events but have no
+  methods for it yet, and the browser binding does not expose it. A device
+  waiting on an issuer that never answers takes a space of its own with
+  `create_personal_space()`, which abandons the attempt. The connection
+  request and the group Welcome each gain one optional field, and the
+  removal notice gains the removal's epoch; an older build reads them as an
+  ordinary request, an ordinary invite and an ordinary notice, and admits
+  nobody.
 
 ### Changed
 
