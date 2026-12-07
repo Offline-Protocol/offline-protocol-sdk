@@ -52,16 +52,30 @@ sealed by the state record key. It holds:
 - `space_id`: the group, when the device is in one;
 - `pending_links`: the link attempts the device is waiting on, each an
   issuer address, a link id, a refusal tag, the id of the key package
-  minted for it and a wall-clock deadline;
+  minted for it, a wall-clock deadline, and, once a Welcome answering it is
+  being joined, that Welcome's group;
 - `unlinked`: devices removed from the space that may not have heard, at most
   32, each with the removal's epoch and time and how often it was told again.
 - `admitted`: devices this device admitted that are still in the space, each
   with the `timestamp_ms` of the request that admitted it (see
   [Linking again](#linking-again)).
 
-A record whose group MLS no longer holds is dropped at start-up and reads as
-no personal space at any time. A record that fails to open reads as no
-personal space too: the application sees that and links again.
+A record whose group MLS reports it no longer holds is dropped at start-up
+and reads as no personal space at any time. Only that report drops it: a
+group MLS could not be read is kept, because dropping the record on a
+transient storage error would leave the device a working member of a space it
+no longer calls its own, and the next code it issued would create a second
+space and file the user's documents there.
+
+A record that cannot be read at all (a storage error, which may pass) reads
+as no personal space for that run, and nothing is written over it:
+`create_personal_space`, `create_device_link_code` and `link_device_with_code`
+fail until a later start reads it. A record that reads but does not decode
+is corrupt, not unavailable, and reads as no personal space: the application
+sees that and links again.
+
+Every change of `space_id` clears `unlinked` and `admitted`, which describe
+the space it named.
 
 **Who may add and remove devices:** every member of a personal space is one
 of the user's own devices, and each is admitted as an admin of the group. Any
@@ -338,8 +352,13 @@ A device linked again leaves the list.
 
 ## Start-up
 
-At start the device drops a record whose group MLS no longer holds and link
-attempts past their deadline, and then offers the personal space's documents
+At start the device drops a record whose group MLS reports it no longer holds
+and link attempts past their deadline. A device with no space whose live
+attempt names a group MLS holds adopts that group, as the Welcome would
+have: MLS persists a join before the record can say the group is the
+personal space, so the attempt notes the group durably just before the join
+(a Welcome the record cannot note is not joined), and a process that dies in
+between finishes here. It then offers the personal space's documents
 to every other device in it, with cause `start`. It is the one group space
 swept at start-up ([the replication state machine](../state-machines/data-replication.md)):
 a personal space has a handful of members, all of them the user's, so the

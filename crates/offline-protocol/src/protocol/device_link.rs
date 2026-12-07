@@ -192,6 +192,12 @@ pub(crate) struct PendingLinkAttempt {
     /// that drops the attempt without joining deletes it, private init key
     /// and all, or it would sit on the device for its whole lifetime.
     pub(crate) package_id: String,
+    /// The group a Welcome answering this attempt is being joined into,
+    /// recorded durably before the join. MLS persists the join before this
+    /// record can say the group is the personal space, so a process that
+    /// dies in between finishes the adoption at start-up from this.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) joining: Option<String>,
 }
 
 /// A device removed from the personal space, which this device tells again
@@ -278,6 +284,11 @@ pub(crate) struct DeviceLinkState {
     /// the same answer, or none if the issuer answered it moments ago.
     /// Memory only; a relaunch asks once more and is refused again.
     refused_links: Vec<String>,
+    /// The stored record could not be read at start. Nothing is written
+    /// over it, and no space is created in its place, until a later start
+    /// reads it: a transient storage error must not cost the user their
+    /// space.
+    record_unreadable: bool,
     /// The timestamp of the last link request this device made, so each
     /// one it makes is stamped later than the one before, even within a
     /// millisecond.
@@ -426,7 +437,9 @@ impl OfflineProtocol {
             .record
             .space_id
             .clone()
-            .filter(|space| self.holds_group(space))
+            // A group MLS could not be read is kept: only proven absence
+            // ends the space.
+            .filter(|space| self.holds_group(space).unwrap_or(true))
     }
 
     /// Creates this device's personal space, or returns the one it has.
@@ -446,14 +459,18 @@ impl OfflineProtocol {
         if let Some(space) = self.personal_space_id() {
             return Ok(space);
         }
+        if self.device_link.record_unreadable {
+            return Err(Error::InvalidState(
+                "the personal space record could not be read; restart to try again".to_string(),
+            ));
+        }
         if self.drop_link_attempts(|_| true) {
             info!("Abandoned device link attempts for a personal space of this device's own");
             self.persist_personal_space();
         }
         let info = self.create_group(PERSONAL_SPACE_GROUP_NAME)?;
         let space = info.group_id.as_str().to_string();
-        self.device_link.record.space_id = Some(space.clone());
-        self.device_link.record.unlinked.clear();
+        self.set_personal_space(Some(space.clone()));
         self.persist_personal_space();
         info!(space = %space, "Created the personal space");
         Ok(space)
@@ -646,6 +663,7 @@ impl OfflineProtocol {
             refusal_tag,
             until_ms: expires_at_ms.saturating_add(LINK_ATTEMPT_GRACE_MS),
             package_id,
+            joining: None,
         };
         self.device_link.record.pending_links.push(attempt.clone());
         let sent = self.try_persist_personal_space().and_then(|()| {
@@ -976,9 +994,7 @@ impl OfflineProtocol {
         // Every attempt ends here. The joined one's package was spent by
         // the join, and the others' will never be.
         self.drop_link_attempts(|_| true);
-        let record = &mut self.device_link.record;
-        record.space_id = Some(group_id.to_string());
-        record.unlinked.clear();
+        self.set_personal_space(Some(group_id.to_string()));
         self.persist_personal_space();
         info!(space = %group_id, issuer = %issuer, "Joined a personal space");
         self.emit_event(Event::device_linked(
@@ -1062,10 +1078,7 @@ impl OfflineProtocol {
         if !self.is_personal_space(group_id) {
             return;
         }
-        let record = &mut self.device_link.record;
-        record.space_id = None;
-        record.unlinked.clear();
-        record.admitted.clear();
+        self.set_personal_space(None);
         self.device_link.codes.clear();
         self.device_link.notices.clear();
         self.persist_personal_space();
@@ -1143,12 +1156,44 @@ impl OfflineProtocol {
     pub(crate) fn reconcile_personal_space(&mut self) {
         let now = now_ms();
         let mut changed = false;
+        if self.mls_manager.is_none() || self.device_link.record_unreadable {
+            return;
+        }
         if let Some(space) = self.device_link.record.space_id.clone() {
-            if self.mls_manager.is_some() && !self.holds_group(&space) {
-                warn!(space = %space, "The personal space's group is gone; dropping the record");
-                self.device_link.record.space_id = None;
-                self.device_link.record.unlinked.clear();
-                changed = true;
+            match self.holds_group(&space) {
+                Ok(true) => {}
+                Ok(false) => {
+                    warn!(space = %space, "The personal space's group is gone; dropping the record");
+                    self.set_personal_space(None);
+                    changed = true;
+                }
+                // Not proof of anything: dropping the record on a read
+                // error would leave this device a working member of a
+                // space it no longer calls its own, and the next code it
+                // issued would create a second one.
+                Err(e) => {
+                    warn!(error = %e, "Personal space unreadable at start; keeping the record")
+                }
+            }
+        }
+        // A Welcome joined just before the process died, before the record
+        // could say so.
+        if self.device_link.record.space_id.is_none() {
+            let joined = self
+                .device_link
+                .record
+                .pending_links
+                .iter()
+                .filter(|attempt| attempt.until_ms > now)
+                .find_map(|attempt| {
+                    let group = attempt.joining.clone()?;
+                    matches!(self.holds_group(&group), Ok(true))
+                        .then(|| (group, attempt.issuer.clone()))
+                });
+            if let Some((group, issuer)) = joined {
+                info!(space = %group, "Finishing a device link the last run joined");
+                self.adopt_linked_personal_space(&group, &issuer);
+                return;
             }
         }
         changed |= self.drop_link_attempts(|attempt| attempt.until_ms <= now);
@@ -1196,7 +1241,10 @@ impl OfflineProtocol {
             Ok(Some(data)) => data,
             Ok(None) => return,
             Err(e) => {
-                warn!(error = %e, "Failed to read the personal space record");
+                // Possibly transient. Starting from an empty record here
+                // would overwrite the stored one at the first write.
+                warn!(error = %e, "Failed to read the personal space record; leaving it untouched");
+                self.device_link.record_unreadable = true;
                 return;
             }
         };
@@ -1238,6 +1286,11 @@ impl OfflineProtocol {
     }
 
     fn try_persist_personal_space(&mut self) -> Result<()> {
+        if self.device_link.record_unreadable {
+            return Err(Error::InvalidState(
+                "the personal space record could not be read; restart to try again".to_string(),
+            ));
+        }
         let Some(storage) = self.protocol_state_storage.clone() else {
             return Ok(());
         };
@@ -1288,6 +1341,12 @@ impl OfflineProtocol {
         self.device_link.notices.clear();
     }
 
+    /// Writes the record as it stands, for a test that shapes it by hand.
+    #[cfg(test)]
+    pub(crate) fn persist_personal_space_for_testing(&mut self) {
+        self.try_persist_personal_space().expect("persist");
+    }
+
     /// The proof a device at `joiner` would send for `code`.
     #[cfg(test)]
     pub(crate) fn device_link_proof_for_testing(code: &str, joiner: &str) -> String {
@@ -1306,8 +1365,47 @@ impl OfflineProtocol {
         }
     }
 
-    fn holds_group(&self, group_id: &str) -> bool {
-        self.group_epoch(group_id).is_ok()
+    /// Whether MLS holds `group_id`. An error is not an answer: a caller
+    /// that would drop state on `false` must keep it on `Err`.
+    fn holds_group(&self, group_id: &str) -> Result<bool> {
+        let id = crate::mls::GroupId::new(group_id)?;
+        Ok(self.read_mls_guard()?.has_group(&id)?)
+    }
+
+    /// Points the record at a space, or at none. Whatever the record kept
+    /// about the previous space goes with it: an `admitted` entry carried
+    /// into another space would let this device replace a member it did
+    /// not admit there.
+    fn set_personal_space(&mut self, space: Option<String>) {
+        let record = &mut self.device_link.record;
+        record.space_id = space;
+        record.unlinked.clear();
+        record.admitted.clear();
+    }
+
+    /// Records, durably, that a Welcome answering the attempt `link_id` from
+    /// `issuer` is about to be joined into `group_id`. Returns false when
+    /// the record could not be written, and the Welcome is then not joined:
+    /// a join the record cannot find after a crash leaves this device a
+    /// member of a space it does not call its own.
+    pub(crate) fn note_link_join(&mut self, issuer: &str, link_id: &str, group_id: &str) -> bool {
+        let Some(attempt) = self
+            .device_link
+            .record
+            .pending_links
+            .iter_mut()
+            .find(|attempt| attempt.issuer == issuer && attempt.link_id == link_id)
+        else {
+            return false;
+        };
+        attempt.joining = Some(group_id.to_string());
+        match self.try_persist_personal_space() {
+            Ok(()) => true,
+            Err(e) => {
+                warn!(error = %e, "Declining a personal-space Welcome the record cannot note");
+                false
+            }
+        }
     }
 }
 

@@ -1811,3 +1811,163 @@ fn a_dead_member_is_replaced_after_the_issuer_restarts() {
     assert_eq!(roster(&mut room.devices[PHONE]).len(), 2);
     assert_documents_flow(&mut room, "after");
 }
+
+/// Storage whose loads of one key type fail while `failing` is set, as a
+/// locked keystore or a transient I/O error would.
+struct LoadsFail {
+    inner: Arc<InMemoryStorage>,
+    key_type: &'static str,
+    failing: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl crate::mls::MlsStorage for LoadsFail {
+    fn store(
+        &self,
+        key_type: &str,
+        key_id: &str,
+        data: &[u8],
+    ) -> offline_protocol_mls::storage::StorageResult<()> {
+        self.inner.store(key_type, key_id, data)
+    }
+
+    fn load(
+        &self,
+        key_type: &str,
+        key_id: &str,
+    ) -> offline_protocol_mls::storage::StorageResult<Option<Vec<u8>>> {
+        if key_type == self.key_type && self.failing.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(offline_protocol_mls::StorageError::LoadFailed(
+                "store locked".to_string(),
+            ));
+        }
+        self.inner.load(key_type, key_id)
+    }
+
+    fn delete(
+        &self,
+        key_type: &str,
+        key_id: &str,
+    ) -> offline_protocol_mls::storage::StorageResult<()> {
+        self.inner.delete(key_type, key_id)
+    }
+
+    fn list_keys(
+        &self,
+        key_type: &str,
+    ) -> offline_protocol_mls::storage::StorageResult<Vec<String>> {
+        self.inner.list_keys(key_type)
+    }
+}
+
+/// `device`'s install started once over storage whose loads of `key_type`
+/// fail, then shut down.
+fn start_once_with_failing_loads(device: &Device, key_type: &'static str, secure_side: bool) {
+    let failing = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let wrap = |inner: &Arc<InMemoryStorage>, fails: bool| -> Arc<dyn crate::mls::MlsStorage> {
+        if fails {
+            Arc::new(LoadsFail {
+                inner: inner.clone(),
+                key_type,
+                failing: failing.clone(),
+            })
+        } else {
+            inner.clone()
+        }
+    };
+    let mut protocol = OfflineProtocol::new(config(&device.label)).expect("protocol");
+    // A failed load at initialization is acceptable here; what matters is
+    // what this start leaves in storage.
+    let _ = protocol.initialize_mls(
+        wrap(&device.secure, secure_side),
+        Arc::new(TestProtocolStateStorage {
+            storage: wrap(&device.state, !secure_side),
+        }),
+    );
+    let mock = MockTransport::new(TransportType::BLE);
+    mock.start().expect("transport start");
+    protocol
+        .transport_manager_mut()
+        .add_transport(TransportType::BLE, Box::new(mock));
+    let _ = protocol.start();
+    // Whatever this start would do with no space of its own.
+    let _ = protocol.create_personal_space();
+    let _ = protocol.create_device_link_code(None);
+}
+
+#[test]
+fn a_start_that_cannot_read_the_group_keeps_the_personal_space() {
+    let mut room = Room::new(&["phone", "laptop"]);
+    room.run(10);
+    room.link(PHONE, LAPTOP);
+    let space = space_of(&room.devices[PHONE]);
+
+    // MLS group state stored under this key type.
+    start_once_with_failing_loads(&room.devices[PHONE], "group_state", true);
+
+    room.devices[PHONE].restart();
+    assert_eq!(
+        room.devices[PHONE].protocol.personal_space_id().as_deref(),
+        Some(space.as_str()),
+        "a read error is not proof the group is gone"
+    );
+}
+
+#[test]
+fn a_start_that_cannot_read_the_record_does_not_replace_it() {
+    let mut room = Room::new(&["phone", "laptop"]);
+    room.run(10);
+    room.link(PHONE, LAPTOP);
+    let space = space_of(&room.devices[PHONE]);
+
+    start_once_with_failing_loads(&room.devices[PHONE], storage_keys::PERSONAL_SPACE, false);
+
+    room.devices[PHONE].restart();
+    assert_eq!(
+        room.devices[PHONE].protocol.personal_space_id().as_deref(),
+        Some(space.as_str()),
+        "a start that could not read the record created another space over it"
+    );
+}
+
+#[test]
+fn a_join_the_record_did_not_catch_up_with_is_finished_at_start() {
+    // The process died between MLS persisting the join and the record
+    // saying the group is the personal space. The attempt noted the group
+    // before the join, so the next start adopts it.
+    let mut room = Room::new(&["phone", "laptop"]);
+    room.run(10);
+    room.link(PHONE, LAPTOP);
+    let space = space_of(&room.devices[PHONE]);
+    let phone = room.devices[PHONE].address.clone();
+    let laptop = room.devices[LAPTOP].address.clone();
+    {
+        let record = &mut room.devices[LAPTOP].protocol.device_link.record;
+        record.space_id = None;
+        record
+            .pending_links
+            .push(crate::protocol::device_link::PendingLinkAttempt {
+                issuer: phone.clone(),
+                link_id: "00".repeat(16),
+                refusal_tag: "00".repeat(16),
+                until_ms: chrono::Utc::now().timestamp_millis() as u64 + 3_600_000,
+                package_id: "gone".to_string(),
+                joining: Some(space.clone()),
+            });
+    }
+    room.devices[LAPTOP]
+        .protocol
+        .persist_personal_space_for_testing();
+
+    room.devices[LAPTOP].restart();
+    assert_eq!(
+        room.devices[LAPTOP].protocol.personal_space_id().as_deref(),
+        Some(space.as_str())
+    );
+    assert!(room.devices[LAPTOP]
+        .protocol
+        .device_link
+        .record
+        .pending_links
+        .is_empty());
+    assert_eq!(room.devices[LAPTOP].linked(), vec![(space, laptop, phone)]);
+}

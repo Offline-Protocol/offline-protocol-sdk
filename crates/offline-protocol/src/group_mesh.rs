@@ -1668,6 +1668,9 @@ impl OfflineProtocol {
                 );
                 return;
             }
+            if !self.note_link_join(sender, link_id, &payload.group_id) {
+                return;
+            }
         }
 
         let welcome_bytes = match base64_decode(&payload.welcome_data) {
