@@ -1,0 +1,163 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>running</title>
+<pre id="log"></pre>
+<script type="module">
+// Replicated documents through every layer the Rust tests skip: the page's
+// DataStore, the worker's handlers and the wasm-bindgen signatures, with
+// each value and event read as an application reads it (W17). Two durable
+// nodes reach each other over the tab carrier. The title ends as PASS or
+// FAIL: <step>, which scripts/test-browser.sh reads.
+import { OfflineNode } from "../src/index.js";
+import { log, run, waitFor } from "./common.js";
+
+const label = `web-test-${crypto.randomUUID()}`;
+
+function expect(what, actual, wanted) {
+  const [got, want] = [JSON.stringify(actual), JSON.stringify(wanted)];
+  if (got !== want) throw new Error(`${what}: ${got}, expected ${want}`);
+}
+
+async function refused(what, call) {
+  let failed = false;
+  try {
+    await call();
+  } catch {
+    failed = true;
+  }
+  if (!failed) throw new Error(`${what} was accepted`);
+}
+
+run(async (step) => {
+  let [a, b] = await Promise.all([
+    OfflineNode.start({ appLabel: label, profile: "alice" }),
+    OfflineNode.start({ appLabel: label, profile: "bob" }),
+  ]);
+  log(`a ${a.address}\nb ${b.address}`);
+
+  step.name = "session";
+  await Promise.all([
+    waitFor(a, "secure_session_established", (e) => e.peer_id === b.address),
+    waitFor(b, "secure_session_established", (e) => e.peer_id === a.address),
+  ]);
+
+  step.name = "edit and replicate";
+  // A 1:1 space is named after the other replica: a writes in b's address,
+  // and the document arrives at b in a's.
+  const photo = new TextEncoder().encode("a photo, in bytes");
+  const hash = await a.data.attachmentHash(photo);
+  if (!/^[0-9a-f]{64}$/.test(hash)) throw new Error(`attachment hash ${hash}`);
+  const values = {
+    title: { kind: "text", value: "plan ✓" },
+    done: { kind: "bool", value: false },
+    count: { kind: "int", value: 3 },
+    ratio: { kind: "float", value: 0.5 },
+    none: { kind: "null" },
+    cover: { kind: "attachment", hash, size: photo.length, name: "cover.jpg", mime: "image/jpeg" },
+  };
+  await a.data.createDoc(b.address, "notes");
+  for (const [key, value] of Object.entries(values)) {
+    await a.data.mapSet(b.address, "notes", "fields", key, value);
+  }
+  // A Uint8Array is written as the array of byte values the definition names.
+  await a.data.mapSet(b.address, "notes", "fields", "raw", { kind: "bytes", value: new Uint8Array([0, 1, 255]) });
+  await a.data.textInsert(b.address, "notes", "body", 0, "hello");
+  await a.data.counterIncrement(b.address, "notes", "votes", 2);
+  await a.data.listPush(b.address, "notes", "items", { kind: "text", value: "milk" });
+  const changed = waitFor(b, "data_changed", (e) => e.space_id === a.address && e.doc_id === "notes");
+  await a.data.flush(b.address, "notes");
+  await changed;
+  for (const [key, value] of Object.entries(values)) {
+    expect(key, await b.data.mapGet(a.address, "notes", "fields", key), value);
+  }
+  expect("raw", await b.data.mapGet(a.address, "notes", "fields", "raw"), { kind: "bytes", value: [0, 1, 255] });
+  expect("absent", await b.data.mapGet(a.address, "notes", "fields", "absent"), null);
+  expect("text", await b.data.textValue(a.address, "notes", "body"), "hello");
+  expect("counter", await b.data.counterValue(a.address, "notes", "votes"), 2);
+  expect("list", await b.data.listLength(a.address, "notes", "items"), 1);
+  expect("docs", await b.data.listDocs(a.address), ["notes"]);
+  if (!(await b.data.listSpaces()).includes(a.address)) throw new Error("b does not list a's space");
+  log("an edit replicated with every value kind intact");
+
+  step.name = "edit back";
+  await b.data.textInsert(a.address, "notes", "body", 5, " world");
+  const back = waitFor(a, "data_changed", (e) => e.space_id === b.address && e.doc_id === "notes");
+  await b.data.flush(a.address, "notes");
+  await back;
+  expect("text back", await a.data.textValue(b.address, "notes", "body"), "hello world");
+  expect("converged", await a.data.docJson(b.address, "notes"), await b.data.docJson(a.address, "notes"));
+  const raw = await a.data.exportRaw(b.address, "notes");
+  if (!(raw instanceof Uint8Array) || raw.length === 0) throw new Error("exportRaw is not bytes");
+  if (typeof (await a.data.docSize(b.address, "notes")) !== "number") throw new Error("docSize is not a number");
+  log("the replicas converged");
+
+  step.name = "attachment";
+  const requested = waitFor(a, "data_attachment_requested", (e) => e.hash === hash);
+  const received = waitFor(b, "data_attachment_received", (e) => e.hash === hash);
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await b.data.fetchAttachment(a.address, hash);
+      break;
+    } catch (error) {
+      // The peer's attachment capability arrives with its post-session key
+      // package, which may still be in flight.
+      if (attempt > 50) throw error;
+      await new Promise((r) => setTimeout(r, 200));
+    }
+  }
+  const ask = await requested;
+  await refused("bytes that do not hash to the reference", () =>
+    a.data.provideAttachment(ask.space_id, ask.peer_id, hash, new Uint8Array([1])),
+  );
+  await a.data.provideAttachment(ask.space_id, ask.peer_id, hash, photo);
+  const bytes = Uint8Array.from(atob((await received).data), (c) => c.charCodeAt(0));
+  expect("attachment bytes", [...bytes], [...photo]);
+  log("an attachment was fetched");
+
+  step.name = "removal";
+  await a.data.mapSet(b.address, "draft", "fields", "k", { kind: "text", value: "v" });
+  const draft = waitFor(b, "data_changed", (e) => e.doc_id === "draft");
+  await a.data.flush(b.address, "draft");
+  await draft;
+  const removed = waitFor(b, "data_doc_removed", (e) => e.doc_id === "draft" && e.by === "peer");
+  await a.data.removeDoc(b.address, "draft");
+  await removed;
+  expect("docs after removal", await b.data.listDocs(a.address), ["notes"]);
+  log("a removal replicated");
+
+  step.name = "restart";
+  // An edit the page never flushed: stopping the node flushes it before
+  // the store closes, and the restarted node reads it from the sealed log.
+  await a.data.mapSet(b.address, "notes", "fields", "late", { kind: "text", value: "kept" });
+  const address = a.address;
+  await a.stop();
+  a = await OfflineNode.start({ appLabel: label, profile: "alice" });
+  expect("same device", a.address, address);
+  expect("after restart", await a.data.mapGet(b.address, "notes", "fields", "late"), { kind: "text", value: "kept" });
+  expect("text after restart", await a.data.textValue(b.address, "notes", "body"), "hello world");
+  log("documents survived a restart");
+
+  step.name = "interest";
+  await refused("an interest pattern the document charset cannot express", () =>
+    OfflineNode.start({
+      appLabel: label,
+      profile: "carol",
+      storage: "memory",
+      tabs: false,
+      data: { interest: { [b.address]: ["not a name!"] } },
+    }),
+  );
+  const narrow = await OfflineNode.start({
+    appLabel: label,
+    profile: "dave",
+    storage: "memory",
+    tabs: false,
+    data: { interest: { [b.address]: ["notes", "pics-*"] } },
+  });
+  await narrow.stop();
+  await refused("a value with no kind", () => b.data.mapSet(a.address, "notes", "fields", "bad", { value: 1 }));
+  log("interest is declared at start, and refused when malformed");
+
+  await Promise.all([a.stop(), b.stop()]);
+});
+</script>

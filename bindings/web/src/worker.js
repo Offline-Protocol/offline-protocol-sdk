@@ -20,6 +20,9 @@
 // - Storage opens before the engine does (W8). A durable node holds its
 //   account's lock and its four log handles until it stops or the worker
 //   ends, and the store key is zeroed once the engine has it.
+// - Replicated documents are the engine's and live in its store (W17).
+//   Nothing here reads a value or a document; stopping the engine flushes
+//   every open one before the store below it closes.
 // - A trap is fatal (W5). A Rust panic aborts the module, and JavaScript sees
 //   it as a catchable WebAssembly.RuntimeError, so a worker that caught it and
 //   ticked on would drive a module whose state stopped mid-update. The worker
@@ -35,6 +38,7 @@ import init, {
   parseInvite,
   NearbyRoomKeys,
   bleAppTag,
+  dataAttachmentHash,
 } from "../pkg/offline_protocol_web.js";
 import { openDurableStore } from "./store.js";
 import { TabCarrier } from "./tab-carrier.js";
@@ -191,7 +195,7 @@ function nearbyRoom(id) {
 }
 
 const handlers = {
-  async start({ appId, profile, storage = "durable", tabs = true, instance, wasm, nostr: relays, ble = false }) {
+  async start({ appId, profile, storage = "durable", tabs = true, instance, wasm, nostr: relays, ble = false, data }) {
     if (engine) throw new Error("this worker already runs a node");
     const nostrRelays = relays === undefined ? undefined : checkRelays(relays.relays);
     // A host that cannot serve the module beside this file (an editor
@@ -220,6 +224,14 @@ const handlers = {
         address = next.initialize();
       } else {
         throw new Error(`unknown storage ${storage}; expected "durable" or "memory"`);
+      }
+      // Document interest goes in before the engine starts: its start-up
+      // exchange offers every space it holds with the interest in force
+      // then, and narrowing later deletes nothing that exchange pulled in.
+      // A refused pattern fails the start, as starting would replicate the
+      // space whole.
+      for (const [spaceId, patterns] of Object.entries(data?.interest ?? {})) {
+        next.dataSetInterest(spaceId, JSON.stringify(patterns));
       }
       next.start();
     } catch (error) {
@@ -423,6 +435,97 @@ const handlers = {
   },
   serviceSubscribers({ serviceId = null } = {}) {
     return JSON.parse(engine.serviceSubscribers(serviceId ?? undefined));
+  },
+  // Replicated documents. The engine merges, encodes, seals and replicates;
+  // a value crosses as the definition's JSON text, which only the engine
+  // reads, and a list of names comes back parsed.
+  dataCreateDoc({ spaceId, docId }) {
+    engine.dataCreateDoc(spaceId, docId);
+  },
+  dataDeleteDoc({ spaceId, docId }) {
+    engine.dataDeleteDoc(spaceId, docId);
+  },
+  dataRemoveDoc({ spaceId, docId }) {
+    engine.dataRemoveDoc(spaceId, docId);
+  },
+  dataRemoveSpace({ spaceId }) {
+    engine.dataRemoveSpace(spaceId);
+  },
+  dataSetInterest({ spaceId, patterns }) {
+    engine.dataSetInterest(spaceId, JSON.stringify(patterns));
+  },
+  dataListDocs({ spaceId }) {
+    return JSON.parse(engine.dataListDocs(spaceId));
+  },
+  dataListSpaces() {
+    return JSON.parse(engine.dataListSpaces());
+  },
+  dataMapSet({ spaceId, docId, collection, key, value }) {
+    engine.dataMapSet(spaceId, docId, collection, key, value);
+  },
+  dataMapDelete({ spaceId, docId, collection, key }) {
+    engine.dataMapDelete(spaceId, docId, collection, key);
+  },
+  dataMapGet({ spaceId, docId, collection, key }) {
+    const value = engine.dataMapGetJson(spaceId, docId, collection, key);
+    return value === undefined ? null : JSON.parse(value);
+  },
+  dataListPush({ spaceId, docId, collection, value }) {
+    engine.dataListPush(spaceId, docId, collection, value);
+  },
+  dataListDelete({ spaceId, docId, collection, index, count }) {
+    engine.dataListDelete(spaceId, docId, collection, index, count);
+  },
+  dataListLength({ spaceId, docId, collection }) {
+    return engine.dataListLen(spaceId, docId, collection);
+  },
+  dataTextInsert({ spaceId, docId, collection, position, text }) {
+    engine.dataTextInsert(spaceId, docId, collection, position, text);
+  },
+  dataTextDelete({ spaceId, docId, collection, position, count }) {
+    engine.dataTextDelete(spaceId, docId, collection, position, count);
+  },
+  dataTextValue({ spaceId, docId, collection }) {
+    return engine.dataTextValue(spaceId, docId, collection);
+  },
+  dataCounterIncrement({ spaceId, docId, collection, amount }) {
+    engine.dataCounterIncrement(spaceId, docId, collection, amount);
+  },
+  dataCounterValue({ spaceId, docId, collection }) {
+    return engine.dataCounterValue(spaceId, docId, collection);
+  },
+  dataDocJson({ spaceId, docId }) {
+    return JSON.parse(engine.dataDocJson(spaceId, docId));
+  },
+  dataExportRaw({ spaceId, docId }) {
+    return engine.dataExportRaw(spaceId, docId);
+  },
+  dataFlush({ spaceId, docId }) {
+    engine.dataFlush(spaceId, docId);
+  },
+  dataFlushAll() {
+    engine.dataFlushAll();
+  },
+  dataDocSize({ spaceId, docId }) {
+    return engine.dataDocSize(spaceId, docId);
+  },
+  dataWipeAll() {
+    engine.dataWipeAll();
+  },
+  dataAttachmentHash({ bytes }) {
+    return dataAttachmentHash(bytes);
+  },
+  dataFetchAttachment({ spaceId, hash }) {
+    engine.dataFetchAttachment(spaceId, hash);
+  },
+  dataFetchAttachmentFrom({ spaceId, peerId, hash }) {
+    engine.dataFetchAttachmentFrom(spaceId, peerId, hash);
+  },
+  dataProvideAttachment({ spaceId, peerId, hash, bytes }) {
+    engine.dataProvideAttachment(spaceId, peerId, hash, bytes);
+  },
+  dataDeclineAttachment({ spaceId, peerId, hash }) {
+    engine.dataDeclineAttachment(spaceId, peerId, hash);
   },
   stop() {
     clearInterval(timer);
