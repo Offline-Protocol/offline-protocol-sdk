@@ -2609,6 +2609,55 @@ export interface GroupRenamedEvent extends BaseEvent {
 }
 
 // ============================================================================
+// DEVICE LINKING EVENTS (ADR 0040)
+// ============================================================================
+
+/**
+ * A device joined this user's personal space. Fires on every member: the
+ * device that issued the link code, the device that consumed it (where
+ * `device_address` is its own address), and every other linked device.
+ */
+export interface DeviceLinkedEvent extends BaseEvent {
+  type: 'device_linked';
+  /** The personal space, usable as a `DataStore` space id. */
+  space_id: string;
+  /** The device that joined (`off1…`). */
+  device_address: string;
+  /** The device that admitted it (`off1…`). */
+  linked_by: string;
+}
+
+/**
+ * A device left this user's personal space. On the device that left,
+ * `device_address` is its own address and the space is no longer its
+ * personal space.
+ */
+export interface DeviceUnlinkedEvent extends BaseEvent {
+  type: 'device_unlinked';
+  space_id: string;
+  /** The device that left (`off1…`). */
+  device_address: string;
+  /** The device that removed it, or its own address when it left. */
+  unlinked_by: string;
+}
+
+/**
+ * A device link attempt was refused and nobody was admitted. Never carries a
+ * code or a secret.
+ */
+export interface DeviceLinkRefusedEvent extends BaseEvent {
+  type: 'device_link_refused';
+  /** The other device in the attempt (`off1…`). */
+  peer_id: string;
+  /**
+   * On the issuing device: `wrong_secret`, `expired`, `already_used`,
+   * `space_full`, `unavailable`, `invalid_request` or `invite_failed`. On the
+   * device that consumed the code: `refused_by_device`.
+   */
+  reason: string;
+}
+
+// ============================================================================
 // SERVICE DISCOVERY & REQUEST/RESPONSE EVENTS
 // ============================================================================
 
@@ -3453,6 +3502,9 @@ export type ProtocolEvent =
   | GroupEpochForkResolvedEvent
   | GroupRoleChangedEvent
   | GroupRenamedEvent
+  | DeviceLinkedEvent
+  | DeviceUnlinkedEvent
+  | DeviceLinkRefusedEvent
   | DorsScoreUpdatedEvent
   | DorsTransportSelectedEvent
   | DorsTransportSwitchedEvent

@@ -756,6 +756,40 @@ pub(crate) struct GroupMlsWelcomePayload {
     /// open on an unknown admin set rather than trusting a single claim.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) created_by: Option<String>,
+    /// The link attempt this Welcome answers, when it admits a device to the
+    /// inviter's personal space (ADR 0040): 32 lowercase hex digits both
+    /// ends derive from the link code's secret.
+    ///
+    /// The joiner joins such a Welcome only when it is waiting on exactly
+    /// this attempt from exactly this sender, and records the group as its
+    /// personal space when it does. Additive: absent from every other
+    /// Welcome, and a build that predates it joins the group as an ordinary
+    /// one, which is also what that build asked for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) device_link: Option<String>,
+}
+
+/// How an invite is made: the defaults are `invite_to_group`'s, and the
+/// device link path (ADR 0040) is the one caller that changes them.
+pub(crate) struct GroupInvite {
+    /// The invitee's key package, when the caller holds one for this invite
+    /// alone. `None` takes the one the key-package exchange left in
+    /// `pending_key_packages`, and consumes it.
+    pub(crate) key_package: Option<Vec<u8>>,
+    /// The role the invitee is admitted with.
+    pub(crate) role: GroupRole,
+    /// Carried as [`GroupMlsWelcomePayload::device_link`].
+    pub(crate) device_link: Option<String>,
+}
+
+impl Default for GroupInvite {
+    fn default() -> Self {
+        Self {
+            key_package: None,
+            role: GroupRole::Member,
+            device_link: None,
+        }
+    }
 }
 
 /// Type of group membership commit operation.
@@ -1622,6 +1656,21 @@ impl OfflineProtocol {
             return;
         }
 
+        // A Welcome into somebody's personal space is joined only when this
+        // device is waiting on exactly that link attempt from exactly that
+        // sender (ADR 0040). Before the join, not after: a join cannot be
+        // taken back quietly, and the inviter would count this device as one
+        // of the user's own.
+        if let Some(link_id) = payload.device_link.as_deref() {
+            if !self.device_link_welcome_admissible(sender, link_id) {
+                warn!(
+                    group_id = %payload.group_id,
+                    "Declining a personal-space Welcome this device did not ask for"
+                );
+                return;
+            }
+        }
+
         let welcome_bytes = match base64_decode(&payload.welcome_data) {
             Ok(bytes) => bytes,
             Err(e) => {
@@ -1775,6 +1824,12 @@ impl OfflineProtocol {
                     error = %e,
                     "Failed to send fresh key package to inviter after Welcome (will retry on discovery)"
                 );
+            }
+
+            // Recorded before the first offer, so the space's documents
+            // arrive into a space this device already calls its own.
+            if payload.device_link.is_some() {
+                self.adopt_linked_personal_space(&group_id, sender);
             }
 
             // Ask the inviter for the group's documents. An empty offer
@@ -1998,6 +2053,7 @@ impl OfflineProtocol {
                         // Reached only through the `check_is_admin` gate above.
                         Some(true),
                     ));
+                    self.personal_space_ended(&payload.group_id, sender);
                     return CommitOutcome::Rejected;
                 }
 
@@ -2277,6 +2333,9 @@ impl OfflineProtocol {
                 .pending_leave_elections
                 .remove(&(payload.group_id.clone(), member.to_string()));
         }
+
+        // The same change, as devices, when the group is the personal space.
+        self.note_personal_space_roster(&payload.group_id, &actual_added, &actual_removed, sender);
 
         // Auto-promote if removal left zero admins and other members remain
         if !actual_removed.is_empty() {
@@ -3373,7 +3432,28 @@ impl OfflineProtocol {
     /// older build (before the id rules tightened) must stay removable, and a
     /// gate there would turn "a bad member exists" into "a bad member cannot be
     /// removed" — the wrong direction for a moderation control.
+    ///
+    /// Refused for this device's personal space: a device joins that only
+    /// through a device link code (ADR 0040), which is what lets the joiner
+    /// recognise the space as its own, and what keeps anyone who is not one
+    /// of the user's devices out of it.
     pub fn invite_to_group(&mut self, group_id: &str, invitee_user_id: &str) -> Result<()> {
+        if self.is_personal_space(group_id) {
+            return Err(Error::PermissionDenied(
+                "a device joins the personal space through a device link code".to_string(),
+            ));
+        }
+        self.invite_to_group_with(group_id, invitee_user_id, GroupInvite::default())
+    }
+
+    /// [`Self::invite_to_group`] with the invite's shape chosen by the
+    /// caller. See [`GroupInvite`].
+    pub(crate) fn invite_to_group_with(
+        &mut self,
+        group_id: &str,
+        invitee_user_id: &str,
+        invite: GroupInvite,
+    ) -> Result<()> {
         Self::validate_outbound_recipient(invitee_user_id)?;
 
         // Admin check
@@ -3407,24 +3487,32 @@ impl OfflineProtocol {
             )));
         }
 
-        // Try loading key package from storage (e.g. after restart or rapid
-        // re-invite where a fresh package arrived between calls).
-        self.try_load_key_package_from_storage_into_memory(invitee_user_id);
+        // A package handed in for this invite alone is used as it is, and
+        // the exchanged one is left where it is for the pair's own session.
+        let from_pending = invite.key_package.is_none();
+        let key_pkg = match invite.key_package {
+            Some(key_package) => key_package,
+            None => {
+                // Try loading key package from storage (e.g. after restart or rapid
+                // re-invite where a fresh package arrived between calls).
+                self.try_load_key_package_from_storage_into_memory(invitee_user_id);
 
-        // Get the invitee's key package and check expiry
-        let now_ms = Utc::now().timestamp_millis() as u64;
-        let received_pkg = self
-            .pending_key_packages
-            .get(invitee_user_id)
-            .ok_or_else(|| Error::NoKeyPackage(invitee_user_id.to_string()))?;
-        if now_ms >= received_pkg.local_expires_at_ms {
-            self.pending_key_packages.remove(invitee_user_id);
-            return Err(Error::InvalidState(format!(
-                "Key package for {} has expired",
-                invitee_user_id
-            )));
-        }
-        let key_pkg = received_pkg.key_package_data.clone();
+                // Get the invitee's key package and check expiry
+                let now_ms = Utc::now().timestamp_millis() as u64;
+                let received_pkg = self
+                    .pending_key_packages
+                    .get(invitee_user_id)
+                    .ok_or_else(|| Error::NoKeyPackage(invitee_user_id.to_string()))?;
+                if now_ms >= received_pkg.local_expires_at_ms {
+                    self.pending_key_packages.remove(invitee_user_id);
+                    return Err(Error::InvalidState(format!(
+                        "Key package for {} has expired",
+                        invitee_user_id
+                    )));
+                }
+                received_pkg.key_package_data.clone()
+            }
+        };
 
         // Add member via MLS — returns both Welcome (for invitee) and Commit (for existing members)
         let mls_guard = self.read_mls_guard()?;
@@ -3436,8 +3524,10 @@ impl OfflineProtocol {
         // MLS key packages are single-use (RFC 9420). Now that add_group_member
         // consumed the package, remove it so subsequent group invites for the
         // same peer don't reuse a stale package.
-        self.pending_key_packages.remove(invitee_user_id);
-        self.delete_peer_key_package_from_storage(invitee_user_id);
+        if from_pending {
+            self.pending_key_packages.remove(invitee_user_id);
+            self.delete_peer_key_package_from_storage(invitee_user_id);
+        }
 
         // Clear key-package-sent tracking so the invitee can reciprocate.
         // Without this, the invitee's handler sees us in `key_package_sent_to`
@@ -3465,7 +3555,7 @@ impl OfflineProtocol {
         let (member_roles, created_by) = {
             let mls_guard = self.read_mls_guard()?;
             let gid = offline_protocol_mls::GroupId::new(group_id)?;
-            if let Err(e) = mls_guard.set_member_role(&gid, invitee_user_id, GroupRole::Member) {
+            if let Err(e) = mls_guard.set_member_role(&gid, invitee_user_id, invite.role) {
                 warn!(invitee = %invitee_user_id, error = %e, "Failed to store invitee role");
             }
             mls_guard
@@ -3552,6 +3642,7 @@ impl OfflineProtocol {
             // Absent when we never learned it ourselves (joined via an older
             // SDK's Welcome) — absence is "no information", not a downgrade.
             created_by,
+            device_link: invite.device_link,
         };
         let welcome_content = format!(
             "{}{}",
@@ -3575,7 +3666,7 @@ impl OfflineProtocol {
             ciphertext: base64_encode(&commit.ciphertext),
             epoch: commit.epoch,
             affected_member: Some(invitee_user_id.to_string()),
-            role: Some(GroupRole::Member),
+            role: Some(invite.role),
             affected_member_rich: invitee_rich,
             affected_member_data: invitee_data,
         };
@@ -3778,10 +3869,11 @@ impl OfflineProtocol {
         self.emit_event(Event::group_member_removed(
             group_id.to_string(),
             member_id.to_string(),
-            self_id,
+            self_id.clone(),
             // Our own removal, gated by the admin check at the top of this fn.
             Some(true),
         ));
+        self.note_personal_space_roster(group_id, &[], &[member_id.to_string()], &self_id);
 
         // Sync membership update to relay
         let _ = self.try_relay_register_group(group_id, None, &members);
@@ -3913,6 +4005,7 @@ impl OfflineProtocol {
         }
         self.group_mesh.pending_group_messages.remove(group_id);
         self.group_mesh.pending_commits.remove(group_id);
+        self.personal_space_ended(group_id, &self_id);
 
         info!(group_id = %group_id, "Left group");
         Ok(())

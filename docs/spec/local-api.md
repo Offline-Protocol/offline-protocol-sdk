@@ -722,6 +722,9 @@ and is the one a client is written against.
 | `group_epoch_fork_resolved` | `group_id`, `resolved_epoch #`, `failed_members []` | `all` |
 | `group_role_changed` | `group_id`, `user_id`, `new_role`, `changed_by` | `all` |
 | `group_renamed` | `group_id`, `new_name`, `old_name?`, `renamed_by` | `all` |
+| `device_linked` | `space_id`, `device_address`, `linked_by` | `all` |
+| `device_unlinked` | `space_id`, `device_address`, `unlinked_by` | `all` |
+| `device_link_refused` | `peer_id`, `reason` | `all` |
 | `service_discovered` | `query_id`, `service_id`, `version`, `provider_peer_id`, `capabilities` (object), `hop_count #` | `query_id` |
 | `service_request_received` | `request_id`, `service_id`, `method`, `body`, `sender`, `encrypted !` | `service_id` |
 | `service_response_received` | `request_id`, `service_id`, `status`, `body`, `provider_peer_id`, `encrypted !` | `request_id` |

@@ -1,0 +1,779 @@
+//! Device linking (ADR 0040), end to end over the real paths.
+//!
+//! Every frame here is produced by the engine, carried by a transport and
+//! dispatched by the engine: the link request through the signature gate
+//! and the connection request handler, the admission through the invite
+//! path, the Welcome and commits through the group handlers, and documents
+//! through group replication. What is pinned is the ceremony's promise: a
+//! device holding a live code ends up in the personal space and sees its
+//! documents, and no other request admits anyone.
+
+use std::sync::{Arc, Mutex};
+
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use base64::Engine as _;
+use offline_protocol_core::Message;
+use offline_protocol_data::DataValue;
+use offline_protocol_transport::{MockTransport, Transport, TransportType};
+
+use crate::mls::InMemoryStorage;
+use crate::protocol::storage_keys;
+use crate::protocol::tests::create_test_config_for_user;
+use crate::protocol::{OfflineProtocol, TestProtocolStateStorage};
+use crate::test_identity::id;
+use crate::{Error, Event, ProtocolConfig};
+
+struct Device {
+    label: String,
+    protocol: OfflineProtocol,
+    transport: MockTransport,
+    address: String,
+    events: Arc<Mutex<Vec<Event>>>,
+    secure: Arc<InMemoryStorage>,
+    state: Arc<InMemoryStorage>,
+}
+
+fn config(label: &str) -> ProtocolConfig {
+    let mut config = create_test_config_for_user(label);
+    config.encryption.enabled = true;
+    config.encryption.auto_key_exchange = true;
+    config.data.enabled = true;
+    config
+}
+
+impl Device {
+    fn new(label: &str) -> Self {
+        let secure = crate::test_identity::seeded_storage(label);
+        let state = Arc::new(InMemoryStorage::new());
+        let (protocol, transport, events) = Self::boot(label, &secure, &state);
+        Self {
+            label: label.to_string(),
+            protocol,
+            transport,
+            address: id(label),
+            events,
+            secure,
+            state,
+        }
+    }
+
+    fn boot(
+        label: &str,
+        secure: &Arc<InMemoryStorage>,
+        state: &Arc<InMemoryStorage>,
+    ) -> (OfflineProtocol, MockTransport, Arc<Mutex<Vec<Event>>>) {
+        let mut protocol = OfflineProtocol::new(config(label)).expect("protocol");
+        protocol
+            .initialize_mls(
+                secure.clone(),
+                Arc::new(TestProtocolStateStorage {
+                    storage: state.clone(),
+                }),
+            )
+            .expect("initialize_mls");
+        let mock = MockTransport::new(TransportType::BLE);
+        mock.start().expect("transport start");
+        let transport = mock.clone();
+        protocol
+            .transport_manager_mut()
+            .add_transport(TransportType::BLE, Box::new(mock));
+        let events: Arc<Mutex<Vec<Event>>> = Arc::new(Mutex::new(Vec::new()));
+        let sink = events.clone();
+        protocol.on_event(move |event| sink.lock().unwrap().push(event));
+        protocol.start().expect("start");
+        (protocol, transport, events)
+    }
+
+    /// The same install relaunched: same identity, same MLS and protocol
+    /// state, fresh process.
+    fn restart(&mut self) {
+        let (protocol, transport, events) = Self::boot(&self.label, &self.secure, &self.state);
+        self.protocol = protocol;
+        self.transport = transport;
+        self.events = events;
+    }
+
+    fn events(&self) -> Vec<Event> {
+        self.events.lock().unwrap().clone()
+    }
+
+    fn linked(&self) -> Vec<(String, String, String)> {
+        self.events()
+            .into_iter()
+            .filter_map(|event| match event {
+                Event::DeviceLinked {
+                    space_id,
+                    device_address,
+                    linked_by,
+                } => Some((space_id, device_address, linked_by)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn unlinked(&self) -> Vec<(String, String, String)> {
+        self.events()
+            .into_iter()
+            .filter_map(|event| match event {
+                Event::DeviceUnlinked {
+                    space_id,
+                    device_address,
+                    unlinked_by,
+                } => Some((space_id, device_address, unlinked_by)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn refusals(&self) -> Vec<(String, String)> {
+        self.events()
+            .into_iter()
+            .filter_map(|event| match event {
+                Event::DeviceLinkRefused { peer_id, reason } => Some((peer_id, reason)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn saw_connection_request(&self) -> bool {
+        self.events()
+            .iter()
+            .any(|event| matches!(event, Event::ConnectionRequestReceived { .. }))
+    }
+
+    fn stored_record(&self) -> bool {
+        use crate::ProtocolStateStorage as _;
+        TestProtocolStateStorage {
+            storage: self.state.clone(),
+        }
+        .load(
+            storage_keys::PERSONAL_SPACE,
+            storage_keys::PERSONAL_SPACE_ID,
+        )
+        .expect("load")
+        .is_some()
+    }
+
+    fn write(&mut self, space: &str, key: &str, value: &str) {
+        self.protocol
+            .data_map_set(space, "notes", "m", key, DataValue::text(value))
+            .expect("set");
+        self.protocol.data_flush(space, "notes").expect("flush");
+    }
+
+    fn read(&mut self, space: &str, key: &str) -> Option<DataValue> {
+        self.protocol
+            .data_map_get(space, "notes", "m", key)
+            .expect("get")
+    }
+}
+
+/// Devices in range of each other, all of them.
+struct Room {
+    devices: Vec<Device>,
+    /// Devices whose radio is off: what they send is lost, and nothing
+    /// reaches them.
+    offline: Vec<usize>,
+}
+
+const PHONE: usize = 0;
+const LAPTOP: usize = 1;
+const STRANGER: usize = 2;
+
+impl Room {
+    fn new(labels: &[&str]) -> Self {
+        let mut room = Self {
+            devices: labels.iter().map(|label| Device::new(label)).collect(),
+            offline: Vec::new(),
+        };
+        for a in 0..room.devices.len() {
+            for b in (a + 1)..room.devices.len() {
+                room.meet(a, b);
+            }
+        }
+        room
+    }
+
+    fn meet(&mut self, a: usize, b: usize) {
+        let (address_a, address_b) = (
+            self.devices[a].address.clone(),
+            self.devices[b].address.clone(),
+        );
+        self.devices[a]
+            .transport
+            .add_connected_peer(address_b.clone(), -55);
+        self.devices[b]
+            .transport
+            .add_connected_peer(address_a.clone(), -55);
+        self.devices[a].protocol.on_neighbor_discovered(&address_b);
+        self.devices[b].protocol.on_neighbor_discovered(&address_a);
+    }
+
+    fn index_of(&self, address: &str) -> Option<usize> {
+        self.devices
+            .iter()
+            .position(|device| device.address == address)
+    }
+
+    fn step(&mut self) -> usize {
+        for device in &mut self.devices {
+            while device.protocol.receive_message().is_some() {}
+            device.protocol.last_reconciliation_at = None;
+            device.protocol.process().expect("process");
+        }
+        let mut moved = 0;
+        for from in 0..self.devices.len() {
+            let mut handed: Vec<(String, Message)> = self.devices[from]
+                .transport
+                .sent_messages()
+                .into_iter()
+                .map(|m| (m.recipient.as_str().to_string(), m))
+                .collect();
+            handed.extend(self.devices[from].transport.peer_sends());
+            self.devices[from].transport.clear_sent_messages();
+            self.devices[from].transport.clear_peer_sends();
+            if self.offline.contains(&from) {
+                continue;
+            }
+            let sender = self.devices[from].address.clone();
+            for (to, frame) in handed {
+                let Some(to) = self.index_of(&to) else {
+                    continue;
+                };
+                if self.offline.contains(&to) {
+                    continue;
+                }
+                self.devices[to]
+                    .transport
+                    .queue_message_from(frame, sender.clone());
+                moved += 1;
+            }
+        }
+        moved
+    }
+
+    fn run(&mut self, rounds: usize) {
+        for _ in 0..rounds {
+            self.step();
+        }
+    }
+
+    /// `joiner` consumes a fresh code from `issuer`, and the room settles.
+    fn link(&mut self, issuer: usize, joiner: usize) -> String {
+        let code = self.devices[issuer]
+            .protocol
+            .create_device_link_code(None)
+            .expect("issue a code");
+        let named = self.devices[joiner]
+            .protocol
+            .link_device_with_code(&code)
+            .expect("consume the code");
+        assert_eq!(named, self.devices[issuer].address);
+        self.run(30);
+        code
+    }
+}
+
+fn space_of(device: &Device) -> String {
+    device
+        .protocol
+        .personal_space_id()
+        .expect("a personal space")
+}
+
+fn roster(device: &mut Device) -> Vec<String> {
+    device.protocol.list_linked_devices().expect("list")
+}
+
+fn sorted(mut addresses: Vec<String>) -> Vec<String> {
+    addresses.sort();
+    addresses
+}
+
+#[test]
+fn a_linked_device_joins_the_personal_space_and_receives_its_documents() {
+    let mut room = Room::new(&["phone", "laptop"]);
+    let phone = room.devices[PHONE].address.clone();
+    let laptop = room.devices[LAPTOP].address.clone();
+    room.run(10);
+
+    room.link(PHONE, LAPTOP);
+
+    let space = space_of(&room.devices[PHONE]);
+    assert_eq!(
+        room.devices[LAPTOP].protocol.personal_space_id().as_deref(),
+        Some(space.as_str()),
+        "the laptop recognises the phone's space as its own"
+    );
+    let both = sorted(vec![phone.clone(), laptop.clone()]);
+    assert_eq!(roster(&mut room.devices[PHONE]), both);
+    assert_eq!(roster(&mut room.devices[LAPTOP]), both);
+
+    assert_eq!(
+        room.devices[PHONE].linked(),
+        vec![(space.clone(), laptop.clone(), phone.clone())],
+        "the issuer reports the device it admitted, once"
+    );
+    assert_eq!(
+        room.devices[LAPTOP].linked(),
+        vec![(space.clone(), laptop.clone(), phone.clone())],
+        "the joiner reports itself linked by the issuer, once"
+    );
+    assert!(
+        !room.devices[PHONE].saw_connection_request(),
+        "a link request is not a contact request"
+    );
+    assert!(room.devices[PHONE].refusals().is_empty());
+
+    // The point of the space: a document written on one device is on the
+    // other.
+    room.devices[PHONE].write(&space, "title", "from the phone");
+    room.run(30);
+    assert_eq!(
+        room.devices[LAPTOP].read(&space, "title"),
+        Some(DataValue::text("from the phone"))
+    );
+    room.devices[LAPTOP].write(&space, "body", "from the laptop");
+    room.run(30);
+    assert_eq!(
+        room.devices[PHONE].read(&space, "body"),
+        Some(DataValue::text("from the laptop"))
+    );
+}
+
+#[test]
+fn a_linked_device_can_link_another() {
+    // Every device in the space is an admin of it, so the second device can
+    // issue a code and the third joins through it.
+    let mut room = Room::new(&["phone", "laptop", "tablet"]);
+    room.run(10);
+    room.link(PHONE, LAPTOP);
+    room.link(LAPTOP, 2);
+
+    let space = space_of(&room.devices[PHONE]);
+    let all = sorted(
+        room.devices
+            .iter()
+            .map(|device| device.address.clone())
+            .collect(),
+    );
+    for index in 0..3 {
+        assert_eq!(
+            room.devices[index].protocol.personal_space_id().as_deref(),
+            Some(space.as_str())
+        );
+        assert_eq!(roster(&mut room.devices[index]), all);
+    }
+    let tablet = room.devices[2].address.clone();
+    assert!(
+        room.devices[PHONE]
+            .linked()
+            .iter()
+            .any(|(_, device, _)| *device == tablet),
+        "a device that did not issue the code still hears of the new one"
+    );
+}
+
+#[test]
+fn an_expired_code_is_refused_by_the_issuer_and_admits_nobody() {
+    let mut room = Room::new(&["phone", "laptop"]);
+    room.run(10);
+    let code = room.devices[PHONE]
+        .protocol
+        .create_device_link_code(None)
+        .expect("code");
+    let space = space_of(&room.devices[PHONE]);
+    room.devices[LAPTOP]
+        .protocol
+        .link_device_with_code(&code)
+        .expect("live by the laptop's clock");
+    // The code runs out while the request is in flight.
+    room.devices[PHONE]
+        .protocol
+        .expire_device_link_codes_for_testing();
+    room.run(30);
+
+    let laptop = room.devices[LAPTOP].address.clone();
+    let phone = room.devices[PHONE].address.clone();
+    assert_eq!(
+        room.devices[PHONE].refusals(),
+        vec![(laptop.clone(), "expired".to_string())]
+    );
+    assert_eq!(
+        room.devices[LAPTOP].refusals(),
+        vec![(phone, "refused_by_device".to_string())]
+    );
+    assert_eq!(
+        roster(&mut room.devices[PHONE]),
+        vec![room.devices[PHONE].address.clone()]
+    );
+    assert_eq!(room.devices[LAPTOP].protocol.personal_space_id(), None);
+    assert!(room.devices[LAPTOP].linked().is_empty());
+    assert!(!room.devices[LAPTOP]
+        .protocol
+        .list_groups()
+        .expect("groups")
+        .iter()
+        .any(|group| *group == space));
+}
+
+#[test]
+fn a_code_past_its_expiry_is_refused_before_anything_is_sent() {
+    let mut room = Room::new(&["phone", "laptop"]);
+    room.run(10);
+    let code = room.devices[PHONE]
+        .protocol
+        .create_device_link_code(None)
+        .expect("code");
+    let mut parts: Vec<String> = code.split('.').map(str::to_string).collect();
+    parts[2] = "1000".to_string();
+    let stale = parts.join(".");
+    room.devices[LAPTOP].transport.clear_sent_messages();
+
+    let refused = room.devices[LAPTOP].protocol.link_device_with_code(&stale);
+    assert!(
+        matches!(refused, Err(Error::InvalidState(_))),
+        "{refused:?}"
+    );
+    assert!(
+        room.devices[LAPTOP].transport.sent_messages().is_empty(),
+        "a code the joiner can see is dead costs no frame"
+    );
+    assert!(!room.devices[LAPTOP].stored_record());
+}
+
+#[test]
+fn a_replayed_code_admits_nobody_else() {
+    let mut room = Room::new(&["phone", "laptop", "stranger"]);
+    room.run(10);
+    let code = room.link(PHONE, LAPTOP);
+    let space = space_of(&room.devices[PHONE]);
+    let before = roster(&mut room.devices[PHONE]);
+    assert_eq!(before.len(), 2);
+
+    // Someone who photographed the code tries it after it was spent.
+    room.devices[STRANGER]
+        .protocol
+        .link_device_with_code(&code)
+        .expect("the stranger cannot know it was spent");
+    room.run(30);
+
+    let stranger = room.devices[STRANGER].address.clone();
+    assert_eq!(
+        room.devices[PHONE].refusals(),
+        vec![(stranger, "already_used".to_string())]
+    );
+    assert_eq!(roster(&mut room.devices[PHONE]), before);
+    assert_eq!(roster(&mut room.devices[LAPTOP]), before);
+    assert_eq!(room.devices[STRANGER].protocol.personal_space_id(), None);
+    assert_eq!(
+        room.devices[STRANGER].refusals(),
+        vec![(
+            room.devices[PHONE].address.clone(),
+            "refused_by_device".to_string()
+        )]
+    );
+    assert!(!room.devices[STRANGER]
+        .protocol
+        .list_groups()
+        .expect("groups")
+        .iter()
+        .any(|group| *group == space));
+
+    // The device that spent it cannot spend it again either.
+    let again = room.devices[LAPTOP].protocol.link_device_with_code(&code);
+    assert!(matches!(again, Err(Error::InvalidState(_))), "{again:?}");
+}
+
+#[test]
+fn a_wrong_secret_is_refused_and_admits_nobody() {
+    let mut room = Room::new(&["phone", "laptop", "stranger"]);
+    room.run(10);
+    let code = room.devices[PHONE]
+        .protocol
+        .create_device_link_code(None)
+        .expect("code");
+    let space = space_of(&room.devices[PHONE]);
+
+    // The issuer's address and expiry are visible to anyone who sees the
+    // code. Only the secret is guessed.
+    let mut parts: Vec<String> = code.split('.').map(str::to_string).collect();
+    parts[3] = URL_SAFE_NO_PAD.encode([0x5au8; 16]);
+    let guessed = parts.join(".");
+    room.devices[STRANGER]
+        .protocol
+        .link_device_with_code(&guessed)
+        .expect("well formed");
+    room.run(30);
+
+    let stranger = room.devices[STRANGER].address.clone();
+    assert_eq!(
+        room.devices[PHONE].refusals(),
+        vec![(stranger, "wrong_secret".to_string())]
+    );
+    assert_eq!(
+        roster(&mut room.devices[PHONE]),
+        vec![room.devices[PHONE].address.clone()]
+    );
+    assert_eq!(room.devices[STRANGER].protocol.personal_space_id(), None);
+    assert!(!room.devices[STRANGER]
+        .protocol
+        .list_groups()
+        .expect("groups")
+        .iter()
+        .any(|group| *group == space));
+
+    // A wrong guess does not spend the real code: its holder still links.
+    room.devices[LAPTOP]
+        .protocol
+        .link_device_with_code(&code)
+        .expect("the real code");
+    room.run(30);
+    assert_eq!(
+        room.devices[LAPTOP].protocol.personal_space_id().as_deref(),
+        Some(space.as_str())
+    );
+}
+
+#[test]
+fn an_unlinked_device_is_told_and_forgets_the_space() {
+    let mut room = Room::new(&["phone", "laptop"]);
+    room.run(10);
+    room.link(PHONE, LAPTOP);
+    let space = space_of(&room.devices[PHONE]);
+    let phone = room.devices[PHONE].address.clone();
+    let laptop = room.devices[LAPTOP].address.clone();
+    room.devices[PHONE].write(&space, "title", "before");
+    room.run(30);
+    assert!(room.devices[LAPTOP].stored_record());
+
+    room.devices[PHONE]
+        .protocol
+        .unlink_device(&laptop)
+        .expect("unlink");
+    room.run(30);
+
+    assert_eq!(
+        room.devices[PHONE].unlinked(),
+        vec![(space.clone(), laptop.clone(), phone.clone())]
+    );
+    assert_eq!(
+        room.devices[LAPTOP].unlinked(),
+        vec![(space.clone(), laptop.clone(), phone.clone())],
+        "the removed device hears that it was removed, once"
+    );
+    assert_eq!(roster(&mut room.devices[PHONE]), vec![phone.clone()]);
+    assert_eq!(room.devices[LAPTOP].protocol.personal_space_id(), None);
+    assert!(roster(&mut room.devices[LAPTOP]).is_empty());
+    assert!(
+        !room.devices[LAPTOP].stored_record(),
+        "the removed device's record does not linger"
+    );
+
+    // Edits after the removal stay with the devices still linked.
+    room.devices[PHONE].write(&space, "title", "after");
+    room.run(30);
+    assert_ne!(
+        room.devices[LAPTOP].protocol.personal_space_id().as_deref(),
+        Some(space.as_str())
+    );
+
+    // And the removed device can be linked again with a fresh code.
+    room.link(PHONE, LAPTOP);
+    assert_eq!(
+        room.devices[LAPTOP].protocol.personal_space_id().as_deref(),
+        Some(space.as_str())
+    );
+    assert_eq!(
+        roster(&mut room.devices[LAPTOP]),
+        sorted(vec![phone, laptop])
+    );
+}
+
+#[test]
+fn an_unlinked_device_that_missed_the_notice_is_told_when_seen_again() {
+    let mut room = Room::new(&["phone", "laptop"]);
+    room.run(10);
+    room.link(PHONE, LAPTOP);
+    let space = space_of(&room.devices[PHONE]);
+    let laptop = room.devices[LAPTOP].address.clone();
+
+    // The laptop is away when it is removed, and every frame about it is
+    // lost.
+    room.offline.push(LAPTOP);
+    room.devices[PHONE]
+        .protocol
+        .unlink_device(&laptop)
+        .expect("unlink");
+    room.run(10);
+    assert_eq!(
+        room.devices[LAPTOP].protocol.personal_space_id().as_deref(),
+        Some(space.as_str()),
+        "the laptop has not heard yet"
+    );
+
+    // It comes back into range.
+    room.offline.clear();
+    room.meet(PHONE, LAPTOP);
+    room.run(30);
+    assert_eq!(room.devices[LAPTOP].protocol.personal_space_id(), None);
+    assert!(!room.devices[LAPTOP].stored_record());
+    assert_eq!(room.devices[LAPTOP].unlinked().len(), 1);
+}
+
+#[test]
+fn a_device_can_unlink_itself() {
+    let mut room = Room::new(&["phone", "laptop"]);
+    room.run(10);
+    room.link(PHONE, LAPTOP);
+    let space = space_of(&room.devices[PHONE]);
+    let phone = room.devices[PHONE].address.clone();
+    let laptop = room.devices[LAPTOP].address.clone();
+
+    room.devices[LAPTOP]
+        .protocol
+        .unlink_device(&laptop)
+        .expect("leave");
+    room.run(30);
+
+    assert_eq!(room.devices[LAPTOP].protocol.personal_space_id(), None);
+    assert!(!room.devices[LAPTOP].stored_record());
+    assert_eq!(
+        room.devices[LAPTOP].unlinked(),
+        vec![(space.clone(), laptop.clone(), laptop.clone())]
+    );
+    assert_eq!(roster(&mut room.devices[PHONE]), vec![phone]);
+}
+
+#[test]
+fn the_personal_space_survives_a_restart() {
+    let mut room = Room::new(&["phone", "laptop"]);
+    room.run(10);
+    room.link(PHONE, LAPTOP);
+    let space = space_of(&room.devices[PHONE]);
+    let both = roster(&mut room.devices[PHONE]);
+
+    room.devices[PHONE].restart();
+    room.devices[LAPTOP].restart();
+    room.meet(PHONE, LAPTOP);
+
+    for index in [PHONE, LAPTOP] {
+        assert_eq!(
+            room.devices[index].protocol.personal_space_id().as_deref(),
+            Some(space.as_str()),
+            "{} lost its personal space across a restart",
+            room.devices[index].label
+        );
+        assert_eq!(roster(&mut room.devices[index]), both);
+    }
+    // Still a working space after the relaunch.
+    room.run(10);
+    room.devices[LAPTOP].write(&space, "after", "restart");
+    room.run(30);
+    assert_eq!(
+        room.devices[PHONE].read(&space, "after"),
+        Some(DataValue::text("restart"))
+    );
+    // And a device that has one cannot take a code for another.
+    let mut other = Device::new("other");
+    let code = other.protocol.create_device_link_code(None).expect("code");
+    let refused = room.devices[LAPTOP].protocol.link_device_with_code(&code);
+    assert!(
+        matches!(refused, Err(Error::InvalidState(_))),
+        "{refused:?}"
+    );
+}
+
+#[test]
+fn a_record_naming_a_group_mls_no_longer_holds_is_dropped_at_start() {
+    let mut room = Room::new(&["phone", "laptop"]);
+    room.run(10);
+    room.link(PHONE, LAPTOP);
+    let space = space_of(&room.devices[LAPTOP]);
+    {
+        let gid = offline_protocol_mls::GroupId::new(&space).unwrap();
+        let mls = room.devices[LAPTOP]
+            .protocol
+            .mls_manager_for_testing()
+            .read()
+            .unwrap();
+        mls.leave_group(&gid)
+            .expect("drop the group under the record");
+    }
+    room.devices[LAPTOP].restart();
+    assert_eq!(room.devices[LAPTOP].protocol.personal_space_id(), None);
+    assert!(!room.devices[LAPTOP].stored_record());
+}
+
+#[test]
+fn the_personal_space_takes_no_ordinary_invite() {
+    let mut room = Room::new(&["phone", "laptop"]);
+    room.run(10);
+    let space = room.devices[PHONE]
+        .protocol
+        .create_personal_space()
+        .expect("create");
+    assert_eq!(
+        room.devices[PHONE]
+            .protocol
+            .create_personal_space()
+            .unwrap(),
+        space,
+        "creating it again returns the one there is"
+    );
+    let laptop = room.devices[LAPTOP].address.clone();
+    let refused = room.devices[PHONE]
+        .protocol
+        .invite_to_group(&space, &laptop);
+    assert!(
+        matches!(refused, Err(Error::PermissionDenied(_))),
+        "{refused:?}"
+    );
+}
+
+#[test]
+fn a_device_cannot_consume_its_own_code() {
+    let mut phone = Device::new("phone");
+    let code = phone.protocol.create_device_link_code(None).expect("code");
+    let refused = phone.protocol.link_device_with_code(&code);
+    assert!(
+        matches!(refused, Err(Error::InvalidArgument(_))),
+        "{refused:?}"
+    );
+}
+
+#[test]
+fn a_code_lifetime_outside_the_bounds_is_refused() {
+    let mut phone = Device::new("phone");
+    for ttl in [0, 29, 3_601] {
+        let refused = phone.protocol.create_device_link_code(Some(ttl));
+        assert!(matches!(refused, Err(Error::InvalidArgument(_))), "{ttl}");
+    }
+    assert!(phone.protocol.create_device_link_code(Some(30)).is_ok());
+    assert!(phone.protocol.create_device_link_code(Some(3_600)).is_ok());
+}
+
+#[test]
+fn a_device_that_comes_back_asks_its_other_devices_at_start() {
+    // The start-up sweep: a relaunched device offers the personal space's
+    // documents to the others without waiting for anyone to edit or for a
+    // rediscovery, and the answer brings back what it missed.
+    let mut room = Room::new(&["phone", "laptop"]);
+    room.run(10);
+    room.link(PHONE, LAPTOP);
+    let space = space_of(&room.devices[PHONE]);
+
+    // The phone writes while the laptop is away.
+    room.offline.push(LAPTOP);
+    room.devices[PHONE].write(&space, "title", "while you were away");
+    room.run(10);
+    room.offline.clear();
+    assert_eq!(room.devices[LAPTOP].read(&space, "title"), None);
+
+    room.devices[LAPTOP].restart();
+    room.run(30);
+    assert_eq!(
+        room.devices[LAPTOP].read(&space, "title"),
+        Some(DataValue::text("while you were away"))
+    );
+}

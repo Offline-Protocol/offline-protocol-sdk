@@ -1,0 +1,1062 @@
+//! Device linking: one user's devices in one personal space (ADR 0040).
+//!
+//! Every install has its own identity and address, and nothing in the
+//! protocol says that two of them belong to one person. A personal space is
+//! the one place that does: an MLS group created for the purpose, which only
+//! this user's devices join, and which `DataStore` can use as a space like
+//! any other group.
+//!
+//! A device joins through a link code that a device already in the space
+//! issues. The code names the issuer's address, when it stops working, and a
+//! one-time secret. The joining device never sends the secret: it sends a
+//! proof keyed by it and bound to both addresses, inside an ordinary
+//! connection request that the control-plane signature gate has already
+//! attributed to it. The issuer checks the proof against the codes it holds,
+//! spends the code, and adds the device with the existing invite path. The
+//! Welcome that results names the attempt it answers, and the joining device
+//! joins only a Welcome it asked for.
+//!
+//! What is new here is bookkeeping, not machinery. Session establishment,
+//! key packages, the Welcome, the commit fan-out, removal notices and the
+//! signature gate are all the group path's own; see the spec chapter
+//! `docs/spec/device-linking.md` for the wire fields and the rules.
+
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use base64::Engine as _;
+use chrono::Utc;
+use hmac::{Hmac, Mac};
+use offline_protocol_core::time::{Duration, Instant};
+use offline_protocol_core::{Address, MessagePriority};
+use offline_protocol_mls::GroupRole;
+use rand_core::{OsRng, RngCore};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::collections::HashMap;
+use std::str::FromStr;
+use tracing::{debug, info, warn};
+use zeroize::Zeroizing;
+
+use super::storage_keys;
+use super::{internal_prefixes, ConnectionRequestPayload, GroupMemberRemovedPayload};
+use crate::group_mesh::GroupInvite;
+use crate::{Error, Event, OfflineProtocol, Result};
+
+/// The tag every link code starts with. The `1` is the format version: a
+/// code from a later format is refused by name rather than misread.
+pub(crate) const LINK_CODE_TAG: &str = "oplink1";
+
+/// Bytes of secret in a link code. 128 bits is past what an online guess
+/// could ever reach, since every guess is one signed frame the issuer has to
+/// receive, and it keeps the code short enough to type.
+const LINK_SECRET_BYTES: usize = 16;
+
+/// How long a code works when the caller names no lifetime.
+pub(crate) const DEFAULT_LINK_CODE_TTL_SECS: u32 = 600;
+
+/// The shortest lifetime a caller may ask for. Shorter than this and a code
+/// shown as a QR code expires while it is being scanned.
+pub(crate) const MIN_LINK_CODE_TTL_SECS: u32 = 30;
+
+/// The longest lifetime a caller may ask for. A code is a bearer secret, so
+/// the window in which a photographed code still admits someone is bounded.
+pub(crate) const MAX_LINK_CODE_TTL_SECS: u32 = 3_600;
+
+/// Codes one device may have outstanding at once.
+const MAX_LIVE_LINK_CODES: usize = 8;
+
+/// Codes one device remembers in total, spent and expired included.
+const MAX_REMEMBERED_LINK_CODES: usize = 32;
+
+/// How long a spent or expired code is remembered after it expires, so a
+/// replay is refused as `already_used` or `expired` rather than as a wrong
+/// secret. Forgetting it changes only the reason: nothing is admitted either
+/// way.
+const LINK_CODE_MEMORY_MS: u64 = 60 * 60 * 1_000;
+
+/// The most devices a personal space holds.
+pub(crate) const MAX_PERSONAL_SPACE_DEVICES: usize = 16;
+
+/// How long the joining device waits for its Welcome past the code's own
+/// expiry. The issuer admits a request that reached it before the code
+/// expired, and the Welcome can take longer than that to come back over a
+/// mesh.
+const LINK_ATTEMPT_GRACE_MS: u64 = 60 * 60 * 1_000;
+
+/// Link attempts one device may be waiting on at once.
+const MAX_PENDING_LINK_ATTEMPTS: usize = 4;
+
+/// Unlinked devices this device remembers, so it can tell them again.
+const MAX_UNLINKED_NOTICES: usize = 32;
+
+/// How often an unlinked device that is seen again is told again.
+const UNLINK_NOTICE_INTERVAL: Duration = Duration::from_secs(600);
+
+/// How often one peer's refused attempts are reported and answered. A peer
+/// that sends link requests in a loop costs one event and one answer per
+/// window, not one per frame.
+const REFUSAL_REPORT_INTERVAL: Duration = Duration::from_secs(5);
+
+/// Peers whose refusals are being rate-limited at once. Past this, a refusal
+/// is still a refusal but is neither reported nor answered: that is the
+/// state a flood of distinct senders reaches, and it must not grow a map.
+const MAX_REFUSAL_WINDOWS: usize = 64;
+
+/// The name the personal space's group is created with. Not how it is
+/// recognised: that is the persisted record, never the name.
+const PERSONAL_SPACE_GROUP_NAME: &str = "Personal space";
+
+/// Domain for the link proof. Distinct from every signing domain, and the
+/// proof is a MAC rather than a signature, so the two can never be confused.
+const LINK_PROOF_DOMAIN: &[u8] = b"offline-protocol/device-link/proof/v1";
+
+/// Domain for the link id, the name an attempt goes by on the wire.
+const LINK_ID_DOMAIN: &[u8] = b"offline-protocol/device-link/id/v1";
+
+/// Refusal reasons, as the `device_link_refused` event spells them.
+pub(crate) mod refusal {
+    /// No code this device holds matches the proof.
+    pub(crate) const WRONG_SECRET: &str = "wrong_secret";
+    /// The code matched and had expired when the request arrived.
+    pub(crate) const EXPIRED: &str = "expired";
+    /// The code matched and had already admitted a device.
+    pub(crate) const ALREADY_USED: &str = "already_used";
+    /// The personal space holds as many devices as it may.
+    pub(crate) const SPACE_FULL: &str = "space_full";
+    /// This device no longer holds a personal space to admit anyone to.
+    pub(crate) const UNAVAILABLE: &str = "unavailable";
+    /// The request was unsigned, malformed or carried no key package.
+    pub(crate) const INVALID_REQUEST: &str = "invalid_request";
+    /// The requester is already a member of the personal space.
+    pub(crate) const ALREADY_LINKED: &str = "already_linked";
+    /// The proof was good and adding the device failed.
+    pub(crate) const INVITE_FAILED: &str = "invite_failed";
+    /// The joining side's reason: the issuer refused, and does not say why.
+    pub(crate) const REFUSED_BY_DEVICE: &str = "refused_by_device";
+}
+
+type HmacSha256 = Hmac<Sha256>;
+
+/// The device-link part of a connection request: a proof of the code's
+/// secret, bound to both addresses.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct DeviceLinkRequest {
+    /// HMAC-SHA256 under the code's secret, base64url without padding.
+    pub(crate) proof: String,
+}
+
+/// A link attempt this device made and is waiting on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct PendingLinkAttempt {
+    /// The device that issued the code.
+    pub(crate) issuer: String,
+    /// The attempt's link id, which the issuer's Welcome names.
+    pub(crate) link_id: String,
+    /// Wall-clock ms after which a Welcome for it is no longer joined.
+    pub(crate) until_ms: u64,
+}
+
+/// A device removed from the personal space, which this device tells again
+/// when it sees it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct UnlinkedDevice {
+    /// The removed device.
+    pub(crate) address: String,
+    /// The space it was removed from.
+    pub(crate) space_id: String,
+}
+
+/// What survives a restart: the persisted record.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct PersonalSpaceRecord {
+    /// The group holding this user's devices, when this device is in one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) space_id: Option<String>,
+    /// Link attempts waiting on a Welcome.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) pending_links: Vec<PendingLinkAttempt>,
+    /// Devices removed from the space that may not have heard.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) unlinked: Vec<UnlinkedDevice>,
+}
+
+/// A code this device issued. Memory only: a restart forgets every code,
+/// which refuses them all, and that is the safe direction for a bearer
+/// secret.
+struct IssuedLinkCode {
+    secret: Zeroizing<[u8; LINK_SECRET_BYTES]>,
+    expires_at_ms: u64,
+    spent: bool,
+}
+
+/// Engine state for device linking.
+#[derive(Default)]
+pub(crate) struct DeviceLinkState {
+    /// The persisted half.
+    pub(crate) record: PersonalSpaceRecord,
+    /// Codes this device issued, live, spent and recently expired.
+    codes: Vec<IssuedLinkCode>,
+    /// When each peer's last refusal was reported.
+    refusals: HashMap<String, Instant>,
+    /// When each unlinked device was last told again.
+    notices: HashMap<String, Instant>,
+}
+
+/// A parsed link code.
+pub(crate) struct LinkCode {
+    /// The issuing device's address, already checked canonical.
+    pub(crate) issuer: String,
+    /// Unix seconds at which the code stops working.
+    pub(crate) expires_at_secs: u64,
+    secret: Zeroizing<[u8; LINK_SECRET_BYTES]>,
+}
+
+impl LinkCode {
+    /// Reads a code as `oplink1.<address>.<expiry>.<secret>`.
+    ///
+    /// Strict in every part, because every part is checked against
+    /// something later and a lenient read here would only move the failure
+    /// to a less helpful place. Surrounding whitespace is the one thing
+    /// forgiven, since a pasted code often carries some.
+    pub(crate) fn parse(code: &str) -> Result<Self> {
+        let invalid =
+            |what: &str| Error::InvalidArgument(format!("not a device link code: {what}"));
+        let mut parts = code.trim().split('.');
+        let (Some(tag), Some(address), Some(expiry), Some(secret), None) = (
+            parts.next(),
+            parts.next(),
+            parts.next(),
+            parts.next(),
+            parts.next(),
+        ) else {
+            return Err(invalid("expected four parts"));
+        };
+        if tag != LINK_CODE_TAG {
+            return Err(invalid("unknown format"));
+        }
+        let parsed = Address::from_str(address).map_err(|_| invalid("bad address"))?;
+        if parsed.to_string() != address {
+            return Err(invalid("address is not canonical"));
+        }
+        if expiry.is_empty() || expiry.len() > 12 || !expiry.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(invalid("bad expiry"));
+        }
+        let expires_at_secs = expiry.parse::<u64>().map_err(|_| invalid("bad expiry"))?;
+        let bytes = Zeroizing::new(
+            URL_SAFE_NO_PAD
+                .decode(secret)
+                .map_err(|_| invalid("bad secret"))?,
+        );
+        if bytes.len() != LINK_SECRET_BYTES {
+            return Err(invalid("bad secret"));
+        }
+        let mut secret = Zeroizing::new([0u8; LINK_SECRET_BYTES]);
+        secret.copy_from_slice(&bytes);
+        Ok(Self {
+            issuer: address.to_string(),
+            expires_at_secs,
+            secret,
+        })
+    }
+
+    fn encode(&self) -> String {
+        format!(
+            "{LINK_CODE_TAG}.{}.{}.{}",
+            self.issuer,
+            self.expires_at_secs,
+            URL_SAFE_NO_PAD.encode(self.secret.as_slice())
+        )
+    }
+}
+
+/// The MAC a joining device sends in place of the secret.
+///
+/// Bound to both addresses, so a proof seen on the wire admits nobody but
+/// the device that made it, and only at the device it was made for. The
+/// frame carrying it is signed by the joining device's identity key, which
+/// is what makes the joiner half of the binding mean something.
+fn link_mac(secret: &[u8], issuer: &str, joiner: &str) -> Option<HmacSha256> {
+    let mut mac = HmacSha256::new_from_slice(secret).ok()?;
+    mac.update(LINK_PROOF_DOMAIN);
+    for part in [issuer, joiner] {
+        mac.update(&(part.len() as u32).to_be_bytes());
+        mac.update(part.as_bytes());
+    }
+    Some(mac)
+}
+
+fn link_proof(secret: &[u8], issuer: &str, joiner: &str) -> Option<Vec<u8>> {
+    Some(
+        link_mac(secret, issuer, joiner)?
+            .finalize()
+            .into_bytes()
+            .to_vec(),
+    )
+}
+
+/// Constant-time check of a proof against one secret.
+fn proof_matches(secret: &[u8], issuer: &str, joiner: &str, proof: &[u8]) -> bool {
+    link_mac(secret, issuer, joiner).is_some_and(|mac| mac.verify_slice(proof).is_ok())
+}
+
+/// The name an attempt goes by on the wire: a hash of the secret, which
+/// both ends can compute and which says nothing about the secret.
+fn link_id(secret: &[u8]) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(LINK_ID_DOMAIN);
+    hasher.update(secret);
+    hasher.finalize()[..16]
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+fn now_ms() -> u64 {
+    u64::try_from(Utc::now().timestamp_millis()).unwrap_or(0)
+}
+
+impl OfflineProtocol {
+    // ========================================================================
+    // PUBLIC API
+    // ========================================================================
+
+    /// This device's personal space, when it is in one.
+    ///
+    /// The id is a group id and works as a `DataStore` space. `None` when
+    /// this device has neither created one nor been linked into one, and
+    /// when the record names a group MLS no longer holds.
+    pub fn personal_space_id(&self) -> Option<String> {
+        self.device_link
+            .record
+            .space_id
+            .clone()
+            .filter(|space| self.holds_group(space))
+    }
+
+    /// Creates this device's personal space, or returns the one it has.
+    ///
+    /// A device that will be linked into another device's space must not
+    /// call this first: a device holding a personal space cannot consume a
+    /// link code, because two spaces cannot be merged and one of them would
+    /// lose its documents.
+    pub fn create_personal_space(&mut self) -> Result<String> {
+        self.require_device_link_identity()?;
+        if let Some(space) = self.personal_space_id() {
+            return Ok(space);
+        }
+        if self.has_pending_link_attempt(now_ms()) {
+            return Err(Error::InvalidState(
+                "this device is being linked into another device's personal space".to_string(),
+            ));
+        }
+        let info = self.create_group(PERSONAL_SPACE_GROUP_NAME)?;
+        let space = info.group_id.as_str().to_string();
+        self.device_link.record.space_id = Some(space.clone());
+        self.device_link.record.unlinked.clear();
+        self.persist_personal_space();
+        info!(space = %space, "Created the personal space");
+        Ok(space)
+    }
+
+    /// Issues a one-time code another device consumes to join this device's
+    /// personal space, creating the space first if there is none.
+    ///
+    /// `ttl_secs` defaults to 600 and must lie between 30 and 3600. The code
+    /// admits at most one device, only until it expires, and only while
+    /// this process runs: codes are never persisted.
+    pub fn create_device_link_code(&mut self, ttl_secs: Option<u32>) -> Result<String> {
+        let ttl = ttl_secs.unwrap_or(DEFAULT_LINK_CODE_TTL_SECS);
+        if !(MIN_LINK_CODE_TTL_SECS..=MAX_LINK_CODE_TTL_SECS).contains(&ttl) {
+            return Err(Error::InvalidArgument(format!(
+                "ttl_secs must lie between {MIN_LINK_CODE_TTL_SECS} and {MAX_LINK_CODE_TTL_SECS}"
+            )));
+        }
+        self.require_device_link_identity()?;
+        let now = now_ms();
+        if self.has_pending_link_attempt(now) {
+            return Err(Error::InvalidState(
+                "this device is being linked into another device's personal space".to_string(),
+            ));
+        }
+        let space = self.create_personal_space()?;
+        let devices = self.group_roster(&space)?.len();
+        if devices >= MAX_PERSONAL_SPACE_DEVICES {
+            return Err(Error::InvalidState(format!(
+                "the personal space already holds {devices} devices"
+            )));
+        }
+
+        self.prune_link_codes(now);
+        let live = self
+            .device_link
+            .codes
+            .iter()
+            .filter(|code| !code.spent && now < code.expires_at_ms)
+            .count();
+        if live >= MAX_LIVE_LINK_CODES {
+            return Err(Error::InvalidState(format!(
+                "{live} device link codes are already outstanding"
+            )));
+        }
+
+        let mut secret = Zeroizing::new([0u8; LINK_SECRET_BYTES]);
+        OsRng.fill_bytes(secret.as_mut_slice());
+        let expires_at_secs = now / 1_000 + u64::from(ttl);
+        let code = LinkCode {
+            issuer: self.local_id.clone(),
+            expires_at_secs,
+            secret: secret.clone(),
+        };
+        if self.device_link.codes.len() >= MAX_REMEMBERED_LINK_CODES {
+            // Oldest out; a forgotten code is a refused code.
+            self.device_link.codes.remove(0);
+        }
+        self.device_link.codes.push(IssuedLinkCode {
+            secret,
+            expires_at_ms: expires_at_secs.saturating_mul(1_000),
+            spent: false,
+        });
+        info!(ttl_secs = ttl, "Issued a device link code");
+        Ok(code.encode())
+    }
+
+    /// Consumes a link code another device issued, asking it to admit this
+    /// device to its personal space. Returns the issuer's address.
+    ///
+    /// The outcome is asynchronous: `device_linked` when the issuer's
+    /// Welcome lands, `device_link_refused` when the issuer says no. A code
+    /// that is malformed, expired by this device's clock, or this device's
+    /// own is refused here and nothing is sent.
+    pub fn link_device_with_code(&mut self, code: &str) -> Result<String> {
+        let code = LinkCode::parse(code)?;
+        self.require_device_link_identity()?;
+        if code.issuer == self.local_id {
+            return Err(Error::InvalidArgument(
+                "this device link code was issued by this device".to_string(),
+            ));
+        }
+        let now = now_ms();
+        let expires_at_ms = code.expires_at_secs.saturating_mul(1_000);
+        if now >= expires_at_ms {
+            return Err(Error::InvalidState(
+                "the device link code has expired".to_string(),
+            ));
+        }
+        if self.personal_space_id().is_some() {
+            return Err(Error::InvalidState(
+                "this device already has a personal space; unlink it before joining another"
+                    .to_string(),
+            ));
+        }
+
+        // A package minted for this request alone, and withheld from both
+        // hand-out paths: one pushed to the issuer as well would be spent by
+        // whichever Welcome came first, and the other would never open.
+        let key_package = self
+            .read_mls_guard()?
+            .generate_publication_key_package()?
+            .key_package_data;
+        let proof = link_proof(code.secret.as_slice(), &code.issuer, &self.local_id)
+            .ok_or_else(|| Error::Other("device link proof unavailable".to_string()))?;
+        let link_id = link_id(code.secret.as_slice());
+
+        let payload = ConnectionRequestPayload {
+            sender_name: String::new(),
+            timestamp_ms: Utc::now().timestamp_millis(),
+            key_package: Some(key_package),
+            initial_message: None,
+            device_link: Some(DeviceLinkRequest {
+                proof: URL_SAFE_NO_PAD.encode(proof),
+            }),
+        };
+        let serialized =
+            serde_json::to_string(&payload).map_err(|e| Error::Serialization(e.to_string()))?;
+        let content = format!("{}{}", internal_prefixes::CONN_REQUEST, serialized);
+
+        // Recorded and persisted before the request leaves, so the Welcome it
+        // earns is recognised even if this process dies in between.
+        let attempts = &mut self.device_link.record.pending_links;
+        attempts.retain(|attempt| attempt.until_ms > now && attempt.issuer != code.issuer);
+        if attempts.len() >= MAX_PENDING_LINK_ATTEMPTS {
+            attempts.remove(0);
+        }
+        attempts.push(PendingLinkAttempt {
+            issuer: code.issuer.clone(),
+            link_id: link_id.clone(),
+            until_ms: expires_at_ms.saturating_add(LINK_ATTEMPT_GRACE_MS),
+        });
+        self.persist_personal_space();
+
+        if let Err(e) =
+            self.send_internal_message_alerting(&code.issuer, content, MessagePriority::High, true)
+        {
+            self.device_link
+                .record
+                .pending_links
+                .retain(|attempt| attempt.link_id != link_id);
+            self.persist_personal_space();
+            return Err(e);
+        }
+        info!(issuer = %code.issuer, "Sent a device link request");
+        Ok(code.issuer)
+    }
+
+    /// Every device in the personal space, this one included, sorted. Empty
+    /// when this device has no personal space.
+    pub fn list_linked_devices(&mut self) -> Result<Vec<String>> {
+        let Some(space) = self.personal_space_id() else {
+            return Ok(Vec::new());
+        };
+        let mut devices = self.group_roster(&space)?;
+        devices.sort();
+        Ok(devices)
+    }
+
+    /// Removes a device from the personal space.
+    ///
+    /// Any linked device may remove any other: every member of a personal
+    /// space is one of the user's own devices, and each is an admin of it.
+    /// Naming this device leaves the space, after which it is no longer this
+    /// device's personal space. Documents already copied to a removed device
+    /// stay there; edits made after the removal do not reach it, because
+    /// MLS moves the remaining devices to keys it never held.
+    pub fn unlink_device(&mut self, device_address: &str) -> Result<()> {
+        let space = self
+            .personal_space_id()
+            .ok_or_else(|| Error::InvalidState("this device has no personal space".to_string()))?;
+        if device_address == self.local_id {
+            // `leave_group` ends the record through `personal_space_ended`.
+            return self.leave_group(&space);
+        }
+        if !self
+            .group_roster(&space)?
+            .iter()
+            .any(|member| member == device_address)
+        {
+            return Err(Error::InvalidArgument(
+                "not a device in this personal space".to_string(),
+            ));
+        }
+        // `remove_from_group` reports through `note_personal_space_roster`.
+        self.remove_from_group(&space, device_address)
+    }
+
+    // ========================================================================
+    // ENGINE HOOKS
+    // ========================================================================
+
+    /// Whether `group_id` is this device's personal space.
+    pub(crate) fn is_personal_space(&self, group_id: &str) -> bool {
+        self.device_link.record.space_id.as_deref() == Some(group_id)
+    }
+
+    /// The issuing side: judge a link request and admit the device or
+    /// refuse it.
+    ///
+    /// Every exit before the invite is a refusal that admits nobody. The
+    /// code is spent as soon as the proof matches it, before anything that
+    /// can fail: a code admits at most one verified request, so a request
+    /// that matched and then failed does not leave the code open for a
+    /// second one.
+    pub(crate) fn handle_device_link_request(
+        &mut self,
+        sender: &str,
+        request: &DeviceLinkRequest,
+        key_package: Option<Vec<u8>>,
+        signed: bool,
+    ) {
+        // The proof binds the sender's address, which means something only
+        // when the gate attributed the frame to that address.
+        if !signed {
+            self.refuse_device_link(sender, refusal::INVALID_REQUEST);
+            return;
+        }
+        let Ok(proof) = URL_SAFE_NO_PAD.decode(&request.proof) else {
+            self.refuse_device_link(sender, refusal::INVALID_REQUEST);
+            return;
+        };
+        let now = now_ms();
+        self.prune_link_codes(now);
+        let local = self.local_id.clone();
+        let Some(index) = self
+            .device_link
+            .codes
+            .iter()
+            .position(|code| proof_matches(code.secret.as_slice(), &local, sender, &proof))
+        else {
+            self.refuse_device_link(sender, refusal::WRONG_SECRET);
+            return;
+        };
+        let code = &mut self.device_link.codes[index];
+        if code.spent {
+            self.refuse_device_link(sender, refusal::ALREADY_USED);
+            return;
+        }
+        if now >= code.expires_at_ms {
+            self.refuse_device_link(sender, refusal::EXPIRED);
+            return;
+        }
+        code.spent = true;
+        let link_id = link_id(code.secret.as_slice());
+
+        let Some(space) = self.personal_space_id() else {
+            self.refuse_device_link(sender, refusal::UNAVAILABLE);
+            return;
+        };
+        let roster = match self.group_roster(&space) {
+            Ok(roster) => roster,
+            Err(e) => {
+                warn!(error = %e, "Personal space roster unreadable; refusing a device link");
+                self.refuse_device_link(sender, refusal::UNAVAILABLE);
+                return;
+            }
+        };
+        if roster.iter().any(|member| member == sender) {
+            self.refuse_device_link(sender, refusal::ALREADY_LINKED);
+            return;
+        }
+        if roster.len() >= MAX_PERSONAL_SPACE_DEVICES {
+            self.refuse_device_link(sender, refusal::SPACE_FULL);
+            return;
+        }
+        let Some(key_package) = key_package else {
+            self.refuse_device_link(sender, refusal::INVALID_REQUEST);
+            return;
+        };
+
+        // Admin, so the new device can link and unlink devices in turn:
+        // the space has no device more trusted than another.
+        let invite = GroupInvite {
+            key_package: Some(key_package),
+            role: GroupRole::Admin,
+            device_link: Some(link_id),
+        };
+        if let Err(e) = self.invite_to_group_with(&space, sender, invite) {
+            warn!(error = %e, "Adding a device to the personal space failed");
+            self.refuse_device_link(sender, refusal::INVITE_FAILED);
+            return;
+        }
+        self.device_link
+            .record
+            .unlinked
+            .retain(|device| device.address != sender);
+        self.persist_personal_space();
+        info!(device = %sender, "Linked a device into the personal space");
+        self.emit_event(Event::device_linked(space, sender.to_string(), local));
+    }
+
+    /// Reports a refusal and tells the requester, at most once per peer per
+    /// window.
+    fn refuse_device_link(&mut self, peer: &str, reason: &'static str) {
+        warn!(reason, "Refused a device link request; nobody was admitted");
+        let now = Instant::now();
+        self.device_link
+            .refusals
+            .retain(|_, at| now.duration_since(*at) < REFUSAL_REPORT_INTERVAL);
+        if self.device_link.refusals.contains_key(peer)
+            || self.device_link.refusals.len() >= MAX_REFUSAL_WINDOWS
+        {
+            return;
+        }
+        self.device_link.refusals.insert(peer.to_string(), now);
+        self.emit_event(Event::device_link_refused(peer.to_string(), reason));
+        if let Err(e) = self.reject_connection_request(peer) {
+            debug!(error = %e, "Could not answer a refused device link request");
+        }
+    }
+
+    /// The joining side: a refusal from an issuer this device is waiting on.
+    ///
+    /// Returns whether the rejection was the answer to a link attempt, in
+    /// which case the caller reports nothing else: the application asked to
+    /// link, not to connect.
+    pub(crate) fn take_device_link_refusal(&mut self, sender: &str) -> bool {
+        let before = self.device_link.record.pending_links.len();
+        self.device_link
+            .record
+            .pending_links
+            .retain(|attempt| attempt.issuer != sender);
+        if self.device_link.record.pending_links.len() == before {
+            return false;
+        }
+        self.persist_personal_space();
+        self.emit_event(Event::device_link_refused(
+            sender.to_string(),
+            refusal::REFUSED_BY_DEVICE,
+        ));
+        true
+    }
+
+    /// Whether a Welcome naming `link_id` from `sender` answers an attempt
+    /// this device is waiting on.
+    ///
+    /// A personal-space Welcome nobody asked for is never joined: joining
+    /// it would make this device a member of a stranger's space, and
+    /// recording it as this device's own would file the user's documents
+    /// with that stranger.
+    pub(crate) fn device_link_welcome_admissible(&self, sender: &str, link_id: &str) -> bool {
+        if self.personal_space_id().is_some() {
+            return false;
+        }
+        let now = now_ms();
+        self.device_link.record.pending_links.iter().any(|attempt| {
+            attempt.issuer == sender && attempt.link_id == link_id && now < attempt.until_ms
+        })
+    }
+
+    /// The joining side: the Welcome landed and this device is in the space.
+    pub(crate) fn adopt_linked_personal_space(&mut self, group_id: &str, issuer: &str) {
+        let record = &mut self.device_link.record;
+        record.space_id = Some(group_id.to_string());
+        record.pending_links.clear();
+        record.unlinked.clear();
+        self.persist_personal_space();
+        info!(space = %group_id, issuer = %issuer, "Joined a personal space");
+        self.emit_event(Event::device_linked(
+            group_id.to_string(),
+            self.local_id.clone(),
+            issuer.to_string(),
+        ));
+    }
+
+    /// A membership change in a group this device stays in: when the group
+    /// is the personal space, report it as devices and remember who left.
+    pub(crate) fn note_personal_space_roster(
+        &mut self,
+        group_id: &str,
+        added: &[String],
+        removed: &[String],
+        by: &str,
+    ) {
+        if !self.is_personal_space(group_id) {
+            return;
+        }
+        let local = self.local_id.clone();
+        let mut events = Vec::new();
+        let record = &mut self.device_link.record;
+        for device in added {
+            record
+                .unlinked
+                .retain(|unlinked| &unlinked.address != device);
+            events.push(Event::device_linked(
+                group_id.to_string(),
+                device.clone(),
+                by.to_string(),
+            ));
+        }
+        for device in removed.iter().filter(|device| **device != local) {
+            record
+                .unlinked
+                .retain(|unlinked| &unlinked.address != device);
+            if record.unlinked.len() >= MAX_UNLINKED_NOTICES {
+                record.unlinked.remove(0);
+            }
+            record.unlinked.push(UnlinkedDevice {
+                address: device.clone(),
+                space_id: group_id.to_string(),
+            });
+            events.push(Event::device_unlinked(
+                group_id.to_string(),
+                device.clone(),
+                by.to_string(),
+            ));
+        }
+        if events.is_empty() {
+            return;
+        }
+        self.persist_personal_space();
+        for event in events {
+            self.emit_event(event);
+        }
+    }
+
+    /// This device is no longer in `group_id`. When that was its personal
+    /// space, the record goes, and the application hears it was unlinked.
+    ///
+    /// Idempotent: the record is cleared on the first call, so the removal
+    /// commit and the removal notice for one removal report it once.
+    pub(crate) fn personal_space_ended(&mut self, group_id: &str, by: &str) {
+        if !self.is_personal_space(group_id) {
+            return;
+        }
+        let record = &mut self.device_link.record;
+        record.space_id = None;
+        record.unlinked.clear();
+        self.device_link.codes.clear();
+        self.device_link.notices.clear();
+        self.persist_personal_space();
+        info!(space = %group_id, "This device is no longer in its personal space");
+        self.emit_event(Event::device_unlinked(
+            group_id.to_string(),
+            self.local_id.clone(),
+            by.to_string(),
+        ));
+    }
+
+    /// A peer was seen again. If it was removed from the personal space and
+    /// may not have heard, tell it again.
+    ///
+    /// The removal notice rides the outbox and its retry budget, so a
+    /// device away for longer than that would otherwise keep a record of a
+    /// space it is no longer in, and offer its documents to devices that can
+    /// no longer read them.
+    pub(crate) fn renotify_unlinked_device(&mut self, peer: &str) {
+        let Some(space) = self.device_link.record.space_id.clone() else {
+            return;
+        };
+        if !self
+            .device_link
+            .record
+            .unlinked
+            .iter()
+            .any(|device| device.address == peer && device.space_id == space)
+        {
+            return;
+        }
+        let now = Instant::now();
+        self.device_link
+            .notices
+            .retain(|_, at| now.duration_since(*at) < UNLINK_NOTICE_INTERVAL);
+        if self.device_link.notices.contains_key(peer) {
+            return;
+        }
+        if self.device_link.notices.len() >= MAX_UNLINKED_NOTICES {
+            return;
+        }
+        self.device_link.notices.insert(peer.to_string(), now);
+        let payload = GroupMemberRemovedPayload {
+            group_id: space,
+            user_id: peer.to_string(),
+            removed_by: self.local_id.clone(),
+        };
+        let Ok(json) = serde_json::to_string(&payload) else {
+            return;
+        };
+        let content = format!("{}{}", internal_prefixes::GROUP_MEMBER_REMOVED, json);
+        if let Err(e) = self.send_internal_message(peer, content, MessagePriority::High) {
+            debug!(error = %e, "Could not tell an unlinked device again");
+        }
+    }
+
+    /// Start-up: drop a record whose group MLS no longer holds, and link
+    /// attempts that can no longer be answered.
+    pub(crate) fn reconcile_personal_space(&mut self) {
+        let now = now_ms();
+        let mut changed = false;
+        if let Some(space) = self.device_link.record.space_id.clone() {
+            if self.mls_manager.is_some() && !self.holds_group(&space) {
+                warn!(space = %space, "The personal space's group is gone; dropping the record");
+                self.device_link.record.space_id = None;
+                self.device_link.record.unlinked.clear();
+                changed = true;
+            }
+        }
+        let before = self.device_link.record.pending_links.len();
+        self.device_link
+            .record
+            .pending_links
+            .retain(|attempt| attempt.until_ms > now);
+        changed |= self.device_link.record.pending_links.len() != before;
+        if changed {
+            self.persist_personal_space();
+        }
+    }
+
+    /// Start-up: offer the personal space's documents to every other device
+    /// in it.
+    ///
+    /// Group spaces are not swept at start-up in general, because that
+    /// costs an offer per member per group at every launch. A personal
+    /// space has a handful of members, and without this a device that comes
+    /// back after the outbox gave up on its frames stays stale until
+    /// somebody edits.
+    #[cfg(feature = "data")]
+    pub(crate) fn kick_personal_space_data_sync(&mut self, cause: &str) {
+        if !self.config.data.enabled {
+            return;
+        }
+        let Some(space) = self.personal_space_id() else {
+            return;
+        };
+        let Ok(roster) = self.group_roster(&space) else {
+            return;
+        };
+        let local = self.local_id.clone();
+        for member in roster.iter().filter(|member| **member != local) {
+            self.kick_group_data_sync(&space, member, cause);
+        }
+    }
+
+    /// Restores the record at initialization. Every failure lands on no
+    /// personal space, which the application can see and repair.
+    pub(crate) fn restore_personal_space(&mut self) {
+        let Some(storage) = self.protocol_state_storage.clone() else {
+            return;
+        };
+        let data = match self.read_state_record(
+            storage.as_ref(),
+            storage_keys::PERSONAL_SPACE,
+            storage_keys::PERSONAL_SPACE_ID,
+        ) {
+            Ok(Some(data)) => data,
+            Ok(None) => return,
+            Err(e) => {
+                warn!(error = %e, "Failed to read the personal space record");
+                return;
+            }
+        };
+        match serde_json::from_slice::<PersonalSpaceRecord>(&data) {
+            Ok(record) => self.device_link.record = record,
+            Err(e) => warn!(error = %e, "Corrupted personal space record; starting without one"),
+        }
+    }
+
+    fn persist_personal_space(&mut self) {
+        let Some(storage) = self.protocol_state_storage.clone() else {
+            return;
+        };
+        let result = if self.device_link.record == PersonalSpaceRecord::default() {
+            storage.delete(
+                storage_keys::PERSONAL_SPACE,
+                storage_keys::PERSONAL_SPACE_ID,
+            )
+        } else {
+            let bytes = match serde_json::to_vec(&self.device_link.record) {
+                Ok(bytes) => bytes,
+                Err(e) => {
+                    warn!(error = %e, "Failed to serialize the personal space record");
+                    return;
+                }
+            };
+            self.write_state_record(
+                storage.as_ref(),
+                storage_keys::PERSONAL_SPACE,
+                storage_keys::PERSONAL_SPACE_ID,
+                &bytes,
+            )
+        };
+        if let Err(e) = result {
+            warn!(error = %e, "Failed to persist the personal space record");
+        }
+    }
+
+    fn require_device_link_identity(&self) -> Result<()> {
+        if self.mls_manager.is_none() || !self.identity_established {
+            return Err(Error::MlsNotInitialized);
+        }
+        Ok(())
+    }
+
+    fn has_pending_link_attempt(&self, now: u64) -> bool {
+        self.device_link
+            .record
+            .pending_links
+            .iter()
+            .any(|attempt| attempt.until_ms > now)
+    }
+
+    fn prune_link_codes(&mut self, now: u64) {
+        self.device_link
+            .codes
+            .retain(|code| code.expires_at_ms.saturating_add(LINK_CODE_MEMORY_MS) > now);
+    }
+
+    /// Moves every code this device issued past its expiry, as the clock
+    /// would, without a test having to wait the 30 s minimum out.
+    #[cfg(test)]
+    pub(crate) fn expire_device_link_codes_for_testing(&mut self) {
+        let now = now_ms();
+        for code in &mut self.device_link.codes {
+            code.expires_at_ms = now.saturating_sub(1);
+        }
+    }
+
+    fn holds_group(&self, group_id: &str) -> bool {
+        let Ok(gid) = offline_protocol_mls::GroupId::new(group_id) else {
+            return false;
+        };
+        self.read_mls_guard()
+            .ok()
+            .and_then(|mls| mls.get_group_info(&gid).ok().flatten())
+            .is_some()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ISSUER: &str = "off1qy4aspkf0u8qptc6rlpn9ra8vw5jd9ereq4cwpfs";
+
+    fn code() -> LinkCode {
+        LinkCode {
+            issuer: ISSUER.to_string(),
+            expires_at_secs: 1_900_000_000,
+            secret: Zeroizing::new([7u8; LINK_SECRET_BYTES]),
+        }
+    }
+
+    #[test]
+    fn a_code_reads_back_what_was_written() {
+        let encoded = code().encode();
+        assert!(encoded.starts_with("oplink1.off1"));
+        let parsed = LinkCode::parse(&format!("  {encoded}\n")).expect("parses");
+        assert_eq!(parsed.issuer, ISSUER);
+        assert_eq!(parsed.expires_at_secs, 1_900_000_000);
+        assert_eq!(parsed.secret.as_slice(), &[7u8; LINK_SECRET_BYTES]);
+    }
+
+    #[test]
+    fn a_malformed_code_is_refused_by_name() {
+        let good = code().encode();
+        let parts: Vec<&str> = good.split('.').collect();
+        let cases = [
+            String::new(),
+            format!("oplink2.{}.{}.{}", parts[1], parts[2], parts[3]),
+            format!("{}.{}.{}", parts[0], parts[1], parts[2]),
+            format!("{good}.extra"),
+            format!(
+                "{}.{}.{}.{}",
+                parts[0],
+                parts[1].to_uppercase(),
+                parts[2],
+                parts[3]
+            ),
+            format!("{}.{}.-5.{}", parts[0], parts[1], parts[3]),
+            format!("{}.{}.{}.{}", parts[0], parts[1], parts[2], &parts[3][..10]),
+            format!("{}.{}.{}.{}!", parts[0], parts[1], parts[2], parts[3]),
+        ];
+        for case in cases {
+            assert!(
+                matches!(LinkCode::parse(&case), Err(Error::InvalidArgument(_))),
+                "{case:?} must be refused"
+            );
+        }
+    }
+
+    #[test]
+    fn a_proof_is_bound_to_the_secret_and_both_addresses() {
+        let secret = [9u8; LINK_SECRET_BYTES];
+        let joiner = "off1joiner";
+        let proof = link_proof(&secret, ISSUER, joiner).unwrap();
+        assert!(proof_matches(&secret, ISSUER, joiner, &proof));
+        assert!(!proof_matches(
+            &[8u8; LINK_SECRET_BYTES],
+            ISSUER,
+            joiner,
+            &proof
+        ));
+        assert!(!proof_matches(&secret, ISSUER, "off1other", &proof));
+        assert!(!proof_matches(&secret, "off1other", joiner, &proof));
+        assert!(!proof_matches(&secret, ISSUER, joiner, &proof[..31]));
+    }
+
+    #[test]
+    fn the_link_id_names_the_secret_without_revealing_it() {
+        let secret = [3u8; LINK_SECRET_BYTES];
+        let id = link_id(&secret);
+        assert_eq!(id.len(), 32);
+        assert_eq!(id, link_id(&secret));
+        assert_ne!(id, link_id(&[4u8; LINK_SECRET_BYTES]));
+        assert!(!id.contains(&URL_SAFE_NO_PAD.encode(secret)));
+    }
+}

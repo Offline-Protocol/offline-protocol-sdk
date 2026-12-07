@@ -2016,8 +2016,17 @@ impl OfflineProtocol {
     }
 
     /// Handles a connection request message.
-    pub(crate) fn handle_connection_request(&mut self, sender: &str, data: &str) {
+    ///
+    /// A request carrying a device link proof (ADR 0040) is the device
+    /// linking path's, not the application's: it is judged there and never
+    /// surfaces as `connection_request_received`, because the application
+    /// asked to link a device, not to be asked about a contact.
+    pub(crate) fn handle_connection_request(&mut self, sender: &str, data: &str, signed: bool) {
         if let Ok(payload) = serde_json::from_str::<ConnectionRequestPayload>(data) {
+            if let Some(request) = payload.device_link.as_ref() {
+                self.handle_device_link_request(sender, request, payload.key_package, signed);
+                return;
+            }
             info!(sender = %sender, sender_name = %payload.sender_name, "Received connection request");
             if let Ok(state) = lock_shared_state(&self.shared_state) {
                 state.emit_event(Event::connection_request_received(
@@ -2063,6 +2072,11 @@ impl OfflineProtocol {
         // answered, so the tracked request toward them is resolved.
         self.pending_connection_requests
             .retain(|_, p| p.recipient != sender);
+        // The answer to a device link attempt is reported as that.
+        if self.take_device_link_refusal(sender) {
+            info!(sender = %sender, "Device link request refused");
+            return;
+        }
         info!(sender = %sender, "Connection request rejected");
         if let Ok(state) = lock_shared_state(&self.shared_state) {
             state.emit_event(Event::connection_rejected(sender.to_string()));
@@ -2403,6 +2417,9 @@ impl OfflineProtocol {
                         .roster_invisible_generations
                         .remove(&payload.group_id);
                     self.group_mesh.ephemeral_rungs.remove(&payload.group_id);
+                    // Judged off the authenticated `sender` like the
+                    // teardown above, never the payload's `removed_by`.
+                    self.personal_space_ended(&payload.group_id, sender);
                     let was_synced = self.group_mesh.relay_synced.remove(&payload.group_id);
                     // The outstanding-registration correlation goes too, as
                     // in every other membership-teardown path: a pending

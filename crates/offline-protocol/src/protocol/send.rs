@@ -6955,6 +6955,7 @@ impl OfflineProtocol {
             timestamp_ms: Utc::now().timestamp_millis(),
             key_package,
             initial_message,
+            device_link: None,
         };
 
         let serialized =

@@ -161,6 +161,7 @@ fn test_group_welcome_cannot_squat_session_slot() {
         welcome_data: base64_encode(&welcome.welcome_data),
         member_list: vec![id("mallory"), id("bob")],
         member_roles: HashMap::new(),
+        device_link: None,
     };
     let content = format!(
         "{}{}",
@@ -543,6 +544,7 @@ fn test_group_mls_payload_serialization_roundtrip() {
         welcome_data: "d2VsY29tZQ==".to_string(),
         member_list: vec!["alice".to_string(), "bob".to_string()],
         member_roles: HashMap::new(),
+        device_link: None,
     };
     let json = serde_json::to_string(&welcome_payload).unwrap();
     let parsed: GroupMlsWelcomePayload = serde_json::from_str(&json).unwrap();
@@ -1262,6 +1264,7 @@ fn test_group_mls_welcome_bad_data_no_panic() {
         welcome_data: "not-valid-base64!!!".to_string(),
         member_list: vec![id("alice")],
         member_roles: HashMap::new(),
+        device_link: None,
     };
     let content = format!(
         "{}{}",
@@ -1298,6 +1301,7 @@ fn test_group_mls_welcome_valid_base64_bad_mls_no_panic() {
         welcome_data: base64_encode(b"this is not valid MLS data"),
         member_list: vec![id("alice")],
         member_roles: HashMap::new(),
+        device_link: None,
     };
     let content = format!(
         "{}{}",
@@ -7948,6 +7952,7 @@ fn test_welcome_payload_carries_roles() {
         welcome_data: "d2VsY29tZQ==".to_string(),
         member_list: vec!["alice".to_string(), "bob".to_string()],
         member_roles: roles,
+        device_link: None,
     };
     let json = serde_json::to_string(&payload).unwrap();
     let parsed: GroupMlsWelcomePayload = serde_json::from_str(&json).unwrap();
@@ -14247,6 +14252,7 @@ fn test_group_invite_with_an_unprovable_member_is_declined_and_reported() {
         welcome_data: base64_encode(&welcome.welcome_data),
         member_list: vec![id("mallory"), id("carol"), id("bob")],
         member_roles: HashMap::new(),
+        device_link: None,
     };
     let content = format!(
         "{}{}",
@@ -14478,6 +14484,7 @@ fn test_repeated_unprovable_invites_from_one_sender_are_rate_limited() {
             welcome_data: base64_encode(&welcome.welcome_data),
             member_list: vec![id("mallory"), id("carol"), id("bob")],
             member_roles: HashMap::new(),
+            device_link: None,
         };
         let content = format!(
             "{}{}",
