@@ -75,7 +75,10 @@ is corrupt, not unavailable, and reads as no personal space: the application
 sees that and links again.
 
 Every change of `space_id` clears `unlinked` and `admitted`, which describe
-the space it named.
+the space it named. A space is created only when its record is written:
+`create_personal_space` (and so `create_device_link_code`) fails, and removes
+the group it just made, when the write fails, since a space used for one run
+and forgotten at the next start would be replaced by a second one.
 
 **Who may add and remove devices:** every member of a personal space is one
 of the user's own devices, and each is admitted as an admin of the group. Any
@@ -353,9 +356,10 @@ A device linked again leaves the list.
 ## Start-up
 
 At start the device drops a record whose group MLS reports it no longer holds
-and link attempts past their deadline. A device with no space whose live
-attempt names a group MLS holds adopts that group, as the Welcome would
-have: MLS persists a join before the record can say the group is the
+and link attempts past their deadline. Before those go, a device with no
+space whose attempt names a group MLS holds adopts that group, as the Welcome
+would have, whether or not the attempt's deadline has since passed (the
+deadline was judged when the Welcome was admitted): MLS persists a join before the record can say the group is the
 personal space, so the attempt notes the group durably just before the join
 (a Welcome the record cannot note is not joined), and a process that dies in
 between finishes here. It then offers the personal space's documents

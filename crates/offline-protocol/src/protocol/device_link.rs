@@ -471,7 +471,18 @@ impl OfflineProtocol {
         let info = self.create_group(PERSONAL_SPACE_GROUP_NAME)?;
         let space = info.group_id.as_str().to_string();
         self.set_personal_space(Some(space.clone()));
-        self.persist_personal_space();
+        // Durably, or not at all: the record is the only thing that makes
+        // the group the personal space. A space used for this run and
+        // forgotten at the next start would be replaced by a second one,
+        // splitting the user's documents and devices across the two.
+        if let Err(e) = self.try_persist_personal_space() {
+            self.set_personal_space(None);
+            // Nobody else is in it yet, so leaving deletes it outright.
+            if let Err(left) = self.leave_group(&space) {
+                warn!(error = %left, "Could not remove a personal space that was not recorded");
+            }
+            return Err(e);
+        }
         info!(space = %space, "Created the personal space");
         Ok(space)
     }
@@ -1184,7 +1195,8 @@ impl OfflineProtocol {
                 .record
                 .pending_links
                 .iter()
-                .filter(|attempt| attempt.until_ms > now)
+                // Past its deadline or not: the deadline was judged when the
+                // Welcome was admitted, and the join it allowed is in MLS.
                 .find_map(|attempt| {
                     let group = attempt.joining.clone()?;
                     matches!(self.holds_group(&group), Ok(true))

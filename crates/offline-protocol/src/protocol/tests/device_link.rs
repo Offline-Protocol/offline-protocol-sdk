@@ -1812,12 +1812,22 @@ fn a_dead_member_is_replaced_after_the_issuer_restarts() {
     assert_documents_flow(&mut room, "after");
 }
 
-/// Storage whose loads of one key type fail while `failing` is set, as a
-/// locked keystore or a transient I/O error would.
+/// Storage whose loads (or, with `stores`, whose writes) of one key type
+/// fail while `failing` is set, as a locked keystore, a full disk or a
+/// transient I/O error would.
 struct LoadsFail {
     inner: Arc<InMemoryStorage>,
     key_type: &'static str,
     failing: Arc<std::sync::atomic::AtomicBool>,
+    stores: bool,
+}
+
+impl LoadsFail {
+    fn fails(&self, key_type: &str, store: bool) -> bool {
+        key_type == self.key_type
+            && store == self.stores
+            && self.failing.load(std::sync::atomic::Ordering::SeqCst)
+    }
 }
 
 impl crate::mls::MlsStorage for LoadsFail {
@@ -1827,6 +1837,11 @@ impl crate::mls::MlsStorage for LoadsFail {
         key_id: &str,
         data: &[u8],
     ) -> offline_protocol_mls::storage::StorageResult<()> {
+        if self.fails(key_type, true) {
+            return Err(offline_protocol_mls::StorageError::StoreFailed(
+                "disk full".to_string(),
+            ));
+        }
         self.inner.store(key_type, key_id, data)
     }
 
@@ -1835,7 +1850,7 @@ impl crate::mls::MlsStorage for LoadsFail {
         key_type: &str,
         key_id: &str,
     ) -> offline_protocol_mls::storage::StorageResult<Option<Vec<u8>>> {
-        if key_type == self.key_type && self.failing.load(std::sync::atomic::Ordering::SeqCst) {
+        if self.fails(key_type, false) {
             return Err(offline_protocol_mls::StorageError::LoadFailed(
                 "store locked".to_string(),
             ));
@@ -1869,6 +1884,7 @@ fn start_once_with_failing_loads(device: &Device, key_type: &'static str, secure
                 inner: inner.clone(),
                 key_type,
                 failing: failing.clone(),
+                stores: false,
             })
         } else {
             inner.clone()
@@ -1970,4 +1986,72 @@ fn a_join_the_record_did_not_catch_up_with_is_finished_at_start() {
         .pending_links
         .is_empty());
     assert_eq!(room.devices[LAPTOP].linked(), vec![(space, laptop, phone)]);
+}
+
+#[test]
+fn a_personal_space_whose_record_cannot_be_written_is_not_created() {
+    let mut device = Device::new("phone");
+    let failing = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let mut protocol = OfflineProtocol::new(config("phone")).expect("protocol");
+    protocol
+        .initialize_mls(
+            device.secure.clone(),
+            Arc::new(TestProtocolStateStorage {
+                storage: Arc::new(LoadsFail {
+                    inner: device.state.clone(),
+                    key_type: storage_keys::PERSONAL_SPACE,
+                    failing: failing.clone(),
+                    stores: true,
+                }),
+            }),
+        )
+        .expect("initialize_mls");
+    protocol.start().expect("start");
+
+    let created = protocol.create_personal_space();
+    assert!(created.is_err(), "{created:?}");
+    assert!(protocol.create_device_link_code(None).is_err());
+    assert!(protocol.personal_space_id().is_none());
+    assert!(
+        protocol.list_groups().expect("groups").is_empty(),
+        "the group made for the space was left behind"
+    );
+
+    failing.store(false, std::sync::atomic::Ordering::SeqCst);
+    let space = protocol.create_personal_space().expect("space");
+    drop(protocol);
+    device.restart();
+    assert_eq!(device.protocol.personal_space_id(), Some(space));
+}
+
+#[test]
+fn a_join_the_record_did_not_catch_up_with_is_finished_after_its_deadline() {
+    let mut room = Room::new(&["phone", "laptop"]);
+    room.run(10);
+    room.link(PHONE, LAPTOP);
+    let space = space_of(&room.devices[PHONE]);
+    let phone = room.devices[PHONE].address.clone();
+    {
+        let record = &mut room.devices[LAPTOP].protocol.device_link.record;
+        record.space_id = None;
+        record
+            .pending_links
+            .push(crate::protocol::device_link::PendingLinkAttempt {
+                issuer: phone,
+                link_id: "00".repeat(16),
+                refusal_tag: "00".repeat(16),
+                until_ms: 1,
+                package_id: "gone".to_string(),
+                joining: Some(space.clone()),
+            });
+    }
+    room.devices[LAPTOP]
+        .protocol
+        .persist_personal_space_for_testing();
+
+    room.devices[LAPTOP].restart();
+    assert_eq!(
+        room.devices[LAPTOP].protocol.personal_space_id().as_deref(),
+        Some(space.as_str())
+    );
 }

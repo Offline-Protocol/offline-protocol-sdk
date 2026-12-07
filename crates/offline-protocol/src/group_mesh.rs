@@ -1644,7 +1644,7 @@ impl OfflineProtocol {
         }
         self.group_mesh
             .message_dedup
-            .insert(dedup_key, Instant::now());
+            .insert(dedup_key.clone(), Instant::now());
         if self.group_mesh.message_dedup.len() > MAX_GROUP_MESSAGE_DEDUP_ENTRIES {
             self.cleanup_group_message_dedup();
         }
@@ -1669,6 +1669,9 @@ impl OfflineProtocol {
                 return;
             }
             if !self.note_link_join(sender, link_id, &payload.group_id) {
+                // Declined on a write that may succeed next time: a resend
+                // of this Welcome must not be skipped as already seen.
+                self.group_mesh.message_dedup.remove(&dedup_key);
                 return;
             }
         }
