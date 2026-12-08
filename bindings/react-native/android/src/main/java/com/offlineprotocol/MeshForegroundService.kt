@@ -169,9 +169,15 @@ class MeshForegroundService : Service() {
          * the SDK's wording on one restart and nothing else.
          */
         private fun storeNotificationConfig(context: Context, notification: MeshNotificationConfig?) {
-            val editor = notificationPrefs(context).edit()
-            (notification ?: MeshNotificationConfig()).writeTo(editor)
-            editor.apply()
+            try {
+                val editor = notificationPrefs(context).edit()
+                (notification ?: MeshNotificationConfig()).writeTo(editor)
+                editor.apply()
+            } catch (e: Exception) {
+                // Cosmetic, like the read in notificationConfig(): a store that
+                // cannot be written costs the wording, never the keep-alive.
+                Log.w(TAG, "Could not store the mesh notification wording: ${e.message}", e)
+            }
         }
 
         /**
