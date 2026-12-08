@@ -254,7 +254,9 @@ before the user has answered a Bluetooth prompt. Do not remove it with
 `tools:node="remove"`.
 
 The notification is part of normal mesh operation on Android, not an optional
-debug feature.
+debug feature. Its title, text, icon, channel name and Stop label are set with
+the `androidNotification` config section
+([configuration](configuration.md#android-notification)).
 
 **Optional mesh wake (React Native only):** headless restart after process kill
 requires opt-in meta-data `com.offlineprotocol.MESH_WAKE_ENABLED` and a

@@ -1069,6 +1069,49 @@ export interface ProtocolConfigFields {
    * gated: the `diagnostic` events reach listeners either way.
    */
   devTransportDiagnostics?: boolean;
+  /**
+   * The wording and icon of the notification Android shows while the mesh
+   * runs (by default "Mesh Active" / "Offline mesh networking is running").
+   * Android only: iOS shows no such notification and ignores this.
+   */
+  androidNotification?: AndroidNotificationConfig;
+}
+
+/**
+ * The Android keep-alive notification, which the SDK posts from `start()`
+ * until the mesh stops. Android requires a visible notification for the
+ * foreground service that keeps the mesh running in the background, so it can
+ * be reworded but not hidden.
+ *
+ * Every field is optional; an unset or blank one keeps the SDK's wording.
+ * The values are stored on the device, so the notification Android brings
+ * back after it kills and restarts the app's process shows them too.
+ */
+export interface AndroidNotificationConfig {
+  /** The notification title. Default: "Mesh Active". */
+  title?: string;
+  /** The notification body. Default: "Offline mesh networking is running". */
+  text?: string;
+  /**
+   * The channel's name in the system notification settings.
+   * Default: "Mesh Networking".
+   */
+  channelName?: string;
+  /**
+   * The channel's description in the system notification settings.
+   * Default: "Keeps mesh networking active in the background".
+   */
+  channelDescription?: string;
+  /**
+   * The name of a drawable (or mipmap) resource in your app to use as the
+   * status-bar icon, such as `"ic_stat_mesh"` for
+   * `res/drawable/ic_stat_mesh.xml`. Android draws it as a white silhouette,
+   * so use a monochrome icon with transparency. A name that matches no
+   * resource keeps the default Bluetooth icon.
+   */
+  smallIcon?: string;
+  /** The label of the notification's Stop button. Default: "Stop". */
+  stopActionLabel?: string;
 }
 
 /**

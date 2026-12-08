@@ -481,7 +481,11 @@ class OfflineProtocolPlugin :
         }
         val ctx = applicationContext
         if (ctx != null) {
-            FlutterMeshForegroundKeepAlive.start(ctx, ::handleUserRequestedMeshStop)
+            FlutterMeshForegroundKeepAlive.start(
+                ctx,
+                engineHost.meshNotification,
+                ::handleUserRequestedMeshStop,
+            )
         }
     }
 

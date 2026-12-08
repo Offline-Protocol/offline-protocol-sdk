@@ -1,5 +1,7 @@
 package com.offlineprotocol
 
+import android.app.Notification
+import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -104,6 +106,8 @@ class MeshForegroundServiceTest {
         controller = null
         MeshForegroundService.stop(context, null)
         drainStartedServices()
+        context.getSharedPreferences(MeshNotificationConfig.PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().clear().commit()
     }
 
     private fun registerHost(callback: () -> Unit): () -> Unit {
@@ -625,5 +629,103 @@ class MeshForegroundServiceTest {
         assertNotNull(intent)
         assertEquals(ACTION_START, intent.action)
         assertEquals(MeshForegroundService::class.java.name, intent.component?.className)
+    }
+
+    // -----------------------------------------------------------------------
+    // The notification's wording
+    // -----------------------------------------------------------------------
+
+    private val customWording = MeshNotificationConfig(
+        title = "Chat is on",
+        text = "Messages keep arriving with no signal",
+        channelName = "Nearby messaging",
+        channelDescription = "Shown while nearby messaging runs",
+        stopActionLabel = "Turn off",
+    )
+
+    private fun foregroundNotification(service: MeshForegroundService): Notification =
+        shadowOf(service).lastForegroundNotification
+
+    private fun Notification.title(): String? =
+        extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
+
+    private fun Notification.text(): String? =
+        extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
+
+    private fun meshChannel() = context.getSystemService(NotificationManager::class.java)
+        .getNotificationChannel("mesh_foreground_channel")
+
+    @Test
+    fun `with no wording set the notification keeps the sdk defaults`() {
+        MeshForegroundService.start(context)
+        val notification = foregroundNotification(createService())
+
+        assertEquals("Mesh Active", notification.title())
+        assertEquals("Offline mesh networking is running", notification.text())
+        assertEquals("Stop", notification.actions[0].title.toString())
+        assertEquals(android.R.drawable.stat_sys_data_bluetooth, notification.smallIcon.resId)
+        assertEquals("Mesh Networking", meshChannel().name.toString())
+    }
+
+    @Test
+    fun `the app's wording is on the notification from onCreate`() {
+        // onCreate promotes before any intent is read, so the wording has to
+        // be where onCreate looks, not in the start intent.
+        MeshForegroundService.start(context, customWording)
+        val notification = foregroundNotification(createService())
+
+        assertEquals("Chat is on", notification.title())
+        assertEquals("Messages keep arriving with no signal", notification.text())
+        assertEquals("Turn off", notification.actions[0].title.toString())
+        assertEquals("Nearby messaging", meshChannel().name.toString())
+        assertEquals("Shown while nearby messaging runs", meshChannel().description)
+    }
+
+    @Test
+    fun `a sticky restart re-promotes with the app's wording`() {
+        // The restart re-creates the service in a new process, where no host
+        // has supplied anything yet. The wording must come from the store.
+        MeshForegroundService.start(context, customWording)
+        registerHost {}
+        createService()
+        val service = deliver(null)
+
+        assertEquals("Chat is on", foregroundNotification(service).title())
+    }
+
+    @Test
+    fun `a start without wording drops the wording an earlier start set`() {
+        MeshForegroundService.start(context, customWording)
+        MeshForegroundService.start(context)
+        val notification = foregroundNotification(createService())
+
+        assertEquals("Mesh Active", notification.title())
+        assertEquals("Stop", notification.actions[0].title.toString())
+        assertEquals("Mesh Networking", meshChannel().name.toString())
+    }
+
+    @Test
+    fun `a start with new wording updates a service that is already up`() {
+        MeshForegroundService.start(context)
+        createService()
+        MeshForegroundService.start(context, customWording)
+        val service = deliver(ACTION_START)
+
+        assertEquals("Chat is on", foregroundNotification(service).title())
+        assertEquals("Nearby messaging", meshChannel().name.toString())
+    }
+
+    @Test
+    fun `an icon name that matches no resource keeps the default icon`() {
+        // A notification with no valid small icon is refused by the system,
+        // so a typo must cost the icon and not the keep-alive.
+        MeshForegroundService.start(context, MeshNotificationConfig(smallIcon = "no_such_icon"))
+        val service = createService()
+
+        assertTrue(MeshForegroundService.isRunning)
+        assertEquals(
+            android.R.drawable.stat_sys_data_bluetooth,
+            foregroundNotification(service).smallIcon.resId,
+        )
     }
 }

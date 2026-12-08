@@ -3312,7 +3312,7 @@ class OfflineProtocolModule(reactContext: ReactApplicationContext) :
             val stopCallback = { handleUserRequestedMeshStop() }
             foregroundStopCallback = stopCallback
             MeshForegroundService.registerStopRequestCallback(stopCallback)
-            MeshForegroundService.start(reactApplicationContext)
+            MeshForegroundService.start(reactApplicationContext, engineHost.meshNotification)
             emitDiagnostic("info", "Mesh foreground service started")
         } catch (e: Exception) {
             android.util.Log.w(NAME, "Failed to start foreground service: ${e.message}", e)

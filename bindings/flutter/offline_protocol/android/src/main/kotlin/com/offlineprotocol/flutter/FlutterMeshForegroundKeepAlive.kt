@@ -3,6 +3,7 @@ package com.offlineprotocol.flutter
 import android.content.Context
 import android.util.Log
 import com.offlineprotocol.MeshForegroundService
+import com.offlineprotocol.MeshNotificationConfig
 
 /**
  * Keeps the shared [MeshForegroundService] in sync with Flutter engine start/stop
@@ -14,7 +15,11 @@ internal object FlutterMeshForegroundKeepAlive {
     @Volatile
     private var stopCallback: (() -> Unit)? = null
 
-    fun start(context: Context, onUserStopRequested: () -> Unit) {
+    fun start(
+        context: Context,
+        notification: MeshNotificationConfig?,
+        onUserStopRequested: () -> Unit,
+    ) {
         try {
             val callback: () -> Unit = {
                 try {
@@ -25,7 +30,7 @@ internal object FlutterMeshForegroundKeepAlive {
             }
             stopCallback = callback
             MeshForegroundService.registerStopRequestCallback(callback)
-            MeshForegroundService.start(context.applicationContext)
+            MeshForegroundService.start(context.applicationContext, notification)
         } catch (e: Exception) {
             Log.w(TAG, "Failed to start mesh foreground service: ${e.message}", e)
         }

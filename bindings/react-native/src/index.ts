@@ -12,6 +12,7 @@ import {
   EmitterSubscription,
 } from 'react-native';
 import type {
+  AndroidNotificationConfig,
   ProtocolConfig,
   SendMessageParams,
   ForwardMessageParams,
@@ -260,6 +261,7 @@ interface NativeConfig {
   security?: {
     controlFreshnessEnforced?: boolean;
   };
+  androidNotification?: AndroidNotificationConfig;
   dors?: {
     preferOnline: boolean;
     switchHysteresis: number;
@@ -856,6 +858,27 @@ export class OfflineProtocol {
     // the native bridges read first). Only forwarded when the app set
     // something — the native parsers default every field, and the broadcast
     // default (on, capability-gated) lives in the core config.
+    // Read only by the Android bridge, when it starts the keep-alive service;
+    // iOS has no such notification and ignores the section. Blank strings are
+    // dropped here as well as natively, so "set nothing" arrives as an absent
+    // section and the service keeps its own wording.
+    if (this.config.androidNotification) {
+      const blankToUndefined = (value: string | undefined) =>
+        value !== undefined && value.trim() !== '' ? value : undefined;
+      const source = this.config.androidNotification;
+      const androidNotification = sanitize({
+        title: blankToUndefined(source.title),
+        text: blankToUndefined(source.text),
+        channelName: blankToUndefined(source.channelName),
+        channelDescription: blankToUndefined(source.channelDescription),
+        smallIcon: blankToUndefined(source.smallIcon),
+        stopActionLabel: blankToUndefined(source.stopActionLabel),
+      });
+      if (androidNotification) {
+        nativeConfig.androidNotification = androidNotification;
+      }
+    }
+
     if (this.config.group) {
       const groupConfig = sanitize({
         maxGroupMembers: this.config.group.maxGroupMembers,
