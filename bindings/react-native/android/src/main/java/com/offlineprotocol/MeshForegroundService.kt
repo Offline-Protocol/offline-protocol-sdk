@@ -581,17 +581,30 @@ class MeshForegroundService : Service() {
     }
 
     /**
-     * The app's icon by resource name, or the default when the name resolves
+     * The app's icon by drawable name, or the default when the name resolves
      * to nothing. A notification with no valid small icon is refused by the
      * system, so a typo here must cost the icon, not the keep-alive.
+     *
+     * Drawables only, never mipmaps: a mipmap name is almost always the
+     * launcher icon, which on API 26+ is usually adaptive, and an adaptive
+     * small icon can fail the notification later, inside the system, where
+     * [promoteToForeground]'s catch cannot reach it.
+     *
+     * A miss is also what a release build that shrank resources looks like,
+     * since the name arrives from JavaScript or Dart, where the shrinker does
+     * not look. The docs tell apps to keep the icon; the log line below is
+     * the only trace when one did not.
      */
     @SuppressLint("DiscouragedApi") // The icon arrives by name from the config.
     private fun smallIconFor(notification: MeshNotificationConfig): Int {
         val name = notification.smallIcon ?: return DEFAULT_SMALL_ICON
-        val id = resources.getIdentifier(name, "drawable", packageName).takeIf { it != 0 }
-            ?: resources.getIdentifier(name, "mipmap", packageName)
+        val id = resources.getIdentifier(name, "drawable", packageName)
         if (id == 0) {
-            Log.w(TAG, "No drawable or mipmap named \"$name\"; using the default mesh icon")
+            Log.w(
+                TAG,
+                "No drawable named \"$name\" (removed by resource shrinking?); " +
+                    "using the default mesh icon",
+            )
             return DEFAULT_SMALL_ICON
         }
         return id

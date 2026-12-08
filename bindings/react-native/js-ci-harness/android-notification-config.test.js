@@ -142,6 +142,15 @@ test('blank fields are dropped, and an all-blank section stays absent', async ()
   assert.equal('androidNotification' in payloadOf('create'), false);
 });
 
+test('a non-string value from an untyped config is dropped, not thrown on', async () => {
+  // A plain-JS app or a config read from JSON can carry anything. The field
+  // is cosmetic, so it must not be the reason the engine fails to create.
+  const sdk = newSdk({ androidNotification: { title: 7, text: null, smallIcon: 'ic_stat_mesh' } });
+  await sdk.start();
+
+  assert.deepEqual(payloadOf('create').androidNotification, { smallIcon: 'ic_stat_mesh' });
+});
+
 // ---------------------------------------------------------------------------
 // Runner
 // ---------------------------------------------------------------------------

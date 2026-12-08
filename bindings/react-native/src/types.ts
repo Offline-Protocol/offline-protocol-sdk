@@ -1103,11 +1103,16 @@ export interface AndroidNotificationConfig {
    */
   channelDescription?: string;
   /**
-   * The name of a drawable (or mipmap) resource in your app to use as the
-   * status-bar icon, such as `"ic_stat_mesh"` for
-   * `res/drawable/ic_stat_mesh.xml`. Android draws it as a white silhouette,
-   * so use a monochrome icon with transparency. A name that matches no
-   * resource keeps the default Bluetooth icon.
+   * The name of a drawable resource in your app to use as the status-bar
+   * icon, such as `"ic_stat_mesh"` for `res/drawable/ic_stat_mesh.xml`.
+   * Android draws it as a white silhouette, so use a monochrome icon with
+   * transparency, not the launcher icon. A name that matches no drawable
+   * keeps the default Bluetooth icon.
+   *
+   * The icon is looked up by name, so a release build that shrinks resources
+   * removes it unless you keep it, and the default icon then shows with no
+   * error. Keep it with `res/raw/keep.xml` in your app:
+   * `<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@drawable/ic_stat_mesh" />`.
    */
   smallIcon?: string;
   /** The label of the notification's Stop button. Default: "Stop". */

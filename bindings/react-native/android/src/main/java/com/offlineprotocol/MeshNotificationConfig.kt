@@ -13,8 +13,8 @@ import org.json.JSONObject
  * empty title would post a notification that says nothing about why the app
  * is running, which is the one thing Android requires it to say.
  *
- * [smallIcon] names a drawable (or mipmap) resource in the application, such
- * as `ic_stat_mesh`. A name that resolves to nothing keeps the default icon
+ * [smallIcon] names a drawable resource in the application, such as
+ * `ic_stat_mesh`. A name that resolves to nothing keeps the default icon
  * rather than failing the start, because a notification with no valid icon is
  * refused by the system and the keep-alive would go with it.
  */

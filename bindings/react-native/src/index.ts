@@ -854,17 +854,15 @@ export class OfflineProtocol {
       }
     }
 
-    // Group section: the nested `group` object is the documented home (what
-    // the native bridges read first). Only forwarded when the app set
-    // something — the native parsers default every field, and the broadcast
-    // default (on, capability-gated) lives in the core config.
     // Read only by the Android bridge, when it starts the keep-alive service;
     // iOS has no such notification and ignores the section. Blank strings are
     // dropped here as well as natively, so "set nothing" arrives as an absent
-    // section and the service keeps its own wording.
+    // section and the service keeps its own wording. A value that is not a
+    // string (an untyped config) is dropped rather than thrown on: a cosmetic
+    // field must not be the reason the engine fails to create.
     if (this.config.androidNotification) {
-      const blankToUndefined = (value: string | undefined) =>
-        value !== undefined && value.trim() !== '' ? value : undefined;
+      const blankToUndefined = (value: unknown) =>
+        typeof value === 'string' && value.trim() !== '' ? value : undefined;
       const source = this.config.androidNotification;
       const androidNotification = sanitize({
         title: blankToUndefined(source.title),
@@ -879,6 +877,10 @@ export class OfflineProtocol {
       }
     }
 
+    // Group section: the nested `group` object is the documented home (what
+    // the native bridges read first). Only forwarded when the app set
+    // something — the native parsers default every field, and the broadcast
+    // default (on, capability-gated) lives in the core config.
     if (this.config.group) {
       const groupConfig = sanitize({
         maxGroupMembers: this.config.group.maxGroupMembers,

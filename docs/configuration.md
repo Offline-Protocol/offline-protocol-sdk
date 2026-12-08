@@ -909,13 +909,25 @@ const protocol = new OfflineProtocol({
 | `text` | string | "Offline mesh networking is running" | The notification body |
 | `channelName` | string | "Mesh Networking" | The channel's name in the system notification settings |
 | `channelDescription` | string | "Keeps mesh networking active in the background" | The channel's description in the system notification settings |
-| `smallIcon` | string | the system Bluetooth icon | The name of a drawable (or mipmap) resource in your app. Android draws it as a white silhouette, so use a monochrome icon with transparency |
+| `smallIcon` | string | the system Bluetooth icon | The name of a drawable resource in your app (not a mipmap, so not the launcher icon). Android draws it as a white silhouette, so use a monochrome icon with transparency |
 | `stopActionLabel` | string | "Stop" | The label of the notification's Stop button |
 
 Every field is optional, and an unset or blank one keeps the default, so an
 app can change only the title. An icon name that matches no resource keeps the
 default icon rather than failing the start, because Android refuses a
 notification without a valid icon and the keep-alive would go with it.
+
+**Keep the icon in release builds.** The SDK looks the icon up by name, and
+the name lives in your JavaScript or Dart, where the resource shrinker does not
+look. A release build that shrinks resources (Flutter's release builds do by
+default; React Native's do when `shrinkResources` is on) removes the drawable,
+and the notification shows the default icon with no error. Keep it with a
+`res/raw/keep.xml` in your app:
+
+```xml
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/ic_stat_mesh" />
+```
 
 The wording is stored on the device when the mesh starts. The notification
 Android brings back after it kills and restarts the process (with the
