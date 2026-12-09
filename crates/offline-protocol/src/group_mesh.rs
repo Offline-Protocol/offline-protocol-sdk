@@ -2253,6 +2253,10 @@ impl OfflineProtocol {
                 sender.to_string(),
                 authorized,
             ));
+            // Off the MLS roster, so the group messages this device still
+            // holds for them have nowhere left to go. Whether the removal was
+            // authorized does not matter here: the merge stands either way.
+            self.retire_group_frames_for_removed_member(&payload.group_id, member);
             // Clear any pending leave election for this member — the remove
             // has been committed successfully.
             self.group_mesh
@@ -3677,6 +3681,9 @@ impl OfflineProtocol {
 
         // Refresh member list after removal
         let members = self.refresh_group_members(group_id)?;
+        // The group messages still queued for them have nowhere left to go.
+        // Before the removal notice below is queued, which must survive.
+        self.retire_group_frames_for_removed_member(group_id, member_id);
         // Clean up removed member's role metadata
         if let Ok(mls_guard) = self.read_mls_guard() {
             if let Ok(gid) = offline_protocol_mls::GroupId::new(group_id) {

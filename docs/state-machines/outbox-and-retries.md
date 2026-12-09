@@ -115,6 +115,19 @@ down, or its send failed after it was queued), without the delivery failure a
 give-up records against the carrier: it did not fail, it was replaced or is no
 longer needed.
 
+**A member removed from a group is sent nothing more of that group.** When a
+removal reaches this device's roster (the admin's own `remove_from_group`, or a
+member applying the commit), every group message frame of that group still
+queued for the removed member takes the same three-way teardown and is reported
+with a terminal `message_failed`, reason `"Recipient removed from group"`. No
+failure is recorded against the carrier: the link works, and the remaining
+members still use it. Without this, a member removed while out of range kept
+every group message queued for them on the ladder until expiry, each resend
+crowding the neighbour link, and removal was the one thing an application could
+do about an absent member that changed nothing. The removal notice to the member
+is queued afterwards and survives, as do their direct messages and other groups'
+frames to them.
+
 Removing the outbox entry alone is not enough, because the retry and flush paths
 re-create a missing entry before they resend, with fresh timestamps. An id left
 in the retry queue is therefore never expired by anything: the outbox is the only

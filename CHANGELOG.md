@@ -120,6 +120,17 @@ Questions about a release, or about upgrading to one? Ask in the
   yourself on nightly, the worst case the advisory names is a valid ed25519
   signature being rejected; X25519 is unaffected. That copy is waived in
   `deny.toml` and `.cargo/audit.toml` until the providers move off it.
+- **Removing a member from a group stops the retries to them**
+  ([#782](https://github.com/Offline-Protocol/offline-protocol-sdk/issues/782)).
+  The group messages still queued for a removed member stayed on the retry
+  ladder until their outbox lifetime ran out, a week by default, each resend
+  handed to the nearest neighbour through the same send queue as live
+  traffic, so `meshRemoveFromGroup` changed nothing for a member who had gone
+  out of range. Every device that applies the removal, the admin who removed
+  them and each member that receives the commit, now retires those messages
+  and reports each with a terminal `message_failed`, reason `"Recipient
+  removed from group"`. The removal notice to the member, their direct
+  messages and other groups' messages to them are kept.
 
 ## [0.34.0] — 2026-11-19
 

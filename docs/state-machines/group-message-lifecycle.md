@@ -237,7 +237,7 @@ flowchart TD
     DT -->|yes| JD[Derive delta, judge, report]
 ```
 
-Three rules that are easy to get wrong:
+Four rules that are easy to get wrong:
 
 1. **A refused commit must be classified permanently refused.** Retriability is
    decided from an allowlist, so a refusal missing from the allowlist is
@@ -249,6 +249,12 @@ Three rules that are easy to get wrong:
    committer.
 3. **The pre-commit roster must be MLS-derived, never the members cache.** Relay
    reconciliation splices entries into that cache that were never in the tree.
+4. **A removal retires the group messages queued for the removed member, on
+   every device that applies it**, authorized or not, since the merge stands
+   either way. Only the admin's own device ran removal logic before, and
+   neither it nor anyone else touched the outbox, so a member removed while out
+   of range was retried until expiry by everyone. See
+   [Giving a message up](outbox-and-retries.md#giving-a-message-up).
 
 The full reasoning for report-by-default and the fail-open enforcement rule is in
 [Group protocol](../spec/group-protocol.md#membership-authorization).
