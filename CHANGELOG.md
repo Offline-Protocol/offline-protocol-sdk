@@ -18,6 +18,16 @@ Questions about a release, or about upgrading to one? Ask in the
 
 ### Added
 
+- **Android: the keep-alive notification can be reworded.** The
+  `androidNotification` config section sets the title, text, small icon,
+  channel name, channel description and Stop label of the notification shown
+  while the mesh runs, which was always "Mesh Active" / "Offline mesh
+  networking is running". React Native and Flutter both read it; iOS ignores
+  it. Every field is optional and falls back to the old wording on its own.
+  The wording is stored on the device, so the notification Android re-creates
+  after a process kill shows it too, and an icon name that matches no
+  resource keeps the default icon instead of failing the start
+  ([configuration](docs/configuration.md#android-notification)).
 - **A browser page can dial a native app on the same Wi-Fi network, or on
   the phone's own hotspot, from one code the app shows: WebRTC Direct**
   ([ADR 0039](docs/adr/0039-a-browser-dials-a-native-device-from-a-code.md)).

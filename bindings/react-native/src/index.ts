@@ -12,6 +12,7 @@ import {
   EmitterSubscription,
 } from 'react-native';
 import type {
+  AndroidNotificationConfig,
   ProtocolConfig,
   SendMessageParams,
   ForwardMessageParams,
@@ -260,6 +261,7 @@ interface NativeConfig {
   security?: {
     controlFreshnessEnforced?: boolean;
   };
+  androidNotification?: AndroidNotificationConfig;
   dors?: {
     preferOnline: boolean;
     switchHysteresis: number;
@@ -849,6 +851,29 @@ export class OfflineProtocol {
       });
       if (fileTransferConfig) {
         nativeConfig.fileTransfer = fileTransferConfig;
+      }
+    }
+
+    // Read only by the Android bridge, when it starts the keep-alive service;
+    // iOS has no such notification and ignores the section. Blank strings are
+    // dropped here as well as natively, so "set nothing" arrives as an absent
+    // section and the service keeps its own wording. A value that is not a
+    // string (an untyped config) is dropped rather than thrown on: a cosmetic
+    // field must not be the reason the engine fails to create.
+    if (this.config.androidNotification) {
+      const blankToUndefined = (value: unknown) =>
+        typeof value === 'string' && value.trim() !== '' ? value : undefined;
+      const source = this.config.androidNotification;
+      const androidNotification = sanitize({
+        title: blankToUndefined(source.title),
+        text: blankToUndefined(source.text),
+        channelName: blankToUndefined(source.channelName),
+        channelDescription: blankToUndefined(source.channelDescription),
+        smallIcon: blankToUndefined(source.smallIcon),
+        stopActionLabel: blankToUndefined(source.stopActionLabel),
+      });
+      if (androidNotification) {
+        nativeConfig.androidNotification = androidNotification;
       }
     }
 

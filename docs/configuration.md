@@ -882,6 +882,74 @@ build, and on Android the host takes `integratorLifecycleWarnings`, off by
 default, which the Flutter plugin sets from the application's
 `FLAG_DEBUGGABLE`.
 
+### Android Notification
+
+While the mesh runs, Android shows a notification for the foreground service
+that keeps it alive in the background (by default "Mesh Active", "Offline mesh
+networking is running", with a Stop button). Android requires that
+notification, so it can be reworded but not hidden. The `androidNotification`
+section sets its wording. It is read by the Android bridges only (React Native
+and Flutter); iOS shows no such notification and ignores it.
+
+```typescript
+const protocol = new OfflineProtocol({
+  appLabel: 'my-app',
+  profile: userId,
+  androidNotification: {
+    title: 'Nearby chat is on',
+    text: 'Messages keep arriving with no signal',
+    smallIcon: 'ic_stat_mesh', // res/drawable/ic_stat_mesh.xml in your app
+  },
+});
+```
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `title` | string | "Mesh Active" | The notification title |
+| `text` | string | "Offline mesh networking is running" | The notification body |
+| `channelName` | string | "Mesh Networking" | The channel's name in the system notification settings |
+| `channelDescription` | string | "Keeps mesh networking active in the background" | The channel's description in the system notification settings |
+| `smallIcon` | string | the system Bluetooth icon | The name of a drawable resource in your app (not a mipmap, so not the launcher icon). Android draws it as a white silhouette, so use a monochrome icon with transparency |
+| `stopActionLabel` | string | "Stop" | The label of the notification's Stop button |
+
+Every field is optional, and an unset or blank one keeps the default, so an
+app can change only the title. An icon name that matches no resource keeps the
+default icon rather than failing the start, because Android refuses a
+notification without a valid icon and the keep-alive would go with it.
+
+**Keep the icon in release builds.** The SDK looks the icon up by name, and
+the name lives in your JavaScript or Dart, where the resource shrinker does not
+look. A release build that shrinks resources (Flutter's release builds do by
+default; React Native's do when `shrinkResources` is on) removes the drawable,
+and the notification shows the default icon with no error. Keep it with a
+`res/raw/keep.xml` in your app:
+
+```xml
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/ic_stat_mesh" />
+```
+
+The wording is stored on the device when the mesh starts. The notification
+Android brings back after it kills and restarts the process (with the
+[mesh wake](react-native-integration.md#63-restoring-the-mesh-automatically-after-a-process-kill-android-opt-in)
+on, or for the moment before the service stops itself) shows it too, rather
+than the defaults. A start without the section clears the stored wording.
+
+Because the stored copy is what a restart shows, it is in the language the app
+was in at its last start. An app that translates the wording passes the
+translated strings, and after the user changes the device language, a
+notification restored by Android keeps the old language until the app's next
+`start()`.
+
+Android keeps a channel's importance from the moment it is first created, so
+the channel stays at low importance (no sound, no heads-up). Its name and
+description are updated on every start.
+
+A native host on the shared bridge sources builds the same values with
+`MeshNotificationConfig.Builder()` (or reads a JSON section with
+`MeshNotificationConfig.fromJson`) and passes the result to
+`MeshForegroundService.start(context, notification)`.
+
 ## Validation Rules
 
 `ProtocolConfig::validate()` runs on construction — `OfflineProtocol::new` fails

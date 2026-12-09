@@ -48,6 +48,12 @@ class ProtocolEngineHost(
     @Volatile
     var bleAdvertiseNodeHash = false
 
+    // `androidNotification`: the app's wording for the keep-alive
+    // notification, or null for the SDK's. Kept from create because the host
+    // starts the keep-alive at start(), which takes no config of its own.
+    @Volatile
+    var meshNotification: MeshNotificationConfig? = null
+
     val backgroundProcessor = ProtocolBackgroundProcessor(
         protocolProvider = { protocol },
         onDiagnostic = onDiagnostic,
@@ -97,6 +103,7 @@ class ProtocolEngineHost(
         currentConfig = config
         bleAdvertiseNodeHash = parsed.rawJson.optJSONObject("transports")
             ?.optJSONObject("ble")?.optBoolean("advertiseNodeHash", false) ?: false
+        meshNotification = MeshNotificationConfig.fromConfig(parsed.rawJson)
         onDiagnostic(
             "info",
             "Protocol core created",
@@ -238,6 +245,7 @@ class ProtocolEngineHost(
         }
         meshServices = null
         currentConfig = null
+        meshNotification = null
         bleAdvertiseNodeHash = false
         lifecycleHints.reset()
     }

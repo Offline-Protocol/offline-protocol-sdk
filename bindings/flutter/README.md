@@ -137,7 +137,7 @@ event-channel callbacks are delivered on the main isolate’s platform thread
 
 Internet, BLE, Wi-Fi Direct, Nostr and Reticulum follow the same configuration model as React Native. Optional top-level `dors` and `relay` JSON use the shared runtime config applier.
 
-**Android:** `MeshForegroundService` keeps mesh work alive while the engine is running; the notification Stop action matches React Native teardown.
+**Android:** `MeshForegroundService` keeps mesh work alive while the engine is running; the notification Stop action matches React Native teardown. Set its wording with an `androidNotification` map in the config, as on React Native ([configuration](../../docs/configuration.md#android-notification)). A custom `smallIcon` must be kept with `tools:keep`, because Flutter release builds shrink resources and the icon is looked up by name.
 
 **Not in Flutter:** React Native `MeshHeadlessWakeService` (opt-in wake after process kill). Use React Native if you need that behavior.
 

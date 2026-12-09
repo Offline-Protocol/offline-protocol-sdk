@@ -4,11 +4,13 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.annotation.SuppressLint
 import android.app.Service
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Resources
 import android.os.Binder
 import android.os.Build
 import android.os.Bundle
@@ -42,7 +44,7 @@ class MeshForegroundService : Service() {
         private const val TAG = "MeshForegroundService"
         private const val NOTIFICATION_ID = 9001
         private const val CHANNEL_ID = "mesh_foreground_channel"
-        private const val CHANNEL_NAME = "Mesh Networking"
+        private val DEFAULT_SMALL_ICON = android.R.drawable.stat_sys_data_bluetooth
 
         private const val ACTION_START = "com.offlineprotocol.action.START_MESH"
         private const val ACTION_STOP = "com.offlineprotocol.action.STOP_MESH"
@@ -127,7 +129,23 @@ class MeshForegroundService : Service() {
             }
         }
 
-        fun start(context: Context) {
+        /**
+         * Brings the keep-alive up, posting [notification]'s wording, or the
+         * SDK's own where it sets none.
+         *
+         * The wording is stored rather than handed over in the intent, and
+         * stored on disk rather than only in memory, because the service builds
+         * its notification in [onCreate], which never sees an intent, and is
+         * re-created after a process kill by a sticky restart (and by a tap on
+         * a stale notification) with no host in the new process to supply it.
+         * Without the stored copy those notifications would revert to the
+         * SDK's wording in an app that set its own. A start with no
+         * [notification] clears it, so an app that drops the section gets the
+         * defaults back rather than its old wording.
+         */
+        @JvmOverloads
+        fun start(context: Context, notification: MeshNotificationConfig? = null) {
+            storeNotificationConfig(context, notification)
             startRequested = true
             val intent = Intent(context, MeshForegroundService::class.java).apply {
                 action = ACTION_START
@@ -136,6 +154,30 @@ class MeshForegroundService : Service() {
                 context.startForegroundService(intent)
             } else {
                 context.startService(intent)
+            }
+        }
+
+        private fun notificationPrefs(context: Context) =
+            context.applicationContext.getSharedPreferences(
+                MeshNotificationConfig.PREFS_NAME,
+                Context.MODE_PRIVATE,
+            )
+
+        /**
+         * `apply`, not `commit`: the in-memory copy is current at once for the
+         * service this start is about to create, and only a process killed
+         * within the same instant would miss the disk write, which costs it
+         * the SDK's wording on one restart and nothing else.
+         */
+        private fun storeNotificationConfig(context: Context, notification: MeshNotificationConfig?) {
+            try {
+                val editor = notificationPrefs(context).edit()
+                (notification ?: MeshNotificationConfig()).writeTo(editor)
+                editor.apply()
+            } catch (e: Exception) {
+                // Cosmetic, like the read in notificationConfig(): a store that
+                // cannot be written costs the wording, never the keep-alive.
+                Log.w(TAG, "Could not store the mesh notification wording: ${e.message}", e)
             }
         }
 
@@ -208,7 +250,6 @@ class MeshForegroundService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        createNotificationChannel()
         // Enter the foreground here rather than waiting for onStartCommand.
         // Android gives an app 5 seconds after startForegroundService() to
         // call startForeground(); if onStartCommand is delayed past that
@@ -492,7 +533,13 @@ class MeshForegroundService : Service() {
      */
     private fun promoteToForeground() {
         try {
-            startForeground(NOTIFICATION_ID, buildNotification())
+            // Read on every promotion, not once in onCreate: an ACTION_START
+            // for a new mesh session may carry wording the one this instance
+            // was created for did not, and re-registering the channel is how
+            // a renamed channel reaches the system settings.
+            val notification = notificationConfig()
+            createNotificationChannel(notification)
+            startForeground(NOTIFICATION_ID, buildNotification(notification))
             isRunning = true
         } catch (e: Exception) {
             Log.w(TAG, "startForeground failed: ${e.message}", e)
@@ -530,14 +577,80 @@ class MeshForegroundService : Service() {
         stopSelf()
     }
 
-    private fun createNotificationChannel() {
+    /** The app's stored wording, or the SDK's when it stored none. */
+    private fun notificationConfig(): MeshNotificationConfig = try {
+        MeshNotificationConfig.readFrom(notificationPrefs(this)) ?: MeshNotificationConfig()
+    } catch (e: Exception) {
+        // The wording is cosmetic and the promotion is not: an unreadable
+        // store must not be the reason the service misses its deadline.
+        Log.w(TAG, "Could not read the mesh notification wording: ${e.message}", e)
+        MeshNotificationConfig()
+    }
+
+    /**
+     * The app's icon by drawable name, or the default when the name resolves
+     * to nothing. A notification with no valid small icon is refused by the
+     * system, so a typo here must cost the icon, not the keep-alive.
+     *
+     * Drawables only, never mipmaps: a mipmap name is almost always the
+     * launcher icon, which on API 26+ is usually adaptive, and an adaptive
+     * small icon can fail the notification later, inside the system, where
+     * [promoteToForeground]'s catch cannot reach it.
+     *
+     * The resolved id is checked, not trusted, because `getIdentifier` does
+     * two things a name lookup suggests it would not. A name that parses as
+     * an integer comes back as that integer with no lookup at all, so "12345"
+     * would reach the notification as an id that exists nowhere. And a
+     * `type/` prefix overrides the type passed in, so "mipmap/ic_launcher"
+     * resolves to the launcher icon this function exists to refuse. Either
+     * fails the notification inside the system, out of reach of the catch.
+     *
+     * A miss is also what a release build that shrank resources looks like,
+     * since the name arrives from JavaScript or Dart, where the shrinker does
+     * not look. The docs tell apps to keep the icon; the log line below is
+     * the only trace when one did not.
+     */
+    @SuppressLint("DiscouragedApi") // The icon arrives by name from the config.
+    private fun smallIconFor(notification: MeshNotificationConfig): Int {
+        val name = notification.smallIcon ?: return DEFAULT_SMALL_ICON
+        val id = resources.getIdentifier(name, "drawable", packageName)
+        if (id == 0) {
+            Log.w(
+                TAG,
+                "No drawable named \"$name\" (removed by resource shrinking?); " +
+                    "using the default mesh icon",
+            )
+            return DEFAULT_SMALL_ICON
+        }
+        val type = try {
+            resources.getResourceTypeName(id)
+        } catch (e: Resources.NotFoundException) {
+            null
+        }
+        if (type != "drawable") {
+            Log.w(
+                TAG,
+                "\"$name\" is not a drawable (${type ?: "no such resource"}); " +
+                    "using the default mesh icon",
+            )
+            return DEFAULT_SMALL_ICON
+        }
+        return id
+    }
+
+    /**
+     * Registers the channel, or updates its name and description when it
+     * already exists. Android keeps the importance the channel was created
+     * with, so that is not the app's to change from here.
+     */
+    private fun createNotificationChannel(notification: MeshNotificationConfig) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                CHANNEL_NAME,
+                notification.resolvedChannelName,
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Keeps mesh networking active in the background"
+                description = notification.resolvedChannelDescription
                 setShowBadge(false)
             }
             val manager = getSystemService(NotificationManager::class.java)
@@ -545,7 +658,7 @@ class MeshForegroundService : Service() {
         }
     }
 
-    private fun buildNotification(): Notification {
+    private fun buildNotification(notification: MeshNotificationConfig): Notification {
         // Route the notification's stop action back through this service's
         // own ACTION_STOP_FROM_NOTIFICATION handler. Using
         // PendingIntent.getForegroundService on O+ keeps the delivery legal
@@ -571,13 +684,17 @@ class MeshForegroundService : Service() {
         }
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Mesh Active")
-            .setContentText("Offline mesh networking is running")
-            .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
+            .setContentTitle(notification.resolvedTitle)
+            .setContentText(notification.resolvedText)
+            .setSmallIcon(smallIconFor(notification))
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
-            .addAction(android.R.drawable.ic_media_pause, "Stop", stopPendingIntent)
+            .addAction(
+                android.R.drawable.ic_media_pause,
+                notification.resolvedStopActionLabel,
+                stopPendingIntent,
+            )
             .build()
     }
 }
