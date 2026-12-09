@@ -61,6 +61,23 @@ class MeshNotificationConfigTest {
     }
 
     @Test
+    fun `the builder reads blank values as unset, like the json`() {
+        val built = MeshNotificationConfig.Builder()
+            .setTitle(" Chat is on ")
+            .setText("   ")
+            .setSmallIcon("ic_stat_mesh")
+            .build()
+
+        assertEquals(
+            MeshNotificationConfig.fromJson(
+                JSONObject("""{"title": "Chat is on", "smallIcon": "ic_stat_mesh"}"""),
+            ),
+            built,
+        )
+        assertEquals(MeshNotificationConfig.DEFAULT_TEXT, built.resolvedText)
+    }
+
+    @Test
     fun `a section that sets nothing reads as no wording`() {
         assertNull(MeshNotificationConfig.fromJson(JSONObject("""{"title": "", "text": null}""")))
     }

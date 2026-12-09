@@ -935,12 +935,20 @@ Android brings back after it kills and restarts the process (with the
 on, or for the moment before the service stops itself) shows it too, rather
 than the defaults. A start without the section clears the stored wording.
 
+Because the stored copy is what a restart shows, it is in the language the app
+was in at its last start. An app that translates the wording passes the
+translated strings, and after the user changes the device language, a
+notification restored by Android keeps the old language until the app's next
+`start()`.
+
 Android keeps a channel's importance from the moment it is first created, so
 the channel stays at low importance (no sound, no heads-up). Its name and
 description are updated on every start.
 
-A native host on the shared bridge sources passes the same values as a
-`MeshNotificationConfig` to `MeshForegroundService.start(context, notification)`.
+A native host on the shared bridge sources builds the same values with
+`MeshNotificationConfig.Builder()` (or reads a JSON section with
+`MeshNotificationConfig.fromJson`) and passes the result to
+`MeshForegroundService.start(context, notification)`.
 
 ## Validation Rules
 

@@ -728,4 +728,52 @@ class MeshForegroundServiceTest {
             foregroundNotification(service).smallIcon.resId,
         )
     }
+
+    @Test
+    fun `an icon name that resolves to a drawable is used`() {
+        // The hit path. A framework drawable stands in for the app's own,
+        // since this harness builds no application resources; the package
+        // prefix is resolved by the same lookup an app's name goes through.
+        MeshForegroundService.start(
+            context,
+            MeshNotificationConfig(smallIcon = "android:ic_dialog_info"),
+        )
+        val service = createService()
+
+        assertEquals(
+            android.R.drawable.ic_dialog_info,
+            foregroundNotification(service).smallIcon.resId,
+        )
+    }
+
+    @Test
+    fun `an icon name that is a number keeps the default icon`() {
+        // getIdentifier returns an integer-like name as that integer without
+        // looking anything up, so the id must be checked, not trusted.
+        MeshForegroundService.start(context, MeshNotificationConfig(smallIcon = "12345"))
+        val service = createService()
+
+        assertTrue(MeshForegroundService.isRunning)
+        assertEquals(
+            android.R.drawable.stat_sys_data_bluetooth,
+            foregroundNotification(service).smallIcon.resId,
+        )
+    }
+
+    @Test
+    fun `an icon name with a mipmap type prefix keeps the default icon`() {
+        // A type/ prefix overrides the drawable type the lookup asks for,
+        // which would let the launcher icon through.
+        MeshForegroundService.start(
+            context,
+            MeshNotificationConfig(smallIcon = "android:mipmap/sym_def_app_icon"),
+        )
+        val service = createService()
+
+        assertTrue(MeshForegroundService.isRunning)
+        assertEquals(
+            android.R.drawable.stat_sys_data_bluetooth,
+            foregroundNotification(service).smallIcon.resId,
+        )
+    }
 }

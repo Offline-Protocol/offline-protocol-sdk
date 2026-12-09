@@ -10,6 +10,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Resources
 import android.os.Binder
 import android.os.Build
 import android.os.Bundle
@@ -596,6 +597,14 @@ class MeshForegroundService : Service() {
      * small icon can fail the notification later, inside the system, where
      * [promoteToForeground]'s catch cannot reach it.
      *
+     * The resolved id is checked, not trusted, because `getIdentifier` does
+     * two things a name lookup suggests it would not. A name that parses as
+     * an integer comes back as that integer with no lookup at all, so "12345"
+     * would reach the notification as an id that exists nowhere. And a
+     * `type/` prefix overrides the type passed in, so "mipmap/ic_launcher"
+     * resolves to the launcher icon this function exists to refuse. Either
+     * fails the notification inside the system, out of reach of the catch.
+     *
      * A miss is also what a release build that shrank resources looks like,
      * since the name arrives from JavaScript or Dart, where the shrinker does
      * not look. The docs tell apps to keep the icon; the log line below is
@@ -609,6 +618,19 @@ class MeshForegroundService : Service() {
             Log.w(
                 TAG,
                 "No drawable named \"$name\" (removed by resource shrinking?); " +
+                    "using the default mesh icon",
+            )
+            return DEFAULT_SMALL_ICON
+        }
+        val type = try {
+            resources.getResourceTypeName(id)
+        } catch (e: Resources.NotFoundException) {
+            null
+        }
+        if (type != "drawable") {
+            Log.w(
+                TAG,
+                "\"$name\" is not a drawable (${type ?: "no such resource"}); " +
                     "using the default mesh icon",
             )
             return DEFAULT_SMALL_ICON
