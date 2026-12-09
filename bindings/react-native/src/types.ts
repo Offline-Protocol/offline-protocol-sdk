@@ -41,7 +41,7 @@ export interface RetryConfig {
    * Maximum number of resends of a message a carrier accepted and whose
    * acknowledgement never came (default 10). It does not bound a send that
    * failed because no carrier could take it: those retry without a limit,
-   * waiting at least as long as the message's age implies, until the
+   * waiting longer the longer their recipient has been silent, until the
    * recipient is reached or `outboxMaxLifetimeMs` expires the message.
    */
   maxRetries?: number;

@@ -8900,20 +8900,36 @@ fn protocol_with_unreachable_backlog(
     max_delay_ms: u64,
     count: usize,
 ) -> (OfflineProtocol, Vec<MessageId>) {
+    let recipients: Vec<String> = (0..count).map(|i| format!("away-{i}")).collect();
+    let (protocol, ids, _) =
+        protocol_with_unreachable_messages(initial_delay_ms, max_delay_ms, &recipients);
+    (protocol, ids)
+}
+
+/// [`protocol_with_unreachable_backlog`] with the recipients named, also
+/// returning the carrier's failure counter: every send fails and takes one
+/// from it, so the sends attempted are `u32::MAX` minus what is left.
+fn protocol_with_unreachable_messages(
+    initial_delay_ms: u64,
+    max_delay_ms: u64,
+    recipients: &[String],
+) -> (OfflineProtocol, Vec<MessageId>, Arc<Mutex<u32>>) {
     let mut config = create_test_config();
     config.reliability.retry.initial_delay_ms = initial_delay_ms;
     config.reliability.retry.max_delay_ms = max_delay_ms;
     let mut protocol = OfflineProtocol::new(config).unwrap();
     let flaky = FlakyTransport::fail_first(TransportType::BLE, u32::MAX);
+    let failures_remaining = Arc::clone(&flaky.failures_remaining);
     protocol
         .transport_manager_mut()
         .add_transport(TransportType::BLE, Box::new(flaky));
     protocol.start().unwrap();
-    let ids = (0..count)
-        .map(|i| {
+    let ids = recipients
+        .iter()
+        .map(|recipient| {
             protocol
                 .send_message(
-                    &format!("away-{i}"),
+                    recipient,
                     "location",
                     None::<MessagePriority>,
                     None::<String>,
@@ -8921,7 +8937,14 @@ fn protocol_with_unreachable_backlog(
                 .unwrap()
         })
         .collect();
-    (protocol, ids)
+    (protocol, ids, failures_remaining)
+}
+
+fn backdate_first_send(protocol: &mut OfflineProtocol, ids: &[MessageId], days: i64) {
+    for id in ids {
+        protocol.outbox.get_mut(id).unwrap().first_sent_at =
+            Utc::now() - ChronoDuration::days(days);
+    }
 }
 
 #[test]
@@ -8944,9 +8967,7 @@ fn a_young_unreachable_message_keeps_the_fast_ladder() {
 #[test]
 fn an_old_unreachable_message_waits_its_age_rung_and_never_past_the_cap() {
     let (mut protocol, ids) = protocol_with_unreachable_backlog(1_000, 300_000, 40);
-    for id in &ids {
-        protocol.outbox.get_mut(id).unwrap().first_sent_at = Utc::now() - ChronoDuration::days(2);
-    }
+    backdate_first_send(&mut protocol, &ids, 2);
     let max = protocol.config.reliability.retry.max_delay_ms;
     let mut delays = std::collections::HashSet::new();
     for id in &ids {
@@ -8988,9 +9009,7 @@ fn a_restored_backlog_costs_about_one_resend_per_message() {
     // 160, 320); waiting out the age's rung it is one or two.
     let count = crate::constants::FLUSH_BATCH_LIMIT + 10;
     let (mut protocol, ids) = protocol_with_unreachable_backlog(5, 400, count);
-    for id in &ids {
-        protocol.outbox.get_mut(id).unwrap().first_sent_at = Utc::now() - ChronoDuration::days(2);
-    }
+    backdate_first_send(&mut protocol, &ids, 2);
     // What a restart leaves: outbox entries and nothing in the retry queue.
     let _ = protocol.retry_queue_mut().drain_all();
     assert_eq!(protocol.retry_queue_size(), 0);
@@ -9026,6 +9045,93 @@ fn a_restored_backlog_costs_about_one_resend_per_message() {
         "about one resend per message in the window, got {total} for {count}"
     );
     assert_eq!(protocol.retry_queue_size(), count, "nothing is dropped");
+}
+
+#[test]
+fn a_receipt_through_a_neighbour_keeps_the_fast_ladder_for_its_siblings() {
+    // Bob is past a neighbour: no carrier of ours reaches him, and two of our
+    // messages to him are two days old. His receipt for one of them, carried
+    // back by the mesh with no pending acknowledgement here, schedules the
+    // other within a timeout and starts its count over. Its next failure must
+    // not fall back to the cap as if Bob were still silent.
+    let recipients = ["bob".to_string(), "bob".to_string(), "carol".to_string()];
+    let (mut protocol, ids, _) = protocol_with_unreachable_messages(1_000, 300_000, &recipients);
+    backdate_first_send(&mut protocol, &ids, 2);
+    let max = protocol.config.reliability.retry.max_delay_ms;
+    let sibling = protocol.outbox[&ids[1]].message.clone();
+    assert!(
+        protocol.resend_delay_after_failure(&sibling, 1) >= max / 2,
+        "before the receipt Bob has been silent for two days"
+    );
+
+    protocol.handle_ack_message(&ack_from_bob(&ids[0]));
+    assert!(
+        !protocol.outbox.contains_key(&ids[0]),
+        "the receipt settled the message it answers"
+    );
+
+    let ladder = protocol.config.reliability.retry.delay_for_retry(1);
+    assert_eq!(
+        protocol.resend_delay_after_failure(&sibling, 1),
+        ladder,
+        "Bob just answered: his other message keeps the plain ladder"
+    );
+    let carol = protocol.outbox[&ids[2]].message.clone();
+    assert!(
+        protocol.resend_delay_after_failure(&carol, 1) >= max / 2,
+        "a receipt from Bob says nothing about Carol"
+    );
+}
+
+#[test]
+fn a_reconnect_redrives_a_backlog_waiting_on_the_age_floor() {
+    // The floor delays only the retry queue. A reconnect is news the backlog
+    // may now get through, and `flush_outbox_all` must send every message
+    // at once however long its floored wait still has to run.
+    let recipients: Vec<String> = (0..5).map(|i| format!("away-{i}")).collect();
+    let (mut protocol, ids, failures_remaining) =
+        protocol_with_unreachable_messages(1_000, 300_000, &recipients);
+    backdate_first_send(&mut protocol, &ids, 2);
+    let _ = protocol.retry_queue_mut().drain_all();
+    let attempts = || u32::MAX - *failures_remaining.lock().unwrap();
+
+    let before = attempts();
+    protocol.flush_outbox_all();
+    assert_eq!(
+        attempts() - before,
+        ids.len() as u32,
+        "the restart flush sends each once"
+    );
+
+    let before = attempts();
+    protocol.process_retry_queue().unwrap();
+    assert_eq!(
+        attempts(),
+        before,
+        "each is now waiting out its floored rung"
+    );
+
+    protocol.flush_outbox_all();
+    assert_eq!(
+        attempts() - before,
+        ids.len() as u32,
+        "a reconnect sends each again at once"
+    );
+    assert_eq!(protocol.retry_queue_size(), ids.len(), "nothing is dropped");
+}
+
+#[test]
+fn a_media_message_reads_its_age_from_the_media_outbox() {
+    let (mut protocol, ids) = protocol_with_unreachable_backlog(1_000, 300_000, 1);
+    backdate_first_send(&mut protocol, &ids, 2);
+    let entry = protocol.outbox.remove(&ids[0]).unwrap();
+    let message = entry.message.clone();
+    protocol.media_outbox.insert(ids[0].clone(), entry);
+    let max = protocol.config.reliability.retry.max_delay_ms;
+    assert!(
+        protocol.resend_delay_after_failure(&message, 1) >= max / 2,
+        "a two-day-old media message waits out its age like any other"
+    );
 }
 
 #[test]

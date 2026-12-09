@@ -107,12 +107,14 @@ Questions about a release, or about upgrading to one? Ask in the
   with one member away for two days logged over 1,100 resends in the four
   minutes after a relaunch, and each one handed a copy to the nearest
   neighbour ahead of live traffic. A resend that no carrier takes now waits at
-  least the rung the message's age implies (measured from its first send, up
-  to `maxDelayMs`), and such waits are spread across the upper half of the
-  rung by message id so a backlog is not due at one instant. The flush on
+  least half the rung its recipient's silence implies (measured from the
+  message's first send, or the recipient's last acknowledgement if that is
+  later, up to `maxDelayMs`), spread across the upper half of the rung by
+  message id so a backlog is not due at one instant. The flush on
   `start()` and on a reconnect still sends at once, so a restart costs one
-  attempt per message. Fresh messages keep the fast ladder, and so does a
-  recipient some carrier reaches. Nothing changes in the retry count that
+  attempt per message. Fresh messages keep the fast ladder, and so do a
+  recipient some carrier reaches and one that answered recently, including
+  through a neighbour. Nothing changes in the retry count that
   `message_retrying` reports, and these resends stay unlimited until the
   outbox lifetime expires them, as documented; the React Native `maxRetries`
   doc now says so.

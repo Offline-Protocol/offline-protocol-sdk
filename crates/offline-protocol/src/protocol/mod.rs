@@ -490,6 +490,18 @@ pub struct OfflineProtocol {
     /// than persisting this.
     mesh_resend_generations: HashMap<MessageId, MeshResend>,
 
+    /// When each recipient last acknowledged one of our messages, so the age
+    /// floor on a failed resend (`resend_delay_after_failure`) measures how
+    /// long the recipient has been silent rather than how old the message is.
+    /// Without it, a recipient reached through a neighbour that has just
+    /// answered still looks absent (no carrier of ours reaches it), and the
+    /// siblings its receipt brought forward fell straight back to the cap
+    /// after one attempt. In memory only: after a restart there is no receipt
+    /// to read and the floor falls back to the message's age, which is the
+    /// restart case it exists for. Trimmed to recipients with a message
+    /// waiting once it passes the outbox's size (`note_receipt_from`).
+    last_receipt_from: HashMap<String, Instant>,
+
     /// Peers that have presented a control-frame signature over the
     /// freshness-bound payload, so their frames under the older one are
     /// refused.
@@ -1352,6 +1364,7 @@ impl OfflineProtocol {
             coalesced_acks_out: HashMap::new(),
             answered_deliveries: HashMap::new(),
             mesh_resend_generations: HashMap::new(),
+            last_receipt_from: HashMap::new(),
             control_freshness_peers: std::collections::HashSet::new(),
             control_reset_watermark: std::collections::HashMap::new(),
             peer_rich_payload: std::collections::HashSet::new(),
