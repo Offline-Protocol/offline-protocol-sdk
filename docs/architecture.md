@@ -8,7 +8,7 @@ This document provides a deep dive into the Offline Protocol SDK architecture.
 2. **Write Once**: Core logic shared across all platforms
 3. **Zero-Copy**: Minimize allocations and copying
 4. **Modular**: Each crate has a single responsibility
-5. **Testable**: ~3,300 tests covering all critical paths
+5. **Testable**: ~3,800 tests covering all critical paths
 
 ## Crate Organization
 
@@ -246,6 +246,18 @@ AEAD key held in secure storage before they reach the state provider. See
 
 **Dependencies**: `serde`, `serde_json`, `uuid`
 
+### 13. offline-protocol-web
+
+**Purpose**: The engine for the browser, compiled to WebAssembly and driven from a dedicated Web Worker by `bindings/web`. The engine owns every framing and identity rule and never calls back into the page; JavaScript only moves bytes. See [the web bridge](bridges/web.md).
+
+**Dependencies**: `offline-protocol` without its default features (no telemetry thread, no file stores), wasm-bindgen
+
+### 14. offline-protocol-webrtc-direct
+
+**Purpose**: A WebRTC Direct listener: a native device that a page on the same network dials from a code the device shows, with no internet and no signalling server. It is sans-I/O: the platform owns the UDP socket and the clock, and the data channel carries an ordinary peer stream. The FFI crate links it behind its `webrtc-direct` feature, which the iOS, Android, desktop and Python release builds turn on. See [ADR 0039](adr/0039-a-browser-dials-a-native-device-from-a-code.md) and [stream framing](spec/stream-framing.md#dialling-a-listener-from-a-browser).
+
+**Dependencies**: `offline-protocol-core`, `offline-protocol-transport`, `offline-protocol-mls`, str0m
+
 ## DORS Algorithm
 
 See [DORS Deep Dive](dors.md) for the full scoring system and [DORS Configuration Guide](dors-configuration.md) for tuning parameters.
@@ -368,7 +380,7 @@ The SDK uses [UniFFI](https://mozilla.github.io/uniffi-rs/) to generate type-saf
 
 ## Testing Strategy
 
-### Test Coverage (~3,300 tests)
+### Test Coverage (~3,800 tests)
 
 Tests are distributed across all crates and cover:
 - Core types and message construction

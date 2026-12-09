@@ -17,7 +17,7 @@ Two values with similar names do different jobs. Keep them apart.
 
 The app label was called `appId` (`app_id`) before 0.35. The old name still
 works and gives the same value, with a deprecation warning; see
-[UPGRADING](UPGRADING.md#33-the-mesh-appid-is-now-applabel-unreleased).
+[UPGRADING](UPGRADING.md#33-the-mesh-appid-is-now-applabel-v0350).
 
 **The label is public and carries no authority.** It travels in the clear on
 every frame and in the Bluetooth advert, so anyone nearby can read it, and any
