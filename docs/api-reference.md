@@ -81,7 +81,7 @@ Main configuration structure.
 
 ```rust
 pub struct ProtocolConfig {
-    pub app_id: String,             // Application ID (required)
+    pub app_label: String,          // App label (required; `app_id` before 0.35)
     pub profile: String,            // Local storage-namespace selector (required)
     pub transport: TransportConfig, // Transport settings
     pub dors: DorsConfig,          // DORS settings
@@ -368,7 +368,8 @@ pub struct SendMessageOptions {
     pub media_metadata: Option<MediaMetadata>, // sealed-only (incl. encryption_key/iv secrets)
     pub forward_info: Option<ForwardInfo>,     // sealed-only
     pub via_transport: Option<TransportType>,  // bypass DORS selection
-    pub app_id: Option<String>,                // per-send application id (cleartext)
+    pub app_label: Option<String>,             // per-send app label (cleartext)
+    pub ephemeral: bool,                       // send once over a live link, never retried
 }
 ```
 
@@ -385,15 +386,30 @@ UniFFI exposes this as `send_message_rich(recipient, content, options)`; React
 Native routes `sendMessage` to it automatically when rich params are present
 (see the [React Native guide](react-native-integration.md)).
 
-`app_id` stamps this message with another application's id in place of
-`ProtocolConfig::app_id`, for one instance serving several local applications
-behind one identity. The receiver reports it as `MessageReceived.app_id`. It
+`app_label` stamps this message with another application's label in place of
+`ProtocolConfig::app_label`, for one instance serving several local
+applications behind one identity. The receiver reports it as
+`MessageReceived.app_id` (`app_label` and `app_id` in the event JSON). It
 changes the stamp on this one frame, never the storage namespace, the MLS
 session or the BLE app tag, and the acknowledgement for it carries the
-configured id. It is cleartext and unsigned on the wire, so it is routing
+configured label. It is cleartext and unsigned on the wire, so it is routing
 metadata and never an authorization input
 ([R17](security/threat-model.md#r17-the-application-id-on-every-frame-is-cleartext-and-unsigned)).
-An invalid id fails the call with `InvalidArgument` before anything is queued.
+An invalid label fails the call with `InvalidArgument` before anything is
+queued. The field was called `app_id` before 0.35; the old field is still
+there, deprecated, and setting both to different values is refused with
+`InvalidArgument`
+([UPGRADING §33](UPGRADING.md#33-the-mesh-appid-is-now-applabel-v0350)).
+
+`ephemeral` sends once over the live direct link to the recipient, never
+acknowledged or retried
+([ADR 0032](adr/0032-ephemeral-sends-go-once-over-a-live-link.md)): for state
+the next send replaces. It fails with `PeerNotReachable` when there is no such
+link and with `SessionNotReady` when encryption is on and no confirmed session
+exists, and nothing is queued either way. The message produces `MessageSent`
+and never `MessageDelivered` or `MessageFailed`. Plain content only: reply
+threading, rich extras, a non-Text content type or `via_transport` is refused
+with `InvalidArgument`.
 
 ```rust
 pub fn send_media_with(
@@ -412,16 +428,18 @@ pub struct MediaSendOptions {
     pub reply_context: Option<ReplyContext>,   // sealed-only
     pub forward_info: Option<ForwardInfo>,     // sealed-only
     pub file_id: Option<String>,               // caller-supplied id (resends)
-    pub app_id: Option<String>,                // per-send application id, every chunk
+    pub app_label: Option<String>,             // per-send app label, every chunk
 }
 ```
 
 Media-transfer counterpart (UniFFI: `send_media_rich`): the rich extras ride
 sealed with the transfer's chunk 0. A caller-supplied `file_id` is how an app
 answers `media_resend_required` after a restart, and that event names the
-transfer's per-send `app_id` when it had one, so an instance serving several
-applications knows which one to ask. The receiver reports the id as
-`FileReceived.app_id`.
+transfer's per-send label when it had one, so an instance serving several
+applications knows which one to ask. The receiver reports the label as
+`FileReceived.app_id` (`app_label` and `app_id` in the event JSON). As on
+`SendMessageOptions`, the option was called `app_id` before 0.35 and the old
+field remains, deprecated.
 
 ```rust
 pub fn send_group_message_with(
@@ -436,10 +454,17 @@ pub struct GroupSendOptions {
     pub reply_to_msg: Option<String>,
     pub content_type: Option<ContentType>,     // sealed-only
     pub media_metadata: Option<MediaMetadata>, // sealed-only
+    pub ephemeral: bool,                       // send once to members with a live link
 }
 ```
 
-Group counterpart. Rich extras seal into the group MLS plaintext only when
+Group counterpart. With `ephemeral`, the send goes once to every member
+holding a live direct link and is never acknowledged or retried: members
+without a link miss it, the call fails with `PeerNotReachable` when no member
+has one, and a reply, a content type or media metadata is refused with
+`InvalidArgument`. Once in a while, and on the first ephemeral send to a group
+after a launch, the send goes out reliable instead so that members who missed
+the others stay in step, and it then returns the ids a reliable send does. Rich extras seal into the group MLS plaintext only when
 *every* other member is known rich-capable (directly or attested by their
 inviter); otherwise the text still sends but the extras drop, surfaced via the
 `GroupRichExtrasDropped` event — the SDK then probes the unknown members'
@@ -648,8 +673,10 @@ MessageReceived {
 }
 ```
 
-Emitted when a message is received. `app_id` is the id the sender stamped:
-its configured one, or the per-send id of a rich send. The engine delivers the
+Emitted when a message is received. `app_id` is the app label the sender
+stamped: its configured `app_label`, or the per-send label of a rich send. The
+Rust field keeps its old name for now; the event JSON carries the value under
+both `app_label` and `app_id`. The engine delivers the
 message whatever it says.
 
 #### MessageDelivered

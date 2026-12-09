@@ -81,7 +81,7 @@ The breaking changes all landed in the **storage-split release**, `v0.17.0` —
 several previously-accepted inputs are now rejected at the boundary. Sections
 1–12 below cover that release and are the ones that can stop your build.
 
-Since `v0.17.0` eleven releases can break a build. `v0.20.0` enables iOS
+Since `v0.17.0` thirteen releases can break a build. `v0.20.0` enables iOS
 autolinking, so a manual `pod 'MeshSdk'` line left in your `Podfile` now fails
 `pod install` — React Native on iOS only; it is a one-line deletion, and
 [§12.1](#121-react-native-ios-delete-your-manual-pod-meshsdk-line-v0200) has the

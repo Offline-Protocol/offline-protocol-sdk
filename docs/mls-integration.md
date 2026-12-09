@@ -493,7 +493,7 @@ protocol.initialize_mls_with_file_stores(
 )
 ```
 
-The account directory comes from the instance's own `app_id` and `profile`,
+The account directory comes from the instance's own `app_label` and `profile`,
 so the caller cannot name one that disagrees with the identity it runs as.
 The call keeps `initialize_mls`'s lifecycle: before `start()`, idempotent,
 and a repeated call opens nothing. Refusals use existing error variants, and

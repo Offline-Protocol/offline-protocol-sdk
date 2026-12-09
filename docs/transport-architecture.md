@@ -203,6 +203,14 @@ transport.
   a listener plus outbound connections to configured or discovered peers
   with the preamble exchange, so two hosts on one network reach each other
   with no radio and no relay
+- Browsers: a page cannot open a TCP socket, so it dials over WebRTC Direct.
+  A native app opens a listener (`openWebrtcDirect` in React Native,
+  `webrtc_direct_open` over the FFI) and shows one code, a page on the same
+  Wi-Fi network or on the phone's hotspot dials it, and the data channel
+  carries the same preamble and the same frames, so the stream fills this
+  slot like any other
+  ([ADR 0039](adr/0039-a-browser-dials-a-native-device-from-a-code.md),
+  [the dial code](spec/stream-framing.md#dialling-a-listener-from-a-browser))
 
 ### Internet (Relay Server)
 
