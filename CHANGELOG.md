@@ -99,6 +99,25 @@ Questions about a release, or about upgrading to one? Ask in the
   waiting for the same neighbour replaces the waiting copy instead of queueing
   another. Wi-Fi Direct also gains the acknowledgement-first ordering
   Bluetooth LE already had. No API or wire change.
+- **A restart no longer replays the retry ladder for a whole backlog of
+  messages nobody can reach**
+  ([#782](https://github.com/Offline-Protocol/offline-protocol-sdk/issues/782)).
+  The retry count lives only in memory, so every restored message started
+  again at one second and climbed 2, 4, 8 s and on, all together: a group
+  with one member away for two days logged over 1,100 resends in the four
+  minutes after a relaunch, and each one handed a copy to the nearest
+  neighbour ahead of live traffic. A resend that no carrier takes now waits at
+  least half the rung its recipient's silence implies (measured from the
+  message's first send, or the recipient's last acknowledgement if that is
+  later, up to `maxDelayMs`), spread across the upper half of the rung by
+  message id so a backlog is not due at one instant. The flush on
+  `start()` and on a reconnect still sends at once, so a restart costs one
+  attempt per message. Fresh messages keep the fast ladder, and so do a
+  recipient some carrier reaches and one that answered recently, including
+  through a neighbour. Nothing changes in the retry count that
+  `message_retrying` reports, and these resends stay unlimited until the
+  outbox lifetime expires them, as documented; the React Native `maxRetries`
+  doc now says so.
 - **A group message sent through the relay keeps its delivery backstop across
   a process death.** A broadcast waiting for the relay's delivery report was
   tracked in memory only, so an app killed inside the report window (up to

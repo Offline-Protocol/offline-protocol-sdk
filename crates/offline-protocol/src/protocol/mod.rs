@@ -490,6 +490,18 @@ pub struct OfflineProtocol {
     /// than persisting this.
     mesh_resend_generations: HashMap<MessageId, MeshResend>,
 
+    /// When each recipient last acknowledged one of our messages, so the age
+    /// floor on a failed resend (`resend_delay_after_failure`) measures how
+    /// long the recipient has been silent rather than how old the message is.
+    /// Without it, a recipient reached through a neighbour that has just
+    /// answered still looks absent (no carrier of ours reaches it), and the
+    /// siblings its receipt brought forward fell straight back to the cap
+    /// after one attempt. In memory only: after a restart there is no receipt
+    /// to read and the floor falls back to the message's age, which is the
+    /// restart case it exists for. Trimmed to recipients with a message
+    /// waiting once it passes the outbox's size (`note_receipt_from`).
+    last_receipt_from: HashMap<String, Instant>,
+
     /// Peers that have presented a control-frame signature over the
     /// freshness-bound payload, so their frames under the older one are
     /// refused.
@@ -1352,6 +1364,7 @@ impl OfflineProtocol {
             coalesced_acks_out: HashMap::new(),
             answered_deliveries: HashMap::new(),
             mesh_resend_generations: HashMap::new(),
+            last_receipt_from: HashMap::new(),
             control_freshness_peers: std::collections::HashSet::new(),
             control_reset_watermark: std::collections::HashMap::new(),
             peer_rich_payload: std::collections::HashSet::new(),
@@ -3058,7 +3071,13 @@ impl OfflineProtocol {
             }
             Err(e) => {
                 self.offer_resend_to_mesh(&message, false);
-                let _ = self.retry_queue.enqueue(message.clone(), attempt_count);
+                // The flush attempt was the one a restart or a reconnect owes
+                // this message; a failure waits out its age's rung, not 1 s
+                // (see `resend_delay_after_failure`).
+                let delay_ms = self.resend_delay_after_failure(&message, attempt_count);
+                let _ =
+                    self.retry_queue
+                        .enqueue_with_delay(message.clone(), attempt_count, delay_ms);
                 debug!(message_id = %message.id, error = %e, "Flush send failed, re-enqueued");
                 None
             }
@@ -4342,10 +4361,16 @@ impl OfflineProtocol {
                 }
                 Err(e) => {
                     self.offer_resend_to_mesh(&entry.message, false);
-                    // Re-enqueue with incremented retry count for backoff
-                    let next_retry_at = self
-                        .retry_queue
-                        .enqueue(entry.message.clone(), entry.retry_count + 1);
+                    // Re-enqueue with incremented retry count for backoff, the
+                    // wait floored by the message's age when no carrier reaches
+                    // its recipient (see `resend_delay_after_failure`).
+                    let next_count = entry.retry_count + 1;
+                    let delay_ms = self.resend_delay_after_failure(&entry.message, next_count);
+                    let next_retry_at = self.retry_queue.enqueue_with_delay(
+                        entry.message.clone(),
+                        next_count,
+                        delay_ms,
+                    );
 
                     if let Some(transport) = forced_transport.or(previous_transport) {
                         self.transport_manager.record_retry_failure(transport);

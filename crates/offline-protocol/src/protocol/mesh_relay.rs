@@ -1701,7 +1701,7 @@ impl MeshRelayGovernor {
     /// and the send budget. It must stay *stable*, which a randomly-seeded
     /// hasher would not be — a second copy of a frame has to pick the same
     /// neighbors, or a retransmission widens its own footprint.
-    fn hash_of(parts: &[&str]) -> u64 {
+    pub(super) fn hash_of(parts: &[&str]) -> u64 {
         let mut hasher = DefaultHasher::new();
         for part in parts {
             part.hash(&mut hasher);

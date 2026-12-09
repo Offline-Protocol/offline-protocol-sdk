@@ -4473,6 +4473,107 @@ impl OfflineProtocol {
         Ok(next_retry_at)
     }
 
+    /// How long a resend that failed waits before the next attempt, for a
+    /// message whose next retry count is `retry_count`.
+    ///
+    /// The invariant: **a message that no carrier reaches waits at least half
+    /// the rung its recipient's silence implies**, so a restart costs it one
+    /// attempt rather than a climb up the whole ladder. The silence is
+    /// measured from the later of the message's first send and the
+    /// recipient's last receipt (`last_receipt_from`). The retry count lives
+    /// only in the retry queue, which a restart empties, and an outbox entry
+    /// is persisted at creation with no count, so without this every launch
+    /// replayed 1 s, 2 s, 4 s, ... for every message in the backlog at once.
+    /// A festival app with one member away for two days logged 1,291 resends
+    /// in the four minutes after a relaunch, about eight rungs for each of
+    /// 170 messages, and each resend handed a copy to the one neighbour over
+    /// Bluetooth, ahead of the chat between the two phones side by side.
+    /// [`RetryConfig::rung_for_age`] turns the age, measured from
+    /// `first_sent_at`, which survives a restart, back into a rung.
+    ///
+    /// The count itself is left alone: it still says how many attempts this
+    /// process made, which is what `MessageRetrying` reports, and only the
+    /// wait follows the silence.
+    ///
+    /// A recipient some carrier reaches keeps the plain ladder: it failed for
+    /// a reason that is not its absence (a full queue, a refused write), and
+    /// the next attempt should come soon. A recipient that answered recently
+    /// keeps it too, through the receipt clock: that is what keeps the receipt
+    /// rule in `schedule_waiting_after_receipt`, which starts a count over
+    /// because the recipient just answered, for a recipient past a neighbour,
+    /// whom no carrier of ours reaches and who would otherwise fall back to
+    /// the cap after one attempt. A message in neither outbox has no age to
+    /// read and keeps the ladder.
+    ///
+    /// Entries whose wait comes from the floor are spread across the upper
+    /// half of it by their id (hence "half" above). A restart fails a whole
+    /// backlog within a few seconds, and at the cap every one of them would
+    /// otherwise be due at the same instant, then again together on every
+    /// later round. The spread is fixed per message, so it does not drift
+    /// back together.
+    ///
+    /// [`RetryConfig::rung_for_age`]: offline_protocol_reliability::RetryConfig::rung_for_age
+    pub(super) fn resend_delay_after_failure(&self, message: &Message, retry_count: u32) -> u64 {
+        let retry = &self.config.reliability.retry;
+        let ladder = retry.delay_for_retry(retry_count);
+        if self.can_reach_recipient(message.recipient.as_str()) {
+            return ladder;
+        }
+        let Some(first_sent_at) = self
+            .outbox
+            .get(&message.id)
+            .or_else(|| self.media_outbox.get(&message.id))
+            .map(|entry| entry.first_sent_at)
+        else {
+            return ladder;
+        };
+        let age_ms = Utc::now()
+            .signed_duration_since(first_sent_at)
+            .num_milliseconds()
+            .max(0) as u64;
+        // Silent since the later of the first send and the last receipt.
+        let silent_ms = self
+            .last_receipt_from
+            .get(message.recipient.as_str())
+            .map_or(age_ms, |at| {
+                age_ms.min(at.elapsed().as_millis().min(u64::MAX as u128) as u64)
+            });
+        let rung = retry.rung_for_age(silent_ms);
+        if rung <= retry_count {
+            return ladder;
+        }
+        let floor = retry.delay_for_retry(rung);
+        let spread = floor / 2;
+        let offset = if spread == 0 {
+            0
+        } else {
+            super::mesh_relay::MeshRelayGovernor::hash_of(&[&message.id.as_str()])
+                % spread.saturating_add(1)
+        };
+        floor.saturating_sub(offset).max(ladder)
+    }
+
+    /// Records that `recipient` just acknowledged one of our messages, which
+    /// restarts the silence the age floor reads
+    /// ([`Self::resend_delay_after_failure`]).
+    ///
+    /// Bounded by the outbox: past its size, entries for recipients with
+    /// nothing waiting are dropped, since only a waiting message reads them.
+    pub(super) fn note_receipt_from(&mut self, recipient: &str) {
+        self.last_receipt_from
+            .insert(recipient.to_string(), Instant::now());
+        if self.last_receipt_from.len() > crate::constants::MAX_OUTBOX_ENTRIES {
+            let waiting: HashSet<&str> = self
+                .outbox
+                .values()
+                .chain(self.media_outbox.values())
+                .map(|entry| entry.message.recipient.as_str())
+                .collect();
+            self.last_receipt_from
+                .retain(|peer, _| waiting.contains(peer.as_str()));
+        }
+    }
+
     /// The mesh offer for a **resend**: the retry queue and both outbox
     /// flushes. A resend asks the same question a first send does, so it gets
     /// the same answer as [`Self::handle_send_success`] and
@@ -6464,6 +6565,7 @@ impl OfflineProtocol {
                         // DORS, so a missing carrier costs routing freedom,
                         // never the re-drive itself.
                         let recipient = entry.message.recipient.as_str().to_string();
+                        self.note_receipt_from(&recipient);
                         if self.dm_unreachable_parks.contains_key(&recipient) {
                             let redrive_via = entry.last_transport.filter(|t| {
                                 self.transport_manager
@@ -6662,6 +6764,10 @@ impl OfflineProtocol {
         // wave. But a message that backed off while the route was gone, or rests
         // edge-driven with no retry entry at all, has no other news of it when
         // the recipient is past a neighbor: no neighbor edge fires for them.
+        //
+        // Noted before scheduling: the siblings it brings forward must not fall back
+        // to the age floor on their first failed attempt.
+        self.note_receipt_from(&recipient);
         if self.dm_unreachable_parks.contains_key(&recipient) {
             self.flush_outbox_for_peer_via(&recipient, redrive_via);
         } else {
