@@ -224,6 +224,9 @@ fn map_data_error(err: DataError) -> Error {
         DataError::InvalidAttachment { reason } => {
             Error::InvalidArgument(format!("invalid attachment: {reason}"))
         }
+        DataError::InvalidAmount { amount } => Error::InvalidArgument(format!(
+            "invalid counter amount {amount}: it must be a finite number"
+        )),
         DataError::OutOfRange { position, length } => Error::InvalidArgument(format!(
             "position {position} is out of range for length {length}"
         )),

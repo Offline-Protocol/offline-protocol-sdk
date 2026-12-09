@@ -76,6 +76,22 @@ Questions about a release, or about upgrading to one? Ask in the
   `ephemeral` in the `sendMessageRich` options and the `meshSendGroupMessage`
   arguments. With no live link the send fails with `SendFailed` and nothing
   was queued. Before, only the browser binding had it.
+- **Replicated documents in the browser.** A web page reaches the same
+  document store every native binding has, as `node.data`
+  ([web bridge W17](docs/bridges/web.md#w17-replicated-documents-are-the-engines-in-the-nodes-own-store)):
+  create, edit, read and remove documents in a space, with maps, lists,
+  text and counters, and attachments fetched from the device that holds
+  them. A space replicates with the phone, the Python host or the other
+  browser it is named after over whichever carriers the page has (WebRTC,
+  Nostr, Web Bluetooth, the tab carrier), with no sync server. Values are
+  the same `{ kind, value }` JSON every binding uses, so a document a page
+  writes reads the same on a phone. Documents are sealed in the node's own
+  OPFS log under its account's key, survive a restart, and arrive with the same
+  `data_changed`, `data_doc_removed` and `data_attachment_*` events.
+  `start({ data: { interest } })` declares which documents the page wants
+  before the engine's first exchange. Stopping the node flushes every open
+  document before its store closes, so an edit is not lost to a `stop()`;
+  closing the page stops it only as a best effort, so flush while editing.
 
 ### Changed
 
@@ -141,6 +157,13 @@ Questions about a release, or about upgrading to one? Ask in the
   first, and the copy came too far behind to decrypt. It now goes one frame per
   member. Only native builds could reach this, and only through the API added
   above.
+- **A counter increment that is not a finite number is refused.** A NaN or an
+  infinity was accepted as an operation, and since a counter is the sum of
+  every increment and none is ever retracted, it replicated to every member
+  of the space and fixed the counter's value there for good. Every binding
+  now gets `InvalidArgument` for it and records nothing. This stops a device
+  creating one; an increment of that kind made by an earlier release is still
+  accepted when it arrives.
 - **A group message sent through the relay keeps its delivery backstop across
   a process death.** A broadcast waiting for the relay's delivery report was
   tracked in memory only, so an app killed inside the report window (up to

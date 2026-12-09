@@ -193,6 +193,13 @@ impl BleFragment {
     }
 }
 
+/// The SHA-256 of `bytes` in the spelling an attachment reference uses: the
+/// `hash` of `{"kind":"attachment","hash":...,"size":...}`.
+#[wasm_bindgen(js_name = dataAttachmentHash)]
+pub fn data_attachment_hash(bytes: &[u8]) -> String {
+    crate::data::attachment_hash(bytes)
+}
+
 /// This application's App tag (8 bytes), which a central compares when a
 /// peripheral presents one instance of the service per SDK application.
 #[wasm_bindgen(js_name = bleAppTag)]
@@ -679,6 +686,304 @@ impl WebEngine {
     #[wasm_bindgen(js_name = serviceSubscribers)]
     pub fn service_subscribers(&self, service_id: Option<String>) -> Result<String, JsError> {
         self.node.service_subscribers(service_id).map_err(js)
+    }
+
+    // ------------------------------------------------------------------
+    // Replicated documents (crate::data). Values cross as the definition's
+    // JSON; lists of names cross as JSON arrays.
+    // ------------------------------------------------------------------
+
+    /// Creates a document, or does nothing if it already exists.
+    #[wasm_bindgen(js_name = dataCreateDoc)]
+    pub fn data_create_doc(&mut self, space_id: &str, doc_id: &str) -> Result<(), JsError> {
+        self.node.data_create_doc(space_id, doc_id).map_err(js)
+    }
+
+    /// Drops this device's copy of a document; the peers keep theirs.
+    #[wasm_bindgen(js_name = dataDeleteDoc)]
+    pub fn data_delete_doc(&mut self, space_id: &str, doc_id: &str) -> Result<(), JsError> {
+        self.node.data_delete_doc(space_id, doc_id).map_err(js)
+    }
+
+    /// Removes a document from every replica of its space.
+    #[wasm_bindgen(js_name = dataRemoveDoc)]
+    pub fn data_remove_doc(&mut self, space_id: &str, doc_id: &str) -> Result<(), JsError> {
+        self.node.data_remove_doc(space_id, doc_id).map_err(js)
+    }
+
+    /// Removes every document of a space from every replica of it.
+    #[wasm_bindgen(js_name = dataRemoveSpace)]
+    pub fn data_remove_space(&mut self, space_id: &str) -> Result<(), JsError> {
+        self.node.data_remove_space(space_id).map_err(js)
+    }
+
+    /// The documents this device wants from its peers in one space;
+    /// `patterns_json` is a JSON array of names, each optionally ending in
+    /// `*`.
+    #[wasm_bindgen(js_name = dataSetInterest)]
+    pub fn data_set_interest(
+        &mut self,
+        space_id: &str,
+        patterns_json: &str,
+    ) -> Result<(), JsError> {
+        let patterns: Vec<String> = serde_json::from_str(patterns_json)
+            .map_err(|e| JsError::new(&format!("patterns must be a JSON array of strings: {e}")))?;
+        self.node.data_set_interest(space_id, patterns).map_err(js)
+    }
+
+    /// The documents in a space, as a JSON array.
+    #[wasm_bindgen(js_name = dataListDocs)]
+    pub fn data_list_docs(&mut self, space_id: &str) -> Result<String, JsError> {
+        self.node.data_list_docs(space_id).map_err(js)
+    }
+
+    /// Every space the store knows of, as a JSON array.
+    #[wasm_bindgen(js_name = dataListSpaces)]
+    pub fn data_list_spaces(&mut self) -> Result<String, JsError> {
+        self.node.data_list_spaces().map_err(js)
+    }
+
+    /// Sets a key in a map collection; `value_json` is a data value.
+    #[wasm_bindgen(js_name = dataMapSet)]
+    pub fn data_map_set(
+        &mut self,
+        space_id: &str,
+        doc_id: &str,
+        collection: &str,
+        key: &str,
+        value_json: &str,
+    ) -> Result<(), JsError> {
+        self.node
+            .data_map_set(space_id, doc_id, collection, key, value_json)
+            .map_err(js)
+    }
+
+    /// Removes a key from a map collection.
+    #[wasm_bindgen(js_name = dataMapDelete)]
+    pub fn data_map_delete(
+        &mut self,
+        space_id: &str,
+        doc_id: &str,
+        collection: &str,
+        key: &str,
+    ) -> Result<(), JsError> {
+        self.node
+            .data_map_delete(space_id, doc_id, collection, key)
+            .map_err(js)
+    }
+
+    /// A key's value as JSON, or `undefined` when the key is absent.
+    #[wasm_bindgen(js_name = dataMapGetJson)]
+    pub fn data_map_get_json(
+        &mut self,
+        space_id: &str,
+        doc_id: &str,
+        collection: &str,
+        key: &str,
+    ) -> Result<Option<String>, JsError> {
+        self.node
+            .data_map_get_json(space_id, doc_id, collection, key)
+            .map_err(js)
+    }
+
+    /// Appends to a list collection; `value_json` is a data value.
+    #[wasm_bindgen(js_name = dataListPush)]
+    pub fn data_list_push(
+        &mut self,
+        space_id: &str,
+        doc_id: &str,
+        collection: &str,
+        value_json: &str,
+    ) -> Result<(), JsError> {
+        self.node
+            .data_list_push(space_id, doc_id, collection, value_json)
+            .map_err(js)
+    }
+
+    /// Deletes `count` entries of a list collection from `index`.
+    #[wasm_bindgen(js_name = dataListDelete)]
+    pub fn data_list_delete(
+        &mut self,
+        space_id: &str,
+        doc_id: &str,
+        collection: &str,
+        index: u32,
+        count: u32,
+    ) -> Result<(), JsError> {
+        self.node
+            .data_list_delete(space_id, doc_id, collection, index, count)
+            .map_err(js)
+    }
+
+    /// The number of entries in a list collection.
+    #[wasm_bindgen(js_name = dataListLen)]
+    pub fn data_list_len(
+        &mut self,
+        space_id: &str,
+        doc_id: &str,
+        collection: &str,
+    ) -> Result<u32, JsError> {
+        self.node
+            .data_list_len(space_id, doc_id, collection)
+            .map_err(js)
+    }
+
+    /// Inserts into a text collection at a character offset.
+    #[wasm_bindgen(js_name = dataTextInsert)]
+    pub fn data_text_insert(
+        &mut self,
+        space_id: &str,
+        doc_id: &str,
+        collection: &str,
+        position: u32,
+        text: &str,
+    ) -> Result<(), JsError> {
+        self.node
+            .data_text_insert(space_id, doc_id, collection, position, text)
+            .map_err(js)
+    }
+
+    /// Deletes `count` characters of a text collection from `position`.
+    #[wasm_bindgen(js_name = dataTextDelete)]
+    pub fn data_text_delete(
+        &mut self,
+        space_id: &str,
+        doc_id: &str,
+        collection: &str,
+        position: u32,
+        count: u32,
+    ) -> Result<(), JsError> {
+        self.node
+            .data_text_delete(space_id, doc_id, collection, position, count)
+            .map_err(js)
+    }
+
+    /// The contents of a text collection.
+    #[wasm_bindgen(js_name = dataTextValue)]
+    pub fn data_text_value(
+        &mut self,
+        space_id: &str,
+        doc_id: &str,
+        collection: &str,
+    ) -> Result<String, JsError> {
+        self.node
+            .data_text_value(space_id, doc_id, collection)
+            .map_err(js)
+    }
+
+    /// Adds to a counter collection; a negative amount subtracts.
+    #[wasm_bindgen(js_name = dataCounterIncrement)]
+    pub fn data_counter_increment(
+        &mut self,
+        space_id: &str,
+        doc_id: &str,
+        collection: &str,
+        amount: f64,
+    ) -> Result<(), JsError> {
+        self.node
+            .data_counter_increment(space_id, doc_id, collection, amount)
+            .map_err(js)
+    }
+
+    /// The value of a counter collection.
+    #[wasm_bindgen(js_name = dataCounterValue)]
+    pub fn data_counter_value(
+        &mut self,
+        space_id: &str,
+        doc_id: &str,
+        collection: &str,
+    ) -> Result<f64, JsError> {
+        self.node
+            .data_counter_value(space_id, doc_id, collection)
+            .map_err(js)
+    }
+
+    /// The document's current state as plain JSON.
+    #[wasm_bindgen(js_name = dataDocJson)]
+    pub fn data_doc_json(&mut self, space_id: &str, doc_id: &str) -> Result<String, JsError> {
+        self.node.data_doc_json(space_id, doc_id).map_err(js)
+    }
+
+    /// The document's full history, engine-encoded.
+    #[wasm_bindgen(js_name = dataExportRaw)]
+    pub fn data_export_raw(&mut self, space_id: &str, doc_id: &str) -> Result<Vec<u8>, JsError> {
+        self.node.data_export_raw(space_id, doc_id).map_err(js)
+    }
+
+    /// Persists a document's pending edits and pushes them to its space.
+    #[wasm_bindgen(js_name = dataFlush)]
+    pub fn data_flush(&mut self, space_id: &str, doc_id: &str) -> Result<(), JsError> {
+        self.node.data_flush(space_id, doc_id).map_err(js)
+    }
+
+    /// Persists every open document's pending edits.
+    #[wasm_bindgen(js_name = dataFlushAll)]
+    pub fn data_flush_all(&mut self) -> Result<(), JsError> {
+        self.node.data_flush_all().map_err(js)
+    }
+
+    /// The compacted size of a document, in bytes. A number rather than a
+    /// `u64`, which would cross as a BigInt: a document is capped far below
+    /// 2^53 bytes.
+    #[wasm_bindgen(js_name = dataDocSize)]
+    pub fn data_doc_size(&mut self, space_id: &str, doc_id: &str) -> Result<f64, JsError> {
+        self.node
+            .data_doc_size(space_id, doc_id)
+            .map(|size| size as f64)
+            .map_err(js)
+    }
+
+    /// Deletes every record the data layer owns on this device.
+    #[wasm_bindgen(js_name = dataWipeAll)]
+    pub fn data_wipe_all(&mut self) -> Result<(), JsError> {
+        self.node.data_wipe_all().map_err(js)
+    }
+
+    /// Asks the peer a 1:1 space is named after for an attachment's bytes.
+    #[wasm_bindgen(js_name = dataFetchAttachment)]
+    pub fn data_fetch_attachment(&mut self, space_id: &str, hash: &str) -> Result<(), JsError> {
+        self.node.data_fetch_attachment(space_id, hash).map_err(js)
+    }
+
+    /// Asks one member of a group space for an attachment's bytes.
+    #[wasm_bindgen(js_name = dataFetchAttachmentFrom)]
+    pub fn data_fetch_attachment_from(
+        &mut self,
+        space_id: &str,
+        peer_id: &str,
+        hash: &str,
+    ) -> Result<(), JsError> {
+        self.node
+            .data_fetch_attachment_from(space_id, peer_id, hash)
+            .map_err(js)
+    }
+
+    /// Answers a peer's request with the bytes; refuses bytes that do not
+    /// hash to `hash`.
+    #[wasm_bindgen(js_name = dataProvideAttachment)]
+    pub fn data_provide_attachment(
+        &mut self,
+        space_id: &str,
+        peer_id: &str,
+        hash: &str,
+        data: &[u8],
+    ) -> Result<(), JsError> {
+        self.node
+            .data_provide_attachment(space_id, peer_id, hash, data.to_vec())
+            .map_err(js)
+    }
+
+    /// Tells a peer its request will not be answered.
+    #[wasm_bindgen(js_name = dataDeclineAttachment)]
+    pub fn data_decline_attachment(
+        &mut self,
+        space_id: &str,
+        peer_id: &str,
+        hash: &str,
+    ) -> Result<(), JsError> {
+        self.node
+            .data_decline_attachment(space_id, peer_id, hash)
+            .map_err(js)
     }
 
     /// Sends to a group; returns the per-member message ids as JSON.

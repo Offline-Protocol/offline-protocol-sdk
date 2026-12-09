@@ -32,6 +32,8 @@ export interface StartOptions {
   nostr?: NostrOptions;
   /** The Bluetooth LE slot, driven by a BluetoothCarrier on this page (W14). */
   ble?: boolean;
+  /** Replicated documents (W17). The layer is always on; this tunes it. */
+  data?: DataOptions;
   /** Where worker.js is served, if not beside this module. */
   workerUrl?: string | URL;
   /**
@@ -65,6 +67,145 @@ export interface NostrOptions {
    */
   usernameDiscovery?: boolean;
 }
+
+export interface DataOptions {
+  /**
+   * The documents this device wants in each space, declared before the
+   * engine's start-up exchange: names, each optionally ending in `*`; `["*"]`
+   * (the default) is everything and `[]` nothing, at most 32 per space. Not
+   * persisted, so declare it at every start. A refused pattern rejects the
+   * start.
+   */
+  interest?: Record<string, string[]>;
+}
+
+/**
+ * A document value, in the JSON every binding writes and reads: a value a
+ * page writes reads the same on a phone. An attachment is a reference; its
+ * bytes never enter the document.
+ */
+export type DataValue =
+  | { kind: "null" }
+  | { kind: "bool"; value: boolean }
+  /**
+   * A 64-bit integer on every other binding, but a JavaScript number here:
+   * one beyond ±2^53 (`Number.MAX_SAFE_INTEGER`) reads back rounded, and a
+   * page that writes it back replicates the rounded value.
+   */
+  | { kind: "int"; value: number }
+  | { kind: "float"; value: number }
+  | { kind: "text"; value: string }
+  /**
+   * Read back as an array of byte values; written as one, or as any typed
+   * array, DataView or ArrayBuffer, which is written as its bytes.
+   */
+  | { kind: "bytes"; value: number[] | BufferSource }
+  | {
+      kind: "attachment";
+      /** Lowercase hex SHA-256 of the blob, from `attachmentHash`. */
+      hash: string;
+      /** Length of the blob in bytes. Non-zero. */
+      size: number;
+      /** Display name, if the writer had one. Never treat it as a path. */
+      name?: string;
+      /** Media type, if the writer knew it. */
+      mime?: string;
+    };
+
+/**
+ * Replicated documents (W17), reached as `node.data`. A space is the MLS
+ * scope it is named for: a 1:1 peer's address, or a group's id. The engine
+ * derives it on both ends, so a document written in a phone's address
+ * arrives on the phone in this page's address. Documents are sealed in the
+ * node's own store, and replicate over every carrier the node has.
+ *
+ * Edits are neither durable nor replicated until `flush` (stopping the node
+ * flushes every open document). Flush on a short throttle while a person
+ * edits, at most about twice a second, and once when editing stops.
+ *
+ * Changes arrive as `data_changed`, removals as `data_doc_removed`, and
+ * attachment traffic as `data_attachment_requested`,
+ * `data_attachment_received` and `data_attachment_unavailable` events on the
+ * node, carrying the engine's JSON (see `DataEvent`).
+ */
+export interface DataStore {
+  /** Creates a document, or does nothing if it already exists. */
+  createDoc(spaceId: string, docId: string): Promise<void>;
+  /** Drops this device's copy; the peers keep theirs and refill it. */
+  deleteDoc(spaceId: string, docId: string): Promise<void>;
+  /**
+   * Removes a document from every replica of its space. An edit made
+   * concurrently wins, and returns as `data_changed`. Give new content a
+   * fresh name.
+   */
+  removeDoc(spaceId: string, docId: string): Promise<void>;
+  /** Removes every document of a space from every replica of it. */
+  removeSpace(spaceId: string): Promise<void>;
+  /**
+   * The documents this device wants in a space. Narrowing deletes nothing
+   * held; widening asks the peers. Prefer `start({ data: { interest } })`.
+   */
+  setInterest(spaceId: string, patterns: string[]): Promise<void>;
+  listDocs(spaceId: string): Promise<string[]>;
+  listSpaces(): Promise<string[]>;
+  mapSet(spaceId: string, docId: string, collection: string, key: string, value: DataValue): Promise<void>;
+  mapDelete(spaceId: string, docId: string, collection: string, key: string): Promise<void>;
+  /** The value, or null when the key is absent. */
+  mapGet(spaceId: string, docId: string, collection: string, key: string): Promise<DataValue | null>;
+  listPush(spaceId: string, docId: string, collection: string, value: DataValue): Promise<void>;
+  listDelete(spaceId: string, docId: string, collection: string, index: number, count: number): Promise<void>;
+  listLength(spaceId: string, docId: string, collection: string): Promise<number>;
+  /** `position` is a character offset, not a byte offset. */
+  textInsert(spaceId: string, docId: string, collection: string, position: number, text: string): Promise<void>;
+  textDelete(spaceId: string, docId: string, collection: string, position: number, count: number): Promise<void>;
+  textValue(spaceId: string, docId: string, collection: string): Promise<string>;
+  /** A negative amount subtracts. */
+  counterIncrement(spaceId: string, docId: string, collection: string, amount: number): Promise<void>;
+  counterValue(spaceId: string, docId: string, collection: string): Promise<number>;
+  /** The document's state as plain JSON. */
+  docJson(spaceId: string, docId: string): Promise<unknown>;
+  /** The document's full history, engine-encoded. */
+  exportRaw(spaceId: string, docId: string): Promise<Uint8Array>;
+  /** Persists a document's pending edits and pushes them to its space. */
+  flush(spaceId: string, docId: string): Promise<void>;
+  flushAll(): Promise<void>;
+  /** The compacted size of a document, in bytes. */
+  docSize(spaceId: string, docId: string): Promise<number>;
+  /**
+   * Deletes every record the data layer owns on this device. Records no
+   * removal, so a peer that holds a document hands it back; `removeSpace`
+   * clears the room.
+   */
+  wipeAll(): Promise<void>;
+  /** The hash an attachment reference names these bytes by. */
+  attachmentHash(bytes: BufferSource): Promise<string>;
+  /** Asks the peer a 1:1 space is named after for a reference's bytes. */
+  fetchAttachment(spaceId: string, hash: string): Promise<void>;
+  /** Asks one member of a group space for a reference's bytes (at most 1 MiB). */
+  fetchAttachmentFrom(spaceId: string, peerId: string, hash: string): Promise<void>;
+  /** Answers `data_attachment_requested`; rejects bytes that do not hash to `hash`. */
+  provideAttachment(spaceId: string, peerId: string, hash: string, bytes: BufferSource): Promise<void>;
+  /** Answers `data_attachment_requested` with a refusal. */
+  declineAttachment(spaceId: string, peerId: string, hash: string): Promise<void>;
+}
+
+/** The data layer's events, as the engine emits them. */
+export type DataEvent =
+  | { type: "data_changed"; space_id: string; doc_id: string; delta_bytes: number }
+  | { type: "data_doc_removed"; space_id: string; doc_id: string; by: "local" | "peer" }
+  | {
+      type: "data_doc_size_warning";
+      space_id: string;
+      doc_id: string;
+      compacted_bytes: number;
+      cap_bytes: number;
+    }
+  | { type: "data_attachment_requested"; space_id: string; peer_id: string; hash: string }
+  /** `data` is the blob, base64, already checked against `hash`. */
+  | { type: "data_attachment_received"; space_id: string; peer_id: string; hash: string; data: string }
+  /** `reason`: declined, timeout, evicted, hash_mismatch, peer_gone, or a transfer failure. */
+  | { type: "data_attachment_unavailable"; space_id: string; peer_id: string; hash: string; reason: string }
+  | { type: "data_doc_unsyncable"; space_id: string; doc_id: string; bytes: number; reason: string };
 
 /** Where `establishSecureSession` left a session. */
 export type SessionStart = "created" | "existing" | "pending";
@@ -136,6 +277,8 @@ export interface PageCarrier {
 export class OfflineNode extends EventTarget {
   /** This device's `off1…` address. */
   readonly address: string;
+  /** Replicated documents (W17). */
+  readonly data: DataStore;
   static start(options: StartOptions): Promise<OfflineNode>;
   /**
    * `ephemeral` sends once over the live link, never acknowledged or

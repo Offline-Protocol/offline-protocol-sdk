@@ -6,14 +6,14 @@ use std::time::Duration;
 use crate::log_store::{Category, LogStore, MemoryFile, STORE_KEY_BYTES};
 use crate::node::{LinkId, Node, MAX_LINKS};
 
-struct Peer {
-    node: Node,
-    link: LinkId,
-    events: Vec<serde_json::Value>,
-    address: String,
+pub(crate) struct Peer {
+    pub(crate) node: Node,
+    pub(crate) link: LinkId,
+    pub(crate) events: Vec<serde_json::Value>,
+    pub(crate) address: String,
 }
 
-fn peer(profile: &str) -> Peer {
+pub(crate) fn peer(profile: &str) -> Peer {
     let mut node = Node::new("web-test", profile).expect("node");
     let address = node.initialize().expect("initialize");
     node.start().expect("start");
@@ -29,7 +29,11 @@ fn peer(profile: &str) -> Peer {
 /// Moves every queued frame across, ticks both engines, and collects events,
 /// until `done` holds or the deadline passes. Real time passes between ticks
 /// because the engine's acknowledgement and retry timers are wall-clock.
-fn run_until(a: &mut Peer, b: &mut Peer, mut done: impl FnMut(&Peer, &Peer) -> bool) -> bool {
+pub(crate) fn run_until(
+    a: &mut Peer,
+    b: &mut Peer,
+    mut done: impl FnMut(&Peer, &Peer) -> bool,
+) -> bool {
     for _ in 0..400 {
         while let Some((link, data)) = a.node.next_outbound() {
             assert_eq!(link, a.link);
@@ -55,7 +59,7 @@ fn run_until(a: &mut Peer, b: &mut Peer, mut done: impl FnMut(&Peer, &Peer) -> b
     false
 }
 
-fn saw(p: &Peer, kind: &str, field: &str, value: &str) -> bool {
+pub(crate) fn saw(p: &Peer, kind: &str, field: &str, value: &str) -> bool {
     p.events
         .iter()
         .any(|e| e["type"] == kind && e[field] == value)
@@ -996,20 +1000,20 @@ fn the_host_remembers_a_session_as_long_as_its_offer_is_fresh() {
 }
 
 /// The files of one node's two logs, kept across a restart.
-struct Disk {
-    mls: (MemoryFile, MemoryFile),
-    state: (MemoryFile, MemoryFile),
+pub(crate) struct Disk {
+    pub(crate) mls: (MemoryFile, MemoryFile),
+    pub(crate) state: (MemoryFile, MemoryFile),
 }
 
 impl Disk {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             mls: Default::default(),
             state: Default::default(),
         }
     }
 
-    fn boot(&self, profile: &str) -> Peer {
+    pub(crate) fn boot(&self, profile: &str) -> Peer {
         self.boot_measured(profile).0
     }
 

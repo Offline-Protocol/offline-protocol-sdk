@@ -33,6 +33,183 @@ function resolveAppLabel(rawAppLabel, rawAppId) {
   return label;
 }
 
+/// A value as the definition's JSON text, for the engine to decode. The one
+/// liberty taken: a `bytes` value may be any typed array, a DataView or an
+/// ArrayBuffer, written as the array of its bytes the definition names, the
+/// rule the worker applies to attachment bytes. JSON.stringify would write a
+/// typed array as an object keyed by index and an ArrayBuffer as `{}`, and
+/// `Array.from` copies a view's elements rather than its bytes: a DataView,
+/// which has none, would cross as an empty value with no error.
+function valueJson(value) {
+  return JSON.stringify(value, (_, v) => {
+    if (v instanceof ArrayBuffer) return Array.from(new Uint8Array(v));
+    if (ArrayBuffer.isView(v)) return Array.from(new Uint8Array(v.buffer, v.byteOffset, v.byteLength));
+    return v;
+  });
+}
+
+/// Replicated documents (W17): `node.data`. A space is the MLS scope it is
+/// named for, a 1:1 peer's address or a group's id, and the engine derives
+/// it on both ends, so a document a page writes in a phone's address
+/// arrives on the phone in the page's. Values are the definition's
+/// `{ kind, value }` objects, or `{ kind: "attachment", hash, size, name?,
+/// mime? }`, and read back the same on every binding. Edits are neither
+/// durable nor replicated until `flush`: flush on a short throttle while a
+/// person edits (at most about twice a second) and when editing stops.
+/// Stopping the node flushes every open document. Changes and attachment
+/// traffic arrive as `data_*` events on the node.
+class DataStore {
+  #call;
+
+  constructor(call) {
+    this.#call = call;
+  }
+
+  /// Creates a document, or does nothing if it already exists.
+  createDoc(spaceId, docId) {
+    return this.#call("dataCreateDoc", { spaceId, docId });
+  }
+
+  /// Drops this device's copy; the peers keep theirs and the next exchange
+  /// refills it. `removeDoc` removes it from the room.
+  deleteDoc(spaceId, docId) {
+    return this.#call("dataDeleteDoc", { spaceId, docId });
+  }
+
+  /// Removes a document from every replica of its space. A concurrent edit
+  /// wins, and comes back as `data_changed`.
+  removeDoc(spaceId, docId) {
+    return this.#call("dataRemoveDoc", { spaceId, docId });
+  }
+
+  removeSpace(spaceId) {
+    return this.#call("dataRemoveSpace", { spaceId });
+  }
+
+  /// The documents this device wants in a space: names, each optionally
+  /// ending in "*". Not persisted; `start({ data: { interest } })` declares
+  /// it before the engine's start-up exchange.
+  setInterest(spaceId, patterns) {
+    return this.#call("dataSetInterest", { spaceId, patterns });
+  }
+
+  listDocs(spaceId) {
+    return this.#call("dataListDocs", { spaceId });
+  }
+
+  listSpaces() {
+    return this.#call("dataListSpaces");
+  }
+
+  mapSet(spaceId, docId, collection, key, value) {
+    return this.#call("dataMapSet", { spaceId, docId, collection, key, value: valueJson(value) });
+  }
+
+  mapDelete(spaceId, docId, collection, key) {
+    return this.#call("dataMapDelete", { spaceId, docId, collection, key });
+  }
+
+  /// The value, or null when the key is absent.
+  mapGet(spaceId, docId, collection, key) {
+    return this.#call("dataMapGet", { spaceId, docId, collection, key });
+  }
+
+  listPush(spaceId, docId, collection, value) {
+    return this.#call("dataListPush", { spaceId, docId, collection, value: valueJson(value) });
+  }
+
+  listDelete(spaceId, docId, collection, index, count) {
+    return this.#call("dataListDelete", { spaceId, docId, collection, index, count });
+  }
+
+  listLength(spaceId, docId, collection) {
+    return this.#call("dataListLength", { spaceId, docId, collection });
+  }
+
+  /// `position` is a character offset, not a byte offset.
+  textInsert(spaceId, docId, collection, position, text) {
+    return this.#call("dataTextInsert", { spaceId, docId, collection, position, text });
+  }
+
+  textDelete(spaceId, docId, collection, position, count) {
+    return this.#call("dataTextDelete", { spaceId, docId, collection, position, count });
+  }
+
+  textValue(spaceId, docId, collection) {
+    return this.#call("dataTextValue", { spaceId, docId, collection });
+  }
+
+  counterIncrement(spaceId, docId, collection, amount) {
+    return this.#call("dataCounterIncrement", { spaceId, docId, collection, amount });
+  }
+
+  counterValue(spaceId, docId, collection) {
+    return this.#call("dataCounterValue", { spaceId, docId, collection });
+  }
+
+  /// The document's state as plain JSON: the half of the escape hatch that
+  /// needs no SDK to read.
+  docJson(spaceId, docId) {
+    return this.#call("dataDocJson", { spaceId, docId });
+  }
+
+  /// The document's full history, engine-encoded, as a Uint8Array.
+  exportRaw(spaceId, docId) {
+    return this.#call("dataExportRaw", { spaceId, docId });
+  }
+
+  /// Persists the document's pending edits and pushes them to its space.
+  flush(spaceId, docId) {
+    return this.#call("dataFlush", { spaceId, docId });
+  }
+
+  flushAll() {
+    return this.#call("dataFlushAll");
+  }
+
+  /// The compacted size of a document, in bytes.
+  docSize(spaceId, docId) {
+    return this.#call("dataDocSize", { spaceId, docId });
+  }
+
+  /// Deletes every record the data layer owns on this device. It records no
+  /// removal: a peer that holds a document hands it back. `removeSpace`
+  /// clears the room.
+  wipeAll() {
+    return this.#call("dataWipeAll");
+  }
+
+  /// The hash an attachment reference names `bytes` by. Compute it here: two
+  /// spellings of one address are two addresses.
+  attachmentHash(bytes) {
+    return this.#call("dataAttachmentHash", { bytes });
+  }
+
+  /// Asks the peer a 1:1 space is named after for a reference's bytes. The
+  /// answer is `data_attachment_received` (the bytes in `data`, base64) or
+  /// `data_attachment_unavailable`.
+  fetchAttachment(spaceId, hash) {
+    return this.#call("dataFetchAttachment", { spaceId, hash });
+  }
+
+  /// Asks one member of a group space; at most 1 MiB.
+  fetchAttachmentFrom(spaceId, peerId, hash) {
+    return this.#call("dataFetchAttachmentFrom", { spaceId, peerId, hash });
+  }
+
+  /// Answers `data_attachment_requested` with the bytes, which must hash to
+  /// `hash`. The application holds blobs; the SDK keeps no copy.
+  provideAttachment(spaceId, peerId, hash, bytes) {
+    return this.#call("dataProvideAttachment", { spaceId, peerId, hash, bytes });
+  }
+
+  /// Answers `data_attachment_requested` with a refusal, so the asker is not
+  /// left waiting out a timeout.
+  declineAttachment(spaceId, peerId, hash) {
+    return this.#call("dataDeclineAttachment", { spaceId, peerId, hash });
+  }
+}
+
 export class OfflineNode extends EventTarget {
   #worker;
   #next = 1;
@@ -67,6 +244,7 @@ export class OfflineNode extends EventTarget {
     };
     this.#worker.onmessageerror = () => this.#fail("the node's worker sent an unreadable message");
     this.address = null;
+    this.data = new DataStore((op, args) => this.#call(op, args));
   }
 
   /// Starts a node in a new module worker and resolves once it has an address.
@@ -85,6 +263,10 @@ export class OfflineNode extends EventTarget {
   /// `ble: true` adds the Bluetooth LE slot, which a BluetoothCarrier on this
   /// page drives over Web Bluetooth (W14): Chromium only, as a central.
   ///
+  /// `data: { interest: { [spaceId]: patterns } }` declares which documents
+  /// this device wants in each space before the engine's start-up exchange
+  /// (see `node.data.setInterest`); a refused pattern rejects the start.
+  ///
   /// `signal` aborts a start that has not finished: its worker ends, and with
   /// it the account's lock or its place in the queue for one (W8), and the
   /// start rejects with the signal's reason. A start left to finish would
@@ -97,6 +279,7 @@ export class OfflineNode extends EventTarget {
     tabs = true,
     nostr,
     ble = false,
+    data,
     workerUrl,
     wasm,
     signal,
@@ -104,6 +287,13 @@ export class OfflineNode extends EventTarget {
     const appId = resolveAppLabel(appLabel, oldAppId);
     signal?.throwIfAborted();
     if (nostr !== undefined) checkRelays(nostr?.relays);
+    const interest = data?.interest;
+    // A Map or an array would spread to no spaces or to spaces named "0",
+    // "1", ...: the start would succeed with the real space unnarrowed,
+    // which is the whole-space replication a refused pattern prevents.
+    if (interest !== undefined && (interest === null || Object.getPrototypeOf(interest) !== Object.prototype)) {
+      throw new TypeError("data.interest must be a plain object of space id to an array of patterns");
+    }
     if (storage === "durable") {
       // Best effort: without it the browser may evict the origin's files
       // under storage pressure, identity included. Never awaited: Firefox
@@ -126,6 +316,7 @@ export class OfflineNode extends EventTarget {
         instance,
         wasm,
         ble: Boolean(ble),
+        data: interest === undefined ? undefined : { interest: { ...interest } },
         // The worker applies the defaults; it is the one place that does.
         nostr:
           nostr === undefined
@@ -432,7 +623,8 @@ export class OfflineNode extends EventTarget {
   /// Ends the worker at once, without stopping the engine: what a crash or a
   /// killed tab does. Everything the engine had acknowledged is durable, so
   /// starting a node again with the same `appLabel` and `profile` is the same
-  /// device. The tab carrier's other ends are told now, as the worker can no
+  /// device; a document edit not yet flushed is lost, as it is in a crash
+  /// (W17). The tab carrier's other ends are told now, as the worker can no
   /// longer tell them.
   terminate() {
     this.#fail("the node was terminated");

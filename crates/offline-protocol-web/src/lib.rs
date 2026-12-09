@@ -15,6 +15,8 @@
 //! relays the application names. [`nearby`] lets the browsers behind one
 //! network address find each other there. [`ble_host`] drives the
 //! Bluetooth LE slot from a page that is a GATT central over Web Bluetooth.
+//! [`data`] reaches the engine's replicated documents, which live in the
+//! node's own sealed store and replicate over whichever carriers it has.
 //!
 //! The crate also builds on every host, so the workspace's lint, docs and test
 //! runs cover it: everything below the bindings is plain Rust, and the tests
@@ -25,6 +27,7 @@
 
 pub mod bindings;
 pub mod ble_host;
+pub mod data;
 pub mod log_store;
 pub mod memory_store;
 pub mod nearby;
@@ -35,6 +38,8 @@ pub mod signal;
 
 #[cfg(test)]
 mod ble_tests;
+#[cfg(test)]
+mod data_tests;
 #[cfg(test)]
 mod nostr_tests;
 #[cfg(test)]

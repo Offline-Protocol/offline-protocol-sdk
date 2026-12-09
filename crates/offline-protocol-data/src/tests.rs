@@ -290,6 +290,26 @@ fn text_positions_outside_the_collection_are_refused() {
 }
 
 #[test]
+fn a_counter_amount_that_is_not_finite_is_refused_and_records_nothing() {
+    let mut doc = DataDoc::new();
+    doc.counter_increment("visits", 2.0).expect("increment");
+    doc.commit().expect("commit").expect("a change");
+
+    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let err = doc.counter_increment("visits", bad).expect_err("refused");
+        assert!(
+            matches!(err, DataError::InvalidAmount { .. }),
+            "got {err:?}"
+        );
+    }
+    assert!(
+        doc.commit().expect("commit").is_none(),
+        "no operation recorded"
+    );
+    assert_eq!(doc.counter_value("visits").expect("value"), 2.0);
+}
+
+#[test]
 fn names_that_would_break_a_record_key_are_refused() {
     for bad in ["", "a/b", "../etc", "with space", &"x".repeat(129)] {
         assert!(
