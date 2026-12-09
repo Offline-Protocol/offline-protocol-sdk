@@ -1,7 +1,7 @@
 # Upgrading
 
 Everything an application team has to change to move off `v0.16.x` and onto the
-current `v0.34.x` line.
+current `v0.35.x` line.
 
 > **New integrator?** You probably do not need this file yet. Use the
 > [integrator map](integrator-map.md) to pick a platform and a quick start.
@@ -15,19 +15,19 @@ Use this table to **limit** what you read. The sections below are complete;
 most upgrades only need a subset plus the version-tagged sections in the
 introduction (v0.20.0, v0.21.0, …).
 
-**Current SDK line documented here:** `v0.34.x` (see [CHANGELOG](../CHANGELOG.md)).
+**Current SDK line documented here:** `v0.35.x` (see [CHANGELOG](../CHANGELOG.md)).
 
 ### By where you are today
 
 | You are on… | Goal | Read (in order) | Skip unless noted |
 |-------------|------|-----------------|-------------------|
 | **No SDK yet** | Integrate fresh | [integrator-map.md](integrator-map.md), platform guide in that map | This file |
-| **`v0.16.x` or earlier** | Reach `v0.34.x` | [§0](#0-before-you-ship-downgrade-is-not-a-rollback), [§1–§13](#1-initialize_mls-now-takes-two-storage-providers) (including §11.1–§11.3 and §12.1), then §14–§32 | Nothing |
-| **`v0.17.x`–`v0.19.x`** | Reach `v0.34.x` | [§0](#0-before-you-ship-downgrade-is-not-a-rollback), then every section tagged above your version: [Logging out and switching accounts](#logging-out-and-switching-accounts) in §10 (`v0.18.2`), §1.10 and §1.11 (`v0.19.0`), §11.1 (`v0.20.1`), §11.2 (`v0.21.0`), §11.3 (`v0.22.0`), §12.1 (`v0.20.0`, React Native iOS), §14–§32 | The rest of §1–§13 (the `v0.17.0` storage split) |
-| **`v0.20.x`–`v0.22.x`** | Reach `v0.34.x` | [§0](#0-before-you-ship-downgrade-is-not-a-rollback), then every section tagged above your version: §11.1 (`v0.20.1`), §11.2 (`v0.21.0`), §11.3 (`v0.22.0`), §14 (`v0.21.0`), §15–§32 | §1–§13 apart from those; §12.1 (`v0.20.0`) |
-| **`v0.23.x`–`v0.26.x`** | Reach `v0.34.x` | [§0](#0-before-you-ship-downgrade-is-not-a-rollback), then every section tagged above your version: §17 (`v0.24.0`), §18 (`v0.24.1`), §19 (`v0.25.0`), §20 and §21 (`v0.26.0`), §22–§32 | §1–§16 |
-| **`v0.27.x`–`v0.33.x`** | Reach `v0.34.x` | [§0](#0-before-you-ship-downgrade-is-not-a-rollback), then every section tagged above your version: §26 (`v0.28.0`), §27 (`v0.29.0`), §28 (`v0.30.0`), §29 (`v0.31.0`), §30 (`v0.32.0`), §31 (`v0.33.0`), [§32](#32-behaviour-that-changes-without-a-compile-error-v0340) (`v0.34.0`) | §1–§25 |
-| **`v0.34.x`** | Patch bump within series | [CHANGELOG](../CHANGELOG.md) `[Unreleased]` and the matching subsection in §32 only if the release note points here | Rest of this file |
+| **`v0.16.x` or earlier** | Reach `v0.35.x` | [§0](#0-before-you-ship-downgrade-is-not-a-rollback), [§1–§13](#1-initialize_mls-now-takes-two-storage-providers) (including §11.1–§11.3 and §12.1), then §14–§35 | Nothing |
+| **`v0.17.x`–`v0.19.x`** | Reach `v0.35.x` | [§0](#0-before-you-ship-downgrade-is-not-a-rollback), then every section tagged above your version: [Logging out and switching accounts](#logging-out-and-switching-accounts) in §10 (`v0.18.2`), §1.10 and §1.11 (`v0.19.0`), §11.1 (`v0.20.1`), §11.2 (`v0.21.0`), §11.3 (`v0.22.0`), §12.1 (`v0.20.0`, React Native iOS), §14–§35 | The rest of §1–§13 (the `v0.17.0` storage split) |
+| **`v0.20.x`–`v0.22.x`** | Reach `v0.35.x` | [§0](#0-before-you-ship-downgrade-is-not-a-rollback), then every section tagged above your version: §11.1 (`v0.20.1`), §11.2 (`v0.21.0`), §11.3 (`v0.22.0`), §14 (`v0.21.0`), §15–§35 | §1–§13 apart from those; §12.1 (`v0.20.0`) |
+| **`v0.23.x`–`v0.26.x`** | Reach `v0.35.x` | [§0](#0-before-you-ship-downgrade-is-not-a-rollback), then every section tagged above your version: §17 (`v0.24.0`), §18 (`v0.24.1`), §19 (`v0.25.0`), §20 and §21 (`v0.26.0`), §22–§35 | §1–§16 |
+| **`v0.27.x`–`v0.34.x`** | Reach `v0.35.x` | [§0](#0-before-you-ship-downgrade-is-not-a-rollback), then every section tagged above your version: §26 (`v0.28.0`), §27 (`v0.29.0`), §28 (`v0.30.0`), §29 (`v0.31.0`), §30 (`v0.32.0`), §31 (`v0.33.0`), [§32](#32-behaviour-that-changes-without-a-compile-error-v0340) (`v0.34.0`), [§33](#33-the-mesh-appid-is-now-applabel-v0350), [§34](#34-ephemeral-sends-in-the-native-bindings-v0350) and [§35](#35-behaviour-that-changes-without-a-compile-error-v0350) (`v0.35.0`) | §1–§25 |
+| **`v0.35.x`** | Patch bump within series | [CHANGELOG](../CHANGELOG.md) `[Unreleased]` and the matching subsection in §35 only if the release note points here | Rest of this file |
 
 In a range row, skip any listed section tagged at or below your exact version:
 on `v0.24.1`, for example, §17 and §18 are already behind you. The tags:
@@ -53,22 +53,22 @@ on `v0.24.1`, for example, §17 and §18 are already behind you. The tags:
 | `v0.32.0` | [§30](#30-behaviour-that-changes-without-a-compile-error-v0320) |
 | `v0.33.0` | [§31](#31-behaviour-that-changes-without-a-compile-error-v0330) |
 | `v0.34.0` | [§32](#32-behaviour-that-changes-without-a-compile-error-v0340) |
-| unreleased | [§33](#33-the-mesh-appid-is-now-applabel-unreleased), [§34](#34-ephemeral-sends-in-the-native-bindings-unreleased) |
+| `v0.35.0` | [§33](#33-the-mesh-appid-is-now-applabel-v0350), [§34](#34-ephemeral-sends-in-the-native-bindings-v0350), [§35](#35-behaviour-that-changes-without-a-compile-error-v0350) |
 
 Every other part of sections 1–13 covers the `v0.17.0` storage split, apart
 from paragraphs labelled inline with a later release, and §13 is the test
 checklist.
 
-### By platform (same target `v0.34.x`)
+### By platform (same target `v0.35.x`)
 
 | Surface | Always check | Usually check on jump | Rare |
 |---------|--------------|----------------------|------|
-| **React Native** | [§8](#8-react-native-bridge-fallbacks-now-match-the-sdk-defaults), [§11](#11-events-you-must-now-handle), [§12](#12-build-and-packaging), [§12.1](#121-react-native-ios-delete-your-manual-pod-meshsdk-line-v0200) (iOS), [§13](#13-upgrade-test-checklist) | §14 identity, §16 data layer, §20 telemetry, §25–§32 behaviour | §1–§7 if never on pre-0.17 |
-| **Native Swift / Kotlin** | [§1](#1-initialize_mls-now-takes-two-storage-providers), [§2](#2-protocol-state-values-are-bytes-not-an-element-wise-sequence) (custom storage), [§14](#14-your-identity-is-derived-not-chosen-v0210), [§12](#12-build-and-packaging) ([§12.3](#123-native-ios-bump-the-swift-package-not-a-hand-built-xcframework) for Swift package apps) | §11 events, version-tagged iOS/Android behaviour in §18, §25–§32 | RN-only §8–§9; hand-built XCFramework §12.2 |
-| **Python** | [python-distribution.md](python-distribution.md) (wheel tag vs glibc), [§1](#1-initialize_mls-now-takes-two-storage-providers) (`state_root`), [§14](#14-your-identity-is-derived-not-chosen-v0210) | §16 data layer, §25–§32 behaviour | RN-only §8–§9; mobile-only §12.1 |
-| **Rust app on crates** | [This release at a glance](#this-release-at-a-glance) Rust column, §15 API removals, §19 Reticulum crate | §25–§32 exhaustive `Event` / config field matches | Binding-only packaging |
+| **React Native** | [§8](#8-react-native-bridge-fallbacks-now-match-the-sdk-defaults), [§11](#11-events-you-must-now-handle), [§12](#12-build-and-packaging), [§12.1](#121-react-native-ios-delete-your-manual-pod-meshsdk-line-v0200) (iOS), [§13](#13-upgrade-test-checklist) | §14 identity, §16 data layer, §20 telemetry, §25–§35 behaviour | §1–§7 if never on pre-0.17 |
+| **Native Swift / Kotlin** | [§1](#1-initialize_mls-now-takes-two-storage-providers), [§2](#2-protocol-state-values-are-bytes-not-an-element-wise-sequence) (custom storage), [§14](#14-your-identity-is-derived-not-chosen-v0210), [§12](#12-build-and-packaging) ([§12.3](#123-native-ios-bump-the-swift-package-not-a-hand-built-xcframework) for Swift package apps) | §11 events, version-tagged iOS/Android behaviour in §18, §25–§35 | RN-only §8–§9; hand-built XCFramework §12.2 |
+| **Python** | [python-distribution.md](python-distribution.md) (wheel tag vs glibc), [§1](#1-initialize_mls-now-takes-two-storage-providers) (`state_root`), [§14](#14-your-identity-is-derived-not-chosen-v0210) | §16 data layer, §25–§35 behaviour | RN-only §8–§9; mobile-only §12.1 |
+| **Rust app on crates** | [This release at a glance](#this-release-at-a-glance) Rust column, §15 API removals, §19 Reticulum crate | §25–§35 exhaustive `Event` / config field matches | Binding-only packaging |
 | **C / C# / Java** | [desktop-java-csharp-distribution.md](desktop-java-csharp-distribution.md) (release natives), [§12](#12-build-and-packaging), [§14](#14-your-identity-is-derived-not-chosen-v0210) | Same as native for storage if you implement providers | RN sections |
-| **Web** | [bridges/web.md](bridges/web.md), §25–§32 behaviour that touches workers/events | §14 identity model | Mobile-only §12.1 |
+| **Web** | [bridges/web.md](bridges/web.md), §25–§35 behaviour that touches workers/events | §14 identity model | Mobile-only §12.1 |
 
 ### One-page checklist after code changes
 
@@ -81,7 +81,7 @@ The breaking changes all landed in the **storage-split release**, `v0.17.0` —
 several previously-accepted inputs are now rejected at the boundary. Sections
 1–12 below cover that release and are the ones that can stop your build.
 
-Since `v0.17.0` ten releases can break a build. `v0.20.0` enables iOS
+Since `v0.17.0` eleven releases can break a build. `v0.20.0` enables iOS
 autolinking, so a manual `pod 'MeshSdk'` line left in your `Podfile` now fails
 `pod install` — React Native on iOS only; it is a one-line deletion, and
 [§12.1](#121-react-native-ios-delete-your-manual-pod-meshsdk-line-v0200) has the
@@ -163,6 +163,16 @@ needs a `fast_link_changed` case. A send that begins with `__FAST_LINK__` is
 refused with `InvalidArgument`, and a React Native or Flutter app with Wi-Fi
 Direct on now takes part in a fast link a peer asks for
 ([§32](#32-behaviour-that-changes-without-a-compile-error-v0340)).
+`v0.35.0` renames the mesh `appId` to `appLabel`, and the generated Swift
+initializer, Kotlin named arguments, Java accessor, C# property and Ruby
+keyword take the new name; the value and the wire are unchanged
+([§33](#33-the-mesh-appid-is-now-applabel-v0350)). Java's positional
+`SendMessageOptions` constructor takes a trailing `ephemeral`
+([§34](#34-ephemeral-sends-in-the-native-bindings-v0350)). An exhaustive
+TypeScript `switch` over the event union needs a `webrtc_direct_closed` case,
+and removing a member from a group now ends the messages queued for them with
+a terminal `message_failed`
+([§35](#35-behaviour-that-changes-without-a-compile-error-v0350)).
 
 Otherwise, where a later section documents an
 addition or a behaviour change, it is labelled inline with the release that
@@ -3174,7 +3184,7 @@ Python program panicking at interpreter exit.
 
 ---
 
-## 33. The mesh `appId` is now `appLabel` *(unreleased)*
+## 33. The mesh `appId` is now `appLabel` *(v0.35.0)*
 
 The mesh value in `ProtocolConfig` was called `appId` (`app_id`), and it was
 easy to mistake for the App ID (`app_…`) the developer portal issues. It is now
@@ -3220,7 +3230,7 @@ see [the configuration guide](configuration.md#the-app-label-and-the-app-id).
 **The label carries no authority.** It is public: anyone nearby can read it and
 any app can use the same one. Nothing should decide whom to trust from it.
 
-## 34. Ephemeral sends in the native bindings *(unreleased)*
+## 34. Ephemeral sends in the native bindings *(v0.35.0)*
 
 `SendMessageOptions` gains `ephemeral` (default `false`), and groups gain
 `send_group_message_with(group_id, content, GroupSendOptions)`
@@ -3248,6 +3258,60 @@ frames still has their view of this device's ratchet advanced by each one, so
 once in a while (and on the first ephemeral send after a launch) the send goes
 out reliable instead and returns one id per member. Treat the ids as
 opaque either way.
+
+## 35. Behaviour that changes without a compile error *(v0.35.0)*
+
+The renames and the one constructor that break a build are in
+[§33](#33-the-mesh-appid-is-now-applabel-v0350) and
+[§34](#34-ephemeral-sends-in-the-native-bindings-v0350). The first paragraph
+here lists the additions; each paragraph after it says what to check.
+
+**Additions that break an exhaustive match or a hand-written conformer.** An
+exhaustive TypeScript `switch` over the event union needs a
+`webrtc_direct_closed` case. The engine gains nine methods
+(`send_group_message_with` and eight `webrtc_direct_*` driver calls), so a
+test fake that implements the generated `OfflineProtocolProtocol` (Swift) or
+`OfflineProtocolInterface` (Kotlin) by hand needs them. A library built
+without the `webrtc-direct` feature refuses `webrtc_direct_open`; the iOS,
+Android, desktop and Python release builds turn it on.
+
+**Removing a member from a group ends the messages queued for them.** Every
+device that applies the removal reports each group message still waiting for
+that member with a terminal `message_failed`, reason `"Recipient removed from
+group"`, where those messages used to stay on the retry ladder until their
+outbox lifetime ran out. An app that shows `message_failed` as an error should
+expect a burst of them after `meshRemoveFromGroup`, and can match the reason
+to stay quiet about it. The removal notice, direct messages to that person
+and other groups' messages to them are kept.
+
+**A resend nobody can carry waits longer, by the message's age.** A resend
+that no carrier takes now waits at least half the rung its recipient's
+silence implies, up to `maxDelayMs`, so a restart no longer starts every
+restored message again at one second. The flush on `start()` and on a
+reconnect still sends at once, a fresh message keeps the fast ladder, and the
+count `message_retrying` reports is unchanged. A test that expects a restored
+backlog to be resent every few seconds after a relaunch needs a new
+expectation.
+
+**Frames for the connected peer leave first on Bluetooth LE and Wi-Fi
+Direct.** Frames addressed to the neighbour go ahead of frames it only
+carries for someone else, with one carried frame after every 16 direct ones.
+Nothing changes in the API or on the wire; a test that asserts send order
+across both kinds does.
+
+**A counter increment that is not a finite number is refused.** Every binding
+gets `InvalidArgument` for a NaN or an infinity, and nothing is recorded. It
+used to be accepted and replicated.
+
+**A custom protocol-state store sees one more category.** A group broadcast
+waiting for the relay's delivery report is persisted under
+`relay_broadcast_pending`, sealed like the rest. An adapter that passes the
+conformance suite needs no change; one that lists the categories it accepts
+needs the new name.
+
+**The iOS and Android libraries grow.** WebRTC Direct adds about 1.54 MB to
+the iOS library and 2.47 MB to the Android one, whether or not the app opens
+a listener.
 
 ---
 
