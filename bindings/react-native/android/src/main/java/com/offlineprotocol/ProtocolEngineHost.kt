@@ -635,9 +635,20 @@ class ProtocolEngineHost(
     fun meshInviteToGroup(groupId: String, inviteeUserId: String) =
         requireProtocol().inviteToGroup(groupId, inviteeUserId)
 
-    fun meshSendGroupMessage(groupId: String, content: String, priority: String?, replyToMsg: String?): List<String> {
+    /** [ephemeral] sends once to every member holding a live direct link, never retried (ADR 0032). */
+    fun meshSendGroupMessage(
+        groupId: String,
+        content: String,
+        priority: String?,
+        replyToMsg: String?,
+        ephemeral: Boolean = false,
+    ): List<String> {
         val msgPriority = priority?.let { messagePriorityFromString(it) }
-        return requireProtocol().sendGroupMessage(groupId, content, msgPriority, replyToMsg)
+        return requireProtocol().sendGroupMessageWith(
+            groupId,
+            content,
+            GroupSendOptions(priority = msgPriority, replyToMsg = replyToMsg, ephemeral = ephemeral),
+        )
     }
 
     fun meshForwardMessageToGroup(originalMessageJson: String, groupId: String, priority: String?): List<String> {

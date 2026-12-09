@@ -1259,6 +1259,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_send_group_message(
     ): Int
+    external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_send_group_message_with(
+    ): Int
     external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_send_media(
     ): Int
     external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_send_media_rich(
@@ -1827,6 +1829,8 @@ internal object UniffiLib {
     external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_send_file_from_path(`ptr`: Long,`recipient`: RustBuffer.ByValue,`filePath`: RustBuffer.ByValue,`fileName`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_send_group_message(`ptr`: Long,`groupId`: RustBuffer.ByValue,`content`: RustBuffer.ByValue,`priority`: RustBuffer.ByValue,`replyToMsg`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_send_group_message_with(`ptr`: Long,`groupId`: RustBuffer.ByValue,`content`: RustBuffer.ByValue,`options`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_send_media(`ptr`: Long,`recipient`: RustBuffer.ByValue,`fileData`: RustBuffer.ByValue,`fileName`: RustBuffer.ByValue,`contentType`: RustBuffer.ByValue,`mediaMetadata`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -2660,6 +2664,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_send_group_message() and 0xFFFF) != 11928) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_send_group_message_with() and 0xFFFF) != 21855) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_send_media() and 0xFFFF) != 26391) {
@@ -5070,6 +5077,8 @@ public interface OfflineProtocolInterface {
     
     fun `sendGroupMessage`(`groupId`: kotlin.String, `content`: kotlin.String, `priority`: MessagePriority?, `replyToMsg`: kotlin.String?): List<kotlin.String>
     
+    fun `sendGroupMessageWith`(`groupId`: kotlin.String, `content`: kotlin.String, `options`: GroupSendOptions): List<kotlin.String>
+    
     fun `sendMedia`(`recipient`: kotlin.String, `fileData`: List<kotlin.UByte>, `fileName`: kotlin.String, `contentType`: ContentType, `mediaMetadata`: MediaMetadata?): kotlin.String
     
     fun `sendMediaRich`(`recipient`: kotlin.String, `fileData`: List<kotlin.UByte>, `fileName`: kotlin.String, `contentType`: ContentType, `options`: MediaSendOptions): kotlin.String
@@ -7354,6 +7363,23 @@ open class OfflineProtocol: Disposable, AutoCloseable, OfflineProtocolInterface
     
 
     
+    @Throws(ProtocolException::class)override fun `sendGroupMessageWith`(`groupId`: kotlin.String, `content`: kotlin.String, `options`: GroupSendOptions): List<kotlin.String> {
+            return FfiConverterSequenceString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(ProtocolException) { _status ->
+    UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_send_group_message_with(
+        it,
+        
+        FfiConverterString.lower(`groupId`),
+        FfiConverterString.lower(`content`),
+        FfiConverterTypeGroupSendOptions.lower(`options`),_status)
+}
+    }
+    )
+    }
+    
+
+    
     @Throws(ProtocolException::class)override fun `sendMedia`(`recipient`: kotlin.String, `fileData`: List<kotlin.UByte>, `fileName`: kotlin.String, `contentType`: ContentType, `mediaMetadata`: MediaMetadata?): kotlin.String {
             return FfiConverterString.lift(
     callWithHandle {
@@ -8921,6 +8947,49 @@ public object FfiConverterTypeGroupRichReadiness: FfiConverterRustBuffer<GroupRi
     override fun write(value: GroupRichReadiness, buf: ByteBuffer) {
             FfiConverterBoolean.write(value.`ready`, buf)
             FfiConverterSequenceString.write(value.`unknownMembers`, buf)
+    }
+}
+
+
+
+data class GroupSendOptions (
+    var `priority`: MessagePriority? = null 
+    , 
+    var `replyToMsg`: kotlin.String? = null 
+    , 
+    var `ephemeral`: kotlin.Boolean = false 
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeGroupSendOptions: FfiConverterRustBuffer<GroupSendOptions> {
+    override fun read(buf: ByteBuffer): GroupSendOptions {
+        return GroupSendOptions(
+            FfiConverterOptionalTypeMessagePriority.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: GroupSendOptions) = (
+            FfiConverterOptionalTypeMessagePriority.allocationSize(value.`priority`) +
+            FfiConverterOptionalString.allocationSize(value.`replyToMsg`) +
+            FfiConverterBoolean.allocationSize(value.`ephemeral`)
+    )
+
+    override fun write(value: GroupSendOptions, buf: ByteBuffer) {
+            FfiConverterOptionalTypeMessagePriority.write(value.`priority`, buf)
+            FfiConverterOptionalString.write(value.`replyToMsg`, buf)
+            FfiConverterBoolean.write(value.`ephemeral`, buf)
     }
 }
 
@@ -10671,6 +10740,8 @@ data class SendMessageOptions (
     var `forwardInfo`: ForwardInfo? = null 
     , 
     var `appLabel`: kotlin.String? = null 
+    , 
+    var `ephemeral`: kotlin.Boolean = false 
     
 ){
     
@@ -10694,6 +10765,7 @@ public object FfiConverterTypeSendMessageOptions: FfiConverterRustBuffer<SendMes
             FfiConverterOptionalTypeMediaMetadata.read(buf),
             FfiConverterOptionalTypeForwardInfo.read(buf),
             FfiConverterOptionalString.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
@@ -10704,7 +10776,8 @@ public object FfiConverterTypeSendMessageOptions: FfiConverterRustBuffer<SendMes
             FfiConverterOptionalTypeReplyContext.allocationSize(value.`replyContext`) +
             FfiConverterOptionalTypeMediaMetadata.allocationSize(value.`mediaMetadata`) +
             FfiConverterOptionalTypeForwardInfo.allocationSize(value.`forwardInfo`) +
-            FfiConverterOptionalString.allocationSize(value.`appLabel`)
+            FfiConverterOptionalString.allocationSize(value.`appLabel`) +
+            FfiConverterBoolean.allocationSize(value.`ephemeral`)
     )
 
     override fun write(value: SendMessageOptions, buf: ByteBuffer) {
@@ -10715,6 +10788,7 @@ public object FfiConverterTypeSendMessageOptions: FfiConverterRustBuffer<SendMes
             FfiConverterOptionalTypeMediaMetadata.write(value.`mediaMetadata`, buf)
             FfiConverterOptionalTypeForwardInfo.write(value.`forwardInfo`, buf)
             FfiConverterOptionalString.write(value.`appLabel`, buf)
+            FfiConverterBoolean.write(value.`ephemeral`, buf)
     }
 }
 

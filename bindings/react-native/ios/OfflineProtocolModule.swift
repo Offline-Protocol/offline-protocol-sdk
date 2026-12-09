@@ -3434,6 +3434,7 @@ class OfflineProtocolModule: RCTEventEmitter {
                                     content: String,
                                     priority: String?,
                                     replyToMsg: String?,
+                                    ephemeral: Bool,
                                     resolver: @escaping RCTPromiseResolveBlock,
                                     rejecter: @escaping RCTPromiseRejectBlock) {
         guard let proto = protocolInstance else {
@@ -3457,7 +3458,11 @@ class OfflineProtocolModule: RCTEventEmitter {
                     return
                 }
             }
-            let messageIds = try proto.sendGroupMessage(groupId: groupId, content: content, priority: msgPriority, replyToMsg: replyToMsg)
+            let messageIds = try proto.sendGroupMessageWith(
+                groupId: groupId,
+                content: content,
+                options: GroupSendOptions(priority: msgPriority, replyToMsg: replyToMsg, ephemeral: ephemeral)
+            )
             resolver(messageIds)
         } catch {
             rejectWithProtocolError(error, rejecter, fallbackCode: "ERROR_MESH_GROUP", fallbackMessage: "Failed to send mesh group message")

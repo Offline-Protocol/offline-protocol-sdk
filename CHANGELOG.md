@@ -62,6 +62,20 @@ Questions about a release, or about upgrading to one? Ask in the
   Chromium, Firefox and WebKit on a laptop linked to the iPhone app in 167
   to 326 ms ([device runs](docs/bridges/web-devices.md#webrtc-direct)). It adds about
   1.54 MB to the iOS library and 2.47 MB to the Android one.
+- **Ephemeral sends in every native binding**
+  ([ADR 0032](docs/adr/0032-ephemeral-sends-go-once-over-a-live-link.md)),
+  for state the next send replaces, such as a location heartbeat. An
+  ephemeral send goes once over a live Bluetooth or Wi-Fi Direct link and
+  leaves no outbox entry, retry, mesh hand-off or relay mailbox copy, so a
+  member who is away for days costs nothing while they are gone. React
+  Native: `sendMessage({ …, ephemeral: true })` and
+  `meshSendGroupMessage(groupId, content, priority, replyToMsg, { ephemeral:
+  true })`. Swift, Kotlin, Python, Ruby, Java: `SendMessageOptions.ephemeral`
+  on `send_message_rich`, and the new `send_group_message_with(group_id,
+  content, GroupSendOptions)`. C and C#: the same over the C API. Flutter:
+  `ephemeral` in the `sendMessageRich` options and the `meshSendGroupMessage`
+  arguments. With no live link the send fails with `SendFailed` and nothing
+  was queued. Before, only the browser binding had it.
 
 ### Changed
 
@@ -118,6 +132,15 @@ Questions about a release, or about upgrading to one? Ask in the
   `message_retrying` reports, and these resends stay unlimited until the
   outbox lifetime expires them, as documented; the React Native `maxRetries`
   doc now says so.
+- **An ephemeral group send's catch-up copy no longer goes by relay
+  broadcast** ([ADR 0032](docs/adr/0032-ephemeral-sends-go-once-over-a-live-link.md)).
+  When a member keeps missing ephemeral group sends, one send is made reliable
+  so that member can still decrypt the group. With internet up and a relay
+  offering group broadcast, that copy went by broadcast, which left nothing to
+  hold the member until it arrived: on return they took newer ephemeral frames
+  first, and the copy came too far behind to decrypt. It now goes one frame per
+  member. Only native builds could reach this, and only through the API added
+  above.
 - **A group message sent through the relay keeps its delivery backstop across
   a process death.** A broadcast waiting for the relay's delivery report was
   tracked in memory only, so an app killed inside the report window (up to

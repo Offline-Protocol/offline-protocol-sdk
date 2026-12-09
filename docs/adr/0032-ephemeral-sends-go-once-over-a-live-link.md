@@ -100,10 +100,14 @@ restart never reuses a generation.
   margin holds for a game sending fewer than about 260 frames a second.
 - A member waiting for a rung misses every ephemeral frame until it is
   acknowledged. That is normally one round trip after the link comes back,
-  as the outbox flush sends the rung on that edge. A rung that travels by
-  relay broadcast is not held for, because the relay's copy is not in the
-  outbox; the browser node has no relay, and a native binding that exposes
-  ephemeral sends has to revisit this.
+  as the outbox flush sends the rung on that edge. The rung is always sent
+  one frame per member, never by relay broadcast, even where the relay
+  offers one. The hold finds a rung by its outbox entry, and a broadcast
+  leaves none: a broadcast rung held nobody, so a member coming back took
+  the newer frames first and the rung arrived too far behind to decrypt.
+  The browser node has no relay, so this first mattered when the native
+  bindings exposed ephemeral sends. It costs one frame per member, once
+  every 256 sends that missed somebody.
 - A member that held a live link when the rung was sent is not held even
   when that link refused the rung. The hold is decided by who was linked,
   not by what each carrier accepted, so a refused rung sits in the outbox
@@ -135,10 +139,14 @@ restart never reuses a generation.
   ladder, and the application saw `MessageFailed` for it while that member
   got no ephemeral frames. A frame from a device outside the group is still
   left unanswered.
-- Only the browser binding exposes it. The FFI record does not have the field
-  yet, so the UDL, the generated bindings and the C dispatcher are unchanged.
-  Adding it is an append to `SendMessageOptions` in the UDL and every binding
-  regenerated together.
+- Every binding exposes it. The FFI appends `ephemeral` to
+  `SendMessageOptions` and adds `send_group_message_with` with a
+  `GroupSendOptions` record (priority, reply, ephemeral), so the positional
+  `send_group_message` is unchanged. The FFI has no `PeerNotReachable`
+  variant, so a send with no live link reaches a native app as `SendFailed`,
+  with nothing queued; an app that needs the update to arrive sends it again
+  without `ephemeral`. A forced transport is not passed to an ephemeral send,
+  since only the direct link carries one.
 
 ## What would undo this
 

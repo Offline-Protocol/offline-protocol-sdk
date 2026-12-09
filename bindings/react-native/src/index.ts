@@ -15,6 +15,7 @@ import type {
   AndroidNotificationConfig,
   ProtocolConfig,
   SendMessageParams,
+  MeshGroupSendOptions,
   ForwardMessageParams,
   ForwardMessageToGroupParams,
   SendConnectionRequestParams,
@@ -1908,11 +1909,13 @@ export class OfflineProtocol {
       params.mediaMetadata !== undefined ||
       params.forwardInfo !== undefined ||
       params.contentType !== undefined ||
-      sendLabel !== undefined;
+      sendLabel !== undefined ||
+      params.ephemeral === true;
     if (hasRichOptions) {
       const meta = params.mediaMetadata;
       const options = {
         app_label: sendLabel ?? null,
+        ephemeral: params.ephemeral === true,
         content_type: params.contentType ?? null,
         reply_context: params.replyContext
           ? {
@@ -3986,19 +3989,23 @@ export class OfflineProtocol {
    * @param content - Message content
    * @param priority - Optional priority ("low", "medium", "high", "critical")
    * @param replyToMsg - Optional message ID to reply to
+   * @param options - Optional send options; `ephemeral` sends once over live
+   *   direct links only (see {@link MeshGroupSendOptions})
    * @returns Array of per-member message IDs
    */
   async meshSendGroupMessage(
     groupId: string,
     content: string,
     priority?: string | null,
-    replyToMsg?: string | null
+    replyToMsg?: string | null,
+    options?: MeshGroupSendOptions | null
   ): Promise<string[]> {
     return await OfflineProtocolNativeModule.meshSendGroupMessage(
       groupId,
       content,
       priority || null,
-      replyToMsg || null
+      replyToMsg || null,
+      options?.ephemeral === true
     );
   }
 

@@ -748,6 +748,7 @@ RCT_EXTERN_METHOD(meshSendGroupMessage:(NSString *)groupId
                   content:(NSString *)content
                   priority:(NSString * _Nullable)priority
                   replyToMsg:(NSString * _Nullable)replyToMsg
+                  ephemeral:(BOOL)ephemeral
                   resolver:(RCTPromiseResolveBlock)resolve
                   rejecter:(RCTPromiseRejectBlock)reject)
 

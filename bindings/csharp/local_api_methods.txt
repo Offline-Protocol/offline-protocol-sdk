@@ -166,6 +166,7 @@ send_connection_request
 send_file
 send_file_from_path
 send_group_message
+send_group_message_with
 send_media
 send_media_rich
 send_message

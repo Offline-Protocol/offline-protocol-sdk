@@ -694,6 +694,7 @@ impl Codec for crate::SendMessageOptions {
             media_metadata: f.take_or("media_metadata", None)?,
             forward_info: f.take_or("forward_info", None)?,
             app_label: f.take_or("app_label", None)?,
+            ephemeral: f.take_or("ephemeral", false)?,
         };
         f.finish()?;
         Ok(out)
@@ -707,11 +708,41 @@ impl Codec for crate::SendMessageOptions {
             ("media_metadata", self.media_metadata.encode()),
             ("forward_info", self.forward_info.encode()),
             ("app_label", self.app_label.encode()),
+            ("ephemeral", self.ephemeral.encode()),
         ])
     }
 }
 
 impl Codec for Vec<crate::SendMessageOptions> {
+    fn decode(value: &Value, at: &str) -> Decoded<Self> {
+        decode_array(value, at)
+    }
+    fn encode(&self) -> Value {
+        encode_array(self)
+    }
+}
+
+impl Codec for crate::GroupSendOptions {
+    fn decode(value: &Value, at: &str) -> Decoded<Self> {
+        let mut f = Fields::new(value, at, "GroupSendOptions")?;
+        let out = Self {
+            priority: f.take_or("priority", None)?,
+            reply_to_msg: f.take_or("reply_to_msg", None)?,
+            ephemeral: f.take_or("ephemeral", false)?,
+        };
+        f.finish()?;
+        Ok(out)
+    }
+    fn encode(&self) -> Value {
+        object(vec![
+            ("priority", self.priority.encode()),
+            ("reply_to_msg", self.reply_to_msg.encode()),
+            ("ephemeral", self.ephemeral.encode()),
+        ])
+    }
+}
+
+impl Codec for Vec<crate::GroupSendOptions> {
     fn decode(value: &Value, at: &str) -> Decoded<Self> {
         decode_array(value, at)
     }
@@ -3556,6 +3587,14 @@ pub fn call_engine(target: &crate::OfflineProtocol, method: &str, mut args: Fiel
             let arg_reply_to_msg = args.take("reply_to_msg")?;
             args.finish()?;
             let result = target.send_group_message(arg_group_id, arg_content, arg_priority, arg_reply_to_msg)?;
+            Ok(result.encode())
+        }
+        "send_group_message_with" => {
+            let arg_group_id = args.take("group_id")?;
+            let arg_content = args.take("content")?;
+            let arg_options = args.take("options")?;
+            args.finish()?;
+            let result = target.send_group_message_with(arg_group_id, arg_content, arg_options)?;
             Ok(result.encode())
         }
         "forward_message_to_group" => {

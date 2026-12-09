@@ -1817,6 +1817,8 @@ public protocol OfflineProtocolProtocol: AnyObject, Sendable {
     
     func sendGroupMessage(groupId: String, content: String, priority: MessagePriority?, replyToMsg: String?) throws  -> [String]
     
+    func sendGroupMessageWith(groupId: String, content: String, options: GroupSendOptions) throws  -> [String]
+    
     func sendMedia(recipient: String, fileData: [UInt8], fileName: String, contentType: ContentType, mediaMetadata: MediaMetadata?) throws  -> String
     
     func sendMediaRich(recipient: String, fileData: [UInt8], fileName: String, contentType: ContentType, options: MediaSendOptions) throws  -> String
@@ -3385,6 +3387,18 @@ open func sendGroupMessage(groupId: String, content: String, priority: MessagePr
 })
 }
     
+open func sendGroupMessageWith(groupId: String, content: String, options: GroupSendOptions)throws  -> [String]  {
+    return try  FfiConverterSequenceString.lift(try rustCallWithError(FfiConverterTypeProtocolError_lift) {
+        uniffiCallStatus in
+    uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_send_group_message_with(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(groupId),
+        FfiConverterString.lower(content),
+        FfiConverterTypeGroupSendOptions_lower(options),uniffiCallStatus
+    )
+})
+}
+    
 open func sendMedia(recipient: String, fileData: [UInt8], fileName: String, contentType: ContentType, mediaMetadata: MediaMetadata?)throws  -> String  {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeProtocolError_lift) {
         uniffiCallStatus in
@@ -4875,6 +4889,64 @@ public func FfiConverterTypeGroupRichReadiness_lift(_ buf: RustBuffer) throws ->
 #endif
 public func FfiConverterTypeGroupRichReadiness_lower(_ value: GroupRichReadiness) -> RustBuffer {
     return FfiConverterTypeGroupRichReadiness.lower(value)
+}
+
+
+public struct GroupSendOptions: Equatable, Hashable {
+    public var priority: MessagePriority?
+    public var replyToMsg: String?
+    public var ephemeral: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(priority: MessagePriority? = nil, replyToMsg: String? = nil, ephemeral: Bool = false) {
+        self.priority = priority
+        self.replyToMsg = replyToMsg
+        self.ephemeral = ephemeral
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension GroupSendOptions: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeGroupSendOptions: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> GroupSendOptions {
+        return
+            try GroupSendOptions(
+                priority: FfiConverterOptionTypeMessagePriority.read(from: &buf), 
+                replyToMsg: FfiConverterOptionString.read(from: &buf), 
+                ephemeral: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: GroupSendOptions, into buf: inout [UInt8]) {
+        FfiConverterOptionTypeMessagePriority.write(value.priority, into: &buf)
+        FfiConverterOptionString.write(value.replyToMsg, into: &buf)
+        FfiConverterBool.write(value.ephemeral, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeGroupSendOptions_lift(_ buf: RustBuffer) throws -> GroupSendOptions {
+    return try FfiConverterTypeGroupSendOptions.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeGroupSendOptions_lower(_ value: GroupSendOptions) -> RustBuffer {
+    return FfiConverterTypeGroupSendOptions.lower(value)
 }
 
 
@@ -6908,10 +6980,11 @@ public struct SendMessageOptions: Equatable, Hashable {
     public var mediaMetadata: MediaMetadata?
     public var forwardInfo: ForwardInfo?
     public var appLabel: String?
+    public var ephemeral: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(priority: MessagePriority? = nil, replyToMsg: String? = nil, contentType: ContentType? = nil, replyContext: ReplyContext? = nil, mediaMetadata: MediaMetadata? = nil, forwardInfo: ForwardInfo? = nil, appLabel: String? = nil) {
+    public init(priority: MessagePriority? = nil, replyToMsg: String? = nil, contentType: ContentType? = nil, replyContext: ReplyContext? = nil, mediaMetadata: MediaMetadata? = nil, forwardInfo: ForwardInfo? = nil, appLabel: String? = nil, ephemeral: Bool = false) {
         self.priority = priority
         self.replyToMsg = replyToMsg
         self.contentType = contentType
@@ -6919,6 +6992,7 @@ public struct SendMessageOptions: Equatable, Hashable {
         self.mediaMetadata = mediaMetadata
         self.forwardInfo = forwardInfo
         self.appLabel = appLabel
+        self.ephemeral = ephemeral
     }
 
     
@@ -6943,7 +7017,8 @@ public struct FfiConverterTypeSendMessageOptions: FfiConverterRustBuffer {
                 replyContext: FfiConverterOptionTypeReplyContext.read(from: &buf), 
                 mediaMetadata: FfiConverterOptionTypeMediaMetadata.read(from: &buf), 
                 forwardInfo: FfiConverterOptionTypeForwardInfo.read(from: &buf), 
-                appLabel: FfiConverterOptionString.read(from: &buf)
+                appLabel: FfiConverterOptionString.read(from: &buf), 
+                ephemeral: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -6955,6 +7030,7 @@ public struct FfiConverterTypeSendMessageOptions: FfiConverterRustBuffer {
         FfiConverterOptionTypeMediaMetadata.write(value.mediaMetadata, into: &buf)
         FfiConverterOptionTypeForwardInfo.write(value.forwardInfo, into: &buf)
         FfiConverterOptionString.write(value.appLabel, into: &buf)
+        FfiConverterBool.write(value.ephemeral, into: &buf)
     }
 }
 
@@ -12364,6 +12440,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_send_group_message() != 11928) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_send_group_message_with() != 21855) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_send_media() != 26391) {

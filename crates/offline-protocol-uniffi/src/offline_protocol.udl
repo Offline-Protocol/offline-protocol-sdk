@@ -410,6 +410,13 @@ dictionary ForwardInfo {
 // cleartext and unsigned on the wire, and an invalid label is
 // InvalidArgument. It was named app_id before 0.35; the field kept its
 // position, so a positional constructor (Java, C#) is unaffected.
+// ephemeral sends once over a live direct link and never retries (ADR 0032):
+// for state the next send replaces, such as a position. No outbox entry,
+// acknowledgement or relay mailbox. With no live link to the recipient the
+// call fails with SendFailed and nothing was queued; send it normally if it
+// must arrive. Plain content only: any rich field is InvalidArgument. A
+// forced transport is ignored, since only the direct link carries it.
+// Appended last so positional constructors keep their order.
 dictionary SendMessageOptions {
     MessagePriority? priority = null;
     string? reply_to_msg = null;
@@ -418,6 +425,21 @@ dictionary SendMessageOptions {
     MediaMetadata? media_metadata = null;
     ForwardInfo? forward_info = null;
     string? app_label = null;
+    boolean ephemeral = false;
+};
+
+// Options for send_group_message_with. priority and reply_to_msg mean what
+// they mean on send_group_message. ephemeral sends once to every member
+// holding a live direct link, never acknowledged or retried (ADR 0032).
+// Members without a link miss it; with no member linked the call fails with
+// SendFailed and nothing was sent. While a member keeps missing them, one
+// send in a while (and the first in a process) goes out reliable instead, so
+// that member can still read the group; it returns one id per member like a
+// reliable send. An ephemeral send with reply_to_msg is InvalidArgument.
+dictionary GroupSendOptions {
+    MessagePriority? priority = null;
+    string? reply_to_msg = null;
+    boolean ephemeral = false;
 };
 
 // Options for send_media_rich. The rich fields (caption, reply_to_msg,
@@ -2206,6 +2228,10 @@ interface OfflineProtocol {
     // Send an MLS-encrypted message to all group members
     [Throws=ProtocolError]
     sequence<string> send_group_message(string group_id, string content, MessagePriority? priority, string? reply_to_msg);
+
+    // Send to all group members with GroupSendOptions (ephemeral sends)
+    [Throws=ProtocolError]
+    sequence<string> send_group_message_with(string group_id, string content, GroupSendOptions options);
 
     // Forward a message to all members of a group (preserves original sender attribution)
     [Throws=ProtocolError]

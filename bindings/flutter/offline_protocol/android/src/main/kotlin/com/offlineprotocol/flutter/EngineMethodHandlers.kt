@@ -1092,7 +1092,7 @@ internal object EngineMethodHandlers {
         arguments: Any?,
     ): Any? {
         val map = arguments as? Map<*, *> ?: throw IllegalArgumentException("meshSendGroupMessage expects a map")
-        return host.meshSendGroupMessage(FlutterBridgeArgs.requireString(map, "groupId"), FlutterBridgeArgs.requireString(map, "content"), map["priority"] as? String, map["replyToMsg"] as? String)
+        return host.meshSendGroupMessage(FlutterBridgeArgs.requireString(map, "groupId"), FlutterBridgeArgs.requireString(map, "content"), map["priority"] as? String, map["replyToMsg"] as? String, map["ephemeral"] as? Boolean ?: false)
     }
 
     @JvmStatic

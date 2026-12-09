@@ -241,7 +241,7 @@ public final class Main {
             // Reply by message ID so the recipient can thread the conversation.
             bob.engine.sendMessageRich(alice.address, "hello alice",
                     new SendMessageOptions(MessagePriority.HIGH, greetingId, ContentType.TEXT,
-                            null, null, null, "com.example.java"));
+                            null, null, null, "com.example.java", false));
             until(devices, "alice received a threaded reply",
                     () -> alice.saw("message_received", e ->
                             "hello alice".equals(e.path("content").asText())

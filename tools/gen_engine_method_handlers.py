@@ -227,7 +227,7 @@ for name, call in DATA_METHODS.items():
 MESH = {
     "meshCreateGroup": "return host.meshCreateGroup(FlutterBridgeArgs.requireString(map, \"name\"))",
     "meshInviteToGroup": "host.meshInviteToGroup(FlutterBridgeArgs.requireString(map, \"groupId\"), FlutterBridgeArgs.requireString(map, \"inviteeUserId\"))",
-    "meshSendGroupMessage": "return host.meshSendGroupMessage(FlutterBridgeArgs.requireString(map, \"groupId\"), FlutterBridgeArgs.requireString(map, \"content\"), map[\"priority\"] as? String, map[\"replyToMsg\"] as? String)",
+    "meshSendGroupMessage": "return host.meshSendGroupMessage(FlutterBridgeArgs.requireString(map, \"groupId\"), FlutterBridgeArgs.requireString(map, \"content\"), map[\"priority\"] as? String, map[\"replyToMsg\"] as? String, map[\"ephemeral\"] as? Boolean ?: false)",
     "meshForwardMessageToGroup": "return host.meshForwardMessageToGroup(FlutterBridgeArgs.requireString(map, \"originalMessageJson\"), FlutterBridgeArgs.requireString(map, \"groupId\"), map[\"priority\"] as? String)",
     "meshRemoveFromGroup": "host.meshRemoveFromGroup(FlutterBridgeArgs.requireString(map, \"groupId\"), FlutterBridgeArgs.requireString(map, \"memberId\"))",
     "meshLeaveGroup": "host.meshLeaveGroup(FlutterBridgeArgs.requireString(map, \"groupId\"))",

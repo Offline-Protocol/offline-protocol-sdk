@@ -1299,6 +1299,40 @@ export interface SendMessageParams {
   appLabel?: string;
   /** @deprecated The old name of `appLabel`. */
   appId?: string;
+  /**
+   * Send once over a live direct link (Bluetooth, Wi-Fi Direct), never
+   * acknowledged, retried, queued or left in a relay mailbox (optional,
+   * defaults to false). For state the next send replaces, such as a
+   * location heartbeat or a game position: an update that would arrive late
+   * is noise.
+   *
+   * With no live link to the recipient the send rejects with
+   * `SEND_FAILED` and nothing was queued; send it again without
+   * `ephemeral` if it must arrive. Needs an established secure session, and
+   * carries plain content only: `replyToMsg`, `replyContext`,
+   * `mediaMetadata`, `forwardInfo` or a non-text `contentType` reject with
+   * `INVALID_ARGUMENT`. A forced transport is ignored for this send.
+   */
+  ephemeral?: boolean;
+}
+
+/**
+ * Options for {@link OfflineProtocol.meshSendGroupMessage}.
+ */
+export interface MeshGroupSendOptions {
+  /**
+   * Send once to every member holding a live direct link, never
+   * acknowledged or retried (defaults to false). Members without a link miss
+   * it; with no member linked the send rejects with `SEND_FAILED` and
+   * nothing was sent.
+   *
+   * While a member keeps missing these, one send in a while (and the first
+   * one after a launch) goes out reliable instead, so that member can still
+   * read the group when they return; that send resolves one id per member,
+   * like any reliable send. Plain content only: a `replyToMsg` rejects with
+   * `INVALID_ARGUMENT`.
+   */
+  ephemeral?: boolean;
 }
 
 /**

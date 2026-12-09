@@ -620,6 +620,18 @@ pub struct GroupSendOptions {
     pub ephemeral: bool,
 }
 
+/// How a reliable group send may reach its members.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum GroupRoute {
+    /// One relay broadcast when the relay offers it, otherwise one frame
+    /// per member.
+    Any,
+    /// One frame per member, each with its own outbox entry. An ephemeral
+    /// send's rung needs this: what holds a returning member until the rung
+    /// arrives is that entry, and a relay broadcast writes none.
+    PerMember,
+}
+
 /// Snapshot of whether a rich group send right now would seal its extras,
 /// from `OfflineProtocol::group_rich_readiness`. Point-in-time and
 /// advisory: capability knowledge changes with key-package exchanges,
@@ -3932,6 +3944,7 @@ impl OfflineProtocol {
             None,
             None,
             ContentType::Text,
+            GroupRoute::Any,
         )
     }
 
@@ -3981,6 +3994,7 @@ impl OfflineProtocol {
             None,
             options.media_metadata,
             options.content_type.unwrap_or_default(),
+            GroupRoute::Any,
         )
     }
 
@@ -4042,6 +4056,7 @@ impl OfflineProtocol {
             Some(forward_info),
             original_message.media_metadata.clone(),
             original_message.content_type,
+            GroupRoute::Any,
         )
     }
 
@@ -4152,6 +4167,7 @@ impl OfflineProtocol {
         forward_info: Option<ForwardInfo>,
         media_metadata: Option<MediaMetadata>,
         content_type: ContentType,
+        route: GroupRoute,
     ) -> Result<Vec<MessageId>> {
         // Read member list from cache, falling back to MLS on cache miss.
         // Fetched before encryption because the sealed-rich decision below
@@ -4281,7 +4297,8 @@ impl OfflineProtocol {
         // `relay_synced`: sync state is cleared by the `process()` tick, so
         // between Internet dropping and the next tick a stale `relay_synced`
         // would otherwise route the broadcast into the mesh.
-        if self.config.group.relay_broadcast_enabled
+        if route == GroupRoute::Any
+            && self.config.group.relay_broadcast_enabled
             && self.group_mesh.relay_synced.contains(group_id)
             && self
                 .group_mesh
@@ -4417,6 +4434,11 @@ impl OfflineProtocol {
                 group_id = %group_id,
                 "Ratchet-gap budget spent; this ephemeral group send goes out reliable"
             );
+            // Per member, never by relay broadcast: the hold below finds a
+            // rung by its outbox entry, and the relay's copy has none. A
+            // broadcast rung held nobody, so a member coming back took the
+            // newer ephemeral frames first and the rung arrived too far
+            // behind its ratchet to decrypt (ADR 0032).
             let ids = self.send_group_message_inner(
                 group_id,
                 content,
@@ -4425,6 +4447,7 @@ impl OfflineProtocol {
                 None,
                 None,
                 ContentType::Text,
+                GroupRoute::PerMember,
             )?;
             self.record_ephemeral_rungs(group_id, &ids, &linked);
             return Ok(ids);
