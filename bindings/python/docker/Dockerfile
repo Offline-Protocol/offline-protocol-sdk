@@ -2,7 +2,8 @@
 # transports its configuration enables, and the HTTP front for applications
 # that do not use the SDK. See README.md beside this file.
 #
-# The base must be glibc 2.34 or newer (the wheel is manylinux_2_34) and
+# The base must be at least the glibc the release's wheel names in its tag
+# (manylinux_2_N is glibc 2.N; pip refuses the install below otherwise) and
 # never Alpine (musl has no wheel). python:3.12-slim is Debian.
 FROM python:3.12-slim
 

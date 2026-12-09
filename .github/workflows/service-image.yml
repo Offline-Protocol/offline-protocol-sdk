@@ -148,6 +148,14 @@ jobs:
       # The build installs from PyPI, and a release run reaches here minutes
       # after the upload: wait until pip itself can fetch both Linux wheels,
       # the way the build will.
+      #
+      # Any glibc floor is accepted, never one named here. The wheel's tag is
+      # read off the library at build time (build-wheel.sh), so it moves when
+      # the library's needs do: 0.35.0 was the first manylinux_2_38, and a
+      # wait for manylinux_2_34 spent its twenty minutes and failed a release
+      # whose wheels had been on PyPI all along. Whether the image's base is
+      # new enough for the wheel is the build's question, and pip answers it
+      # there by name.
       - name: Wait for the version on PyPI
         env:
           PY_VERSION: ${{ steps.version.outputs.PY_VERSION }}
@@ -156,13 +164,19 @@ jobs:
           dir="$(mktemp -d)"
           for attempt in $(seq 1 40); do
             found=true
-            for platform in manylinux_2_34_x86_64 manylinux_2_34_aarch64; do
+            for arch in x86_64 aarch64; do
+              # Every manylinux_2_N of this architecture, from the oldest
+              # policy to one no glibc will reach for decades.
+              platforms=()
+              for minor in $(seq 17 99); do
+                platforms+=(--platform "manylinux_2_${minor}_$arch")
+              done
               # Each failure's output is kept, so the last one says why: a
-              # slow index, a changed platform tag, or no network.
+              # slow index, no wheel for the architecture, or no network.
               python3 -m pip download --quiet --no-cache-dir --no-deps \
-                --only-binary=:all: --platform "$platform" --python-version 3.12 \
+                --only-binary=:all: "${platforms[@]}" --python-version 3.12 \
                 --dest "$dir" "offline-protocol-sdk==$PY_VERSION" \
-                >"$dir/last-$platform.log" 2>&1 || found=false
+                >"$dir/last-$arch.log" 2>&1 || found=false
             done
             if [ "$found" = true ]; then
               rm -rf "$dir"
@@ -177,7 +191,7 @@ jobs:
             echo "--- pip's last output for $(basename "$log" .log | sed 's/^last-//'):"
             tail -n 20 "$log"
           done
-          echo "::error title=Not on PyPI::offline-protocol-sdk $PY_VERSION has no downloadable manylinux_2_34 x86_64 and aarch64 wheels after 20 minutes. pip's last output for each platform is above."
+          echo "::error title=Not on PyPI::offline-protocol-sdk $PY_VERSION has no downloadable manylinux x86_64 and aarch64 wheels after 20 minutes. pip's last output for each architecture is above."
           exit 1
 
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
