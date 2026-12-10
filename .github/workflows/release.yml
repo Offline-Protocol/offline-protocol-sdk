@@ -1814,11 +1814,10 @@ jobs:
   # OIDC identity is the credential, and npm matches it on this repository and
   # the filename `release.yml`, so this job must stay in this file.
   #
-  # npm can add a trusted publisher only to a package that exists, so the
-  # first version is published by hand. Until the trusted publisher is added
-  # on npmjs.com and the repository variable NPM_WEB_PUBLISH is 'true', this
-  # job says so and publishes nothing, rather than failing a release with an
-  # ENEEDAUTH that would read like a broken package.
+  # Every real release publishes it, like the React Native package. npm can
+  # add a trusted publisher only to a package that exists, so the first
+  # version was published by hand; without that trusted publisher this job
+  # fails with ENEEDAUTH.
   publish-npm-web:
     name: Publish the web package to npm
     needs: [version-gate, web-package, release]
@@ -1829,12 +1828,12 @@ jobs:
     env:
       REAL_RELEASE: ${{ needs.version-gate.outputs.REAL_RELEASE }}
     steps:
-      - name: Channel off
-        if: vars.NPM_WEB_PUBLISH != 'true' || env.REAL_RELEASE != 'true'
-        run: echo "::notice title=Web package not published::@offline-protocol/web is published only from a release tag with NPM_WEB_PUBLISH set to 'true', after its trusted publisher (this repository, release.yml) is added on npmjs.com."
+      - name: Dry run
+        if: env.REAL_RELEASE != 'true'
+        run: echo "::notice title=Web package not published::@offline-protocol/web is published only from a release tag that is not a dry run."
 
       - name: Download the package
-        if: vars.NPM_WEB_PUBLISH == 'true' && env.REAL_RELEASE == 'true'
+        if: env.REAL_RELEASE == 'true'
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: web-package
@@ -1843,7 +1842,7 @@ jobs:
       # Node 24 for npm >= 11.5.1, the first with the OIDC exchange; the
       # release job's note on this step says why an older npm fails silently.
       - name: Setup Node.js
-        if: vars.NPM_WEB_PUBLISH == 'true' && env.REAL_RELEASE == 'true'
+        if: env.REAL_RELEASE == 'true'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
@@ -1852,7 +1851,7 @@ jobs:
       # As in the release job: with the placeholder token gone, a failed
       # exchange reports ENEEDAUTH instead of a misleading 404.
       - name: Strip the placeholder auth token from .npmrc
-        if: vars.NPM_WEB_PUBLISH == 'true' && env.REAL_RELEASE == 'true'
+        if: env.REAL_RELEASE == 'true'
         run: |
           set -euo pipefail
           NPMRC="${NPM_CONFIG_USERCONFIG:-$HOME/.npmrc}"
@@ -1865,7 +1864,7 @@ jobs:
       # attempt, is not published again (the release job's note explains the
       # registry's staging).
       - name: Publish to npm
-        if: vars.NPM_WEB_PUBLISH == 'true' && env.REAL_RELEASE == 'true'
+        if: env.REAL_RELEASE == 'true'
         env:
           NPM_TAG: ${{ needs.version-gate.outputs.NPM_TAG }}
           VERSION: ${{ needs.version-gate.outputs.VERSION }}
