@@ -387,7 +387,13 @@ jobs:
 
   build-desktop-linux:
     name: Build Desktop (Linux ${{ matrix.arch }})
-    runs-on: ubuntu-latest
+    # 22.04, not ubuntu-latest: the wheels promise glibc 2.34 (manylinux_2_34,
+    # bindings/python/README.md). aws-lc-sys, which the WebRTC Direct listener
+    # brings in, compiles C, and against glibc 2.38+ headers strtol and sscanf
+    # become __isoc23_strtol and __isoc23_sscanf (GLIBC_2.38). 0.35.0 built on
+    # 24.04 and shipped manylinux_2_38 wheels; 22.04's glibc 2.35 headers have
+    # no such redirect.
+    runs-on: ubuntu-22.04
     strategy:
       fail-fast: false
       matrix:
@@ -427,6 +433,23 @@ jobs:
             export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc
           fi
           cargo build --release --locked --target ${{ matrix.target }} --package offline-protocol-uniffi --features webrtc-direct
+
+      # build-wheel.sh tags the wheel with whatever glibc the library needs, so
+      # a newer need would ship quietly under a narrower tag, as 0.35.0's did.
+      # Fail here instead, before anything is published.
+      - name: Check the glibc floor (2.34)
+        run: |
+          set -euo pipefail
+          SO_ROOT="target/${{ matrix.target }}/release"
+          SO="$SO_ROOT/${{ matrix.lib_name }}"
+          [ -f "$SO" ] || SO="$SO_ROOT/deps/${{ matrix.lib_name }}"
+          NEEDS="$(readelf -V --wide "$SO" | grep -oE 'GLIBC_2\.[0-9]+' | sort -u -t. -k2,2n)"
+          echo "$NEEDS"
+          TOO_NEW="$(echo "$NEEDS" | awk -F. '$2 > 34')"
+          if [ -n "$TOO_NEW" ]; then
+            echo "::error title=Linux library needs glibc newer than 2.34::$(echo $TOO_NEW). The wheels promise manylinux_2_34; find the symbol with: readelf -sW --dyn-syms $SO | grep -E '$(echo $TOO_NEW | tr ' ' '|')'"
+            exit 1
+          fi
 
       - name: Collect artifact
         run: |
