@@ -44,9 +44,8 @@ node.addEventListener("message_received", ({ detail }) => {
 // Dial a native app from the code it shows (a QR code or a pasted link).
 const carrier = new WebRtcCarrier(node);
 const { address } = await carrier.dial(codeFromTheApp);
-node.addEventListener("secure_session_established", async ({ detail }) => {
-  if (detail.peer_id === address) await node.sendMessage(address, "hello");
-});
+// The session forms over the new link; the message waits for it.
+await node.sendMessage(address, "hello");
 ```
 
 A page needs a secure context (HTTPS, or `localhost`): the node uses OPFS, Web

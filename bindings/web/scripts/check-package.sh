@@ -4,8 +4,8 @@
 # package's JavaScript.
 #
 # pkg/ is build output and ignored by git, so a checkout that never ran
-# build.sh, or ran it at another commit, still packs without a word: npm
-# drops a `files` entry that matches nothing. The package would install and
+# build.sh still packs without a word: npm drops a `files` entry that matches
+# nothing. Glue and module from two different builds pack just as quietly. The package would install and
 # then fail in the browser, at the worker's first import, for every user.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -28,21 +28,32 @@ if [ "$size" -gt 20000000 ]; then
   fail "pkg/offline_protocol_web_bg.wasm is $size bytes: a debug build? Build with PROFILE=release"
 fi
 
-# The glue and the module come from one wasm-bindgen run. Every function the
-# glue imports from the module must be one the module exports, or the worker
-# fails to instantiate it.
+# The glue and the module come from one wasm-bindgen run, checked both ways.
+#
+# The module's imports are what tell two builds apart. wasm-bindgen names
+# each one with a hash of the build (`__wbg_write_5e82f05f3bafd79b`), and the
+# glue supplies every one by that name, so glue from any other build lacks
+# them and the worker fails to instantiate the module. The exports are
+# checked too, but they are the Rust API's names and stay the same from one
+# commit to the next: on their own they would pass a neighbouring build.
 node --input-type=module - <<'JS' || fail "pkg/offline_protocol_web.js and the module are from different builds"
 import { readFileSync } from "node:fs";
 const bytes = readFileSync("pkg/offline_protocol_web_bg.wasm");
 const module = new WebAssembly.Module(bytes);
-const exported = new Set(WebAssembly.Module.exports(module).map((e) => e.name));
 const glue = readFileSync("pkg/offline_protocol_web.js", "utf8");
+const report = (what, names) => {
+  if (!names.length) return false;
+  console.error(`${names.length} ${what}: ${names.slice(0, 5).join(", ")}`);
+  return true;
+};
+const imports = WebAssembly.Module.imports(module).map((i) => i.name);
+const unsupplied = [...new Set(imports)].filter((name) => !glue.includes(name));
+const exported = new Set(WebAssembly.Module.exports(module).map((e) => e.name));
 const used = [...glue.matchAll(/\bwasm\.([A-Za-z_$][\w$]*)/g)].map((m) => m[1]);
 const missing = [...new Set(used)].filter((name) => !exported.has(name));
-if (missing.length) {
-  console.error(`the glue uses ${missing.length} exports the module lacks: ${missing.slice(0, 5).join(", ")}`);
-  process.exit(1);
-}
+const bad = report("module imports the glue does not supply", unsupplied)
+  | report("exports the glue uses that the module lacks", missing);
+if (bad) process.exit(1);
 JS
 
 # stderr: `npm pack --json` prints the listing on stdout.

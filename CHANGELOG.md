@@ -24,8 +24,10 @@ Questions about a release, or about upgrading to one? Ask in the
   without the module or with glue from another build. A bundled page passes
   the worker's URL to `OfflineNode.start({ workerUrl })` (the package
   exports `@offline-protocol/web/worker.js` for it); its
-  [README](bindings/web/README.md) shows Vite. Releases do not publish it
-  yet ([web bridge](docs/bridges/web.md#what-is-not-built-yet)).
+  [README](bindings/web/README.md) shows Vite. Every release builds and
+  packs it, and publishes it to npm with provenance once the
+  `NPM_WEB_PUBLISH` switch is on. The first version is published by hand
+  ([CONTRIBUTING](CONTRIBUTING.md#the-native-packages-and-pypi)).
 
 ## [0.35.0] — 2026-12-09
 

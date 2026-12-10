@@ -691,6 +691,109 @@ fn the_browser_tests_run_in_ci() {
     );
 }
 
+/// The release packs @offline-protocol/web before anything ships, and
+/// publishes only that tarball. Each line below is one a tidy-up could drop
+/// with every job green: `release` without `web-package` in its needs ships
+/// the GitHub release, npm's other package and crates.io while a broken pack
+/// fails off to the side; a publish job without the switch goes red on every
+/// release until npm has a trusted publisher; and a version gate that skips
+/// the package lets the checked-in version name an older release.
+#[test]
+fn the_release_packs_the_web_package_before_it_ships() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let Some(release) = read_repo_file(&root.join(".github/workflows/release.yml")) else {
+        return;
+    };
+    // A job is its `  name:` line and every line after it up to the next
+    // line indented by exactly two spaces (the next job, or a comment
+    // heading it).
+    let job = |name: &str| -> String {
+        let header = format!("  {name}:");
+        let mut lines = release.lines().skip_while(|line| *line != header);
+        let first = lines
+            .next()
+            .unwrap_or_else(|| panic!("release.yml has no `{name}` job"));
+        let body = lines.take_while(|line| !(line.starts_with("  ") && !line.starts_with("   ")));
+        std::iter::once(first)
+            .chain(body)
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let needs = |name: &str| -> Vec<String> {
+        let job = job(name);
+        let line = job
+            .lines()
+            .find_map(|line| line.trim().strip_prefix("needs: ["))
+            .unwrap_or_else(|| panic!("release.yml `{name}` has no one-line needs list"))
+            .to_owned();
+        line.trim_end_matches(']')
+            .split(',')
+            .map(|need| need.trim().to_owned())
+            .collect()
+    };
+
+    assert!(
+        needs("release").iter().any(|need| need == "web-package"),
+        "release.yml `release` must need web-package, so a broken pack stops the release"
+    );
+    let pack = job("web-package");
+    for needle in [
+        "bash bindings/web/scripts/build.sh",
+        "npm pack ",
+        "name: web-package",
+    ] {
+        assert!(
+            pack.contains(needle),
+            "release.yml `web-package` no longer has `{needle}`"
+        );
+    }
+
+    let publish_needs = needs("publish-npm-web");
+    for need in ["web-package", "release"] {
+        assert!(
+            publish_needs.iter().any(|have| have == need),
+            "release.yml `publish-npm-web` must need {need}"
+        );
+    }
+    let publish = job("publish-npm-web");
+    assert!(
+        publish.contains("vars.NPM_WEB_PUBLISH == 'true'"),
+        "release.yml `publish-npm-web` must publish only with NPM_WEB_PUBLISH on"
+    );
+    assert!(
+        !publish.contains("if: env.REAL_RELEASE == 'true'"),
+        "a `publish-npm-web` step keyed on REAL_RELEASE alone ignores the switch"
+    );
+    // It publishes what `web-package` checked, and builds nothing itself:
+    // this job holds the npm identity.
+    for absent in ["cargo ", "build.sh", "npm install", "npm ci"] {
+        assert!(
+            !publish.contains(absent),
+            "release.yml `publish-npm-web` must not run `{absent}`: it holds the npm identity"
+        );
+    }
+
+    // The read and the comparison, not the path: the gate's error message
+    // names the file too, and would outlive a removed check.
+    let gate = job("version-gate");
+    for needle in [
+        r#"WEB_VERSION="$(jq -r '.version // ""' bindings/web/package.json"#,
+        r#"if [ "$TAG_CORE" != "$WEB_VERSION" ]; then"#,
+    ] {
+        assert!(
+            gate.contains(needle),
+            "release.yml's version gate no longer checks bindings/web/package.json: expected `{needle}`"
+        );
+    }
+
+    let package =
+        read_repo_file(&root.join("bindings/web/package.json")).expect("bindings/web/package.json");
+    assert!(
+        package.contains("\"prepack\": \"bash scripts/check-package.sh\""),
+        "bindings/web/package.json's prepack no longer runs check-package.sh"
+    );
+}
+
 /// The lobby's service worker caches every file the page loads (W15): the
 /// SDK's, and every file beside the page. A file left out still loads
 /// online, where everyone works, and fails only offline. The build id covers

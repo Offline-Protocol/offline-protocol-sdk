@@ -1258,7 +1258,17 @@ jobs:
             exit 1
           fi
 
-          echo "Workspace, Python and Flutter versions ($CARGO_VERSION) match tag v$TAG_VERSION."
+          # The browser package is packed at the tag's own number, so this
+          # does not change what npm gets. It keeps the checked-in package
+          # from naming an older release, as a source install reads it.
+          WEB_VERSION="$(jq -r '.version // ""' bindings/web/package.json || true)"
+
+          if [ "$TAG_CORE" != "$WEB_VERSION" ]; then
+            echo "::error title=Web package version does not match the tag::Tag v$TAG_VERSION wants $TAG_CORE, but bindings/web/package.json reads '${WEB_VERSION}'. It moves with the workspace version: run npm version $TAG_CORE --no-git-tag-version --allow-same-version in bindings/web, then delete and re-push the tag (nothing has published yet)."
+            exit 1
+          fi
+
+          echo "Workspace, Python, Flutter and web package versions ($CARGO_VERSION) match tag v$TAG_VERSION."
 
   # ---------------------------------------------------------------------------
   # The browser package (@offline-protocol/web)
@@ -1291,7 +1301,7 @@ jobs:
       - name: Build the module
         run: bash bindings/web/scripts/build.sh | tee -a "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/setup-node@v7.2.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
 
@@ -1315,6 +1325,9 @@ jobs:
           name: web-package
           path: ${{ runner.temp }}/web-package/*.tgz
           if-no-files-found: error
+          # Long enough to publish the first version by hand from it
+          # (CONTRIBUTING.md, "The native packages and PyPI").
+          retention-days: 5
 
   # ---------------------------------------------------------------------------
   # Release
@@ -1814,11 +1827,12 @@ jobs:
   # OIDC identity is the credential, and npm matches it on this repository and
   # the filename `release.yml`, so this job must stay in this file.
   #
-  # Every real release publishes it, like the React Native package. npm can
-  # add a trusted publisher only to a package that exists, so the first
-  # version is published by hand; until the trusted publisher is added on
-  # npmjs.com, this job fails with ENEEDAUTH (after the GitHub release, which
-  # it does not affect).
+  # A real release publishes it when NPM_WEB_PUBLISH is 'true'. npm can add a
+  # trusted publisher only to a package that exists, so the first version is
+  # published by hand from a release's `web-package` tarball (CONTRIBUTING.md,
+  # "The native packages and PyPI"). Until then the switch stays off: with it
+  # on and no trusted publisher, this job fails with ENEEDAUTH on every
+  # release, after the GitHub release, which it does not affect.
   publish-npm-web:
     name: Publish the web package to npm
     needs: [version-gate, web-package, release]
@@ -1827,14 +1841,14 @@ jobs:
       contents: read
       id-token: write
     env:
-      REAL_RELEASE: ${{ needs.version-gate.outputs.REAL_RELEASE }}
+      PUBLISH: ${{ needs.version-gate.outputs.REAL_RELEASE == 'true' && vars.NPM_WEB_PUBLISH == 'true' }}
     steps:
-      - name: Dry run
-        if: env.REAL_RELEASE != 'true'
-        run: echo "::notice title=Web package not published::@offline-protocol/web is published only from a release tag that is not a dry run."
+      - name: Channel off
+        if: env.PUBLISH != 'true'
+        run: echo "::notice title=Web package not published::@offline-protocol/web is published only from a release tag that is not a dry run, with NPM_WEB_PUBLISH set to 'true'. The web-package job packs and checks it on every release."
 
       - name: Download the package
-        if: env.REAL_RELEASE == 'true'
+        if: env.PUBLISH == 'true'
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: web-package
@@ -1843,7 +1857,7 @@ jobs:
       # Node 24 for npm >= 11.5.1, the first with the OIDC exchange; the
       # release job's note on this step says why an older npm fails silently.
       - name: Setup Node.js
-        if: env.REAL_RELEASE == 'true'
+        if: env.PUBLISH == 'true'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
@@ -1852,7 +1866,7 @@ jobs:
       # As in the release job: with the placeholder token gone, a failed
       # exchange reports ENEEDAUTH instead of a misleading 404.
       - name: Strip the placeholder auth token from .npmrc
-        if: env.REAL_RELEASE == 'true'
+        if: env.PUBLISH == 'true'
         run: |
           set -euo pipefail
           NPMRC="${NPM_CONFIG_USERCONFIG:-$HOME/.npmrc}"
@@ -1865,7 +1879,7 @@ jobs:
       # attempt, is not published again (the release job's note explains the
       # registry's staging).
       - name: Publish to npm
-        if: env.REAL_RELEASE == 'true'
+        if: env.PUBLISH == 'true'
         env:
           NPM_TAG: ${{ needs.version-gate.outputs.NPM_TAG }}
           VERSION: ${{ needs.version-gate.outputs.VERSION }}
@@ -1902,7 +1916,7 @@ jobs:
       # until the version is readable, then require its attestation. See the
       # release job's note on that step for why the two are asked apart.
       - name: Verify the published version carries provenance
-        if: env.REAL_RELEASE == 'true'
+        if: env.PUBLISH == 'true'
         timeout-minutes: 30
         env:
           VERSION: ${{ needs.version-gate.outputs.VERSION }}

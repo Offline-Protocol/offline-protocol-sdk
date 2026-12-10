@@ -276,7 +276,8 @@ Version files to bump together:
 | `bindings/python/pyproject.toml` | `version` — release.yml gates this one against the tag too |
 | `bindings/react-native/package.json` + `package-lock.json` | `npm version X.Y.Z --no-git-tag-version --allow-same-version` from `bindings/react-native/`. The Flutter plugin's podspec and Gradle build read their version from this file |
 | `bindings/flutter/offline_protocol/pubspec.yaml` | `version`. Pub cannot read another file, so this one carries the number itself, and release.yml gates it against the tag |
-| `THIRD-PARTY-NOTICES.md` (×3) | `scripts/generate-third-party-notices.sh` — the notices list our own crates by version, and the CI drift gate fails on a stale copy |
+| `bindings/web/package.json` + `package-lock.json` | `npm version X.Y.Z --no-git-tag-version --allow-same-version` from `bindings/web/`. The release packs the tag's number, prerelease suffix included, and release.yml gates this file against the tag so the checked-in package never names an older release |
+| `THIRD-PARTY-NOTICES.md` (×4) | `scripts/generate-third-party-notices.sh`: the notices list our own crates by version, and the CI drift gate fails on a stale copy |
 
 Then the prose: `CHANGELOG.md` (replace `## [Unreleased]` with
 `## [X.Y.Z] — <date>`, leaving no empty `[Unreleased]` behind), `SECURITY.md`
@@ -364,7 +365,7 @@ all four ABIs and a minified application, and each wheel installed by pip and
 run through the whole suite on the system it is tagged for. All of that runs on
 every release and every dry run, and a failure stops npm and crates.io too.
 
-Maven Central, PyPI, RubyGems and pub.dev then publish after the `release` job, only from a
+Maven Central, PyPI, RubyGems, pub.dev and the browser package then publish after the `release` job, only from a
 `v*` tag that is not a dry run, and only when the channel's repository
 variable is `true`. A channel switched on with its secret missing fails the
 run rather than skipping, because a skipped channel is a release that looks
@@ -382,6 +383,7 @@ release.
 | PyPI | `PYPI_PUBLISH` | none: trusted publishing from `release.yml` in the `pypi` environment | checks the wheels' metadata only: PyPI has no rehearsal |
 | RubyGems | `RUBYGEMS_PUBLISH` | none: trusted publishing from `release.yml` in the `rubygems` environment | builds and tests the gem only: RubyGems has no rehearsal |
 | pub.dev (`offline_protocol`) | `FLUTTER_PUBLISH` | none: automated publishing (OIDC) from `release.yml` in the `pub-dev` environment, only from a pushed tag | `dart pub publish --dry-run` on the assembled tree, in `flutter-pub-package` and again in `publish-flutter-pub` |
+| npm (`@offline-protocol/web`) | `NPM_WEB_PUBLISH` | none: trusted publishing (OIDC) from `release.yml`, as for `@offline-protocol/mesh-sdk` | builds the module and packs the tarball in `web-package`, whose `prepack` check refuses a tarball without the module or with glue from another build |
 | Service image (ghcr.io) | `PYPI_PUBLISH`, since it installs what PyPI published | none: the workflow's own `GITHUB_TOKEN` with `packages: write` | not built: it needs the release on PyPI |
 
 **RubyGems needs its trusted publisher before the first release.** The gem
@@ -432,6 +434,31 @@ gh variable set FLUTTER_PUBLISH --body true -R Offline-Protocol/offline-protocol
 pub.dev accepts only a run started by pushing the tag, so a release run
 dispatched by hand stays on the dry run. A pub.dev version is permanent: it
 can be retracted for a week, never deleted.
+
+**npm needs `@offline-protocol/web`'s first version published by hand.** npm
+adds a trusted publisher only to a package that exists. Publish the tarball a
+release run built and checked (the `web-package` artifact, kept five days),
+never one packed on a workstation: an npm version is permanent, and a local
+`pkg/` is whatever that machine last built. That first version has no
+provenance attestation, because only the workflow's identity can sign one.
+
+```bash
+VERSION=X.Y.Z   # the release whose run packed the package
+RUN="$(gh run list -R Offline-Protocol/offline-protocol-sdk --workflow release.yml \
+  --branch "v$VERSION" --limit 1 --json databaseId --jq '.[0].databaseId')"
+DEST="$(mktemp -d)"
+gh run download "$RUN" -R Offline-Protocol/offline-protocol-sdk -n web-package -D "$DEST"
+npm publish "$DEST/offline-protocol-web-$VERSION.tgz" --access public
+```
+
+Then, in the package's settings on npmjs.com, add a trusted publisher:
+GitHub Actions, repository `Offline-Protocol/offline-protocol-sdk`, workflow
+`release.yml`, no environment. Set the switch, and every later release
+publishes with provenance:
+
+```bash
+gh variable set NPM_WEB_PUBLISH --body true -R Offline-Protocol/offline-protocol-sdk
+```
 
 **The Swift package is pulled, not pushed.** Nothing in this repository can
 write to `Offline-Protocol/offline-protocol-swift`, and no credential for it
