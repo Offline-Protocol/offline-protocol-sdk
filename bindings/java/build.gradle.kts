@@ -90,10 +90,11 @@ publishing {
             pom {
                 name.set("Offline Protocol SDK for Java")
                 description.set(
-                    "Offline-first messaging for the JVM: BLE mesh and internet relay " +
-                        "transports, with MLS end-to-end encryption (RFC 9420) applied " +
-                        "automatically. Needs JDK 22 or later, and the native library for " +
-                        "the platform, which this jar does not contain."
+                    "JVM services and desktop apps coordinate with nearby devices through the " +
+                        "Offline Protocol mesh: MLS-encrypted (RFC 9420) messages and groups, " +
+                        "replicated documents, and service calls, over transports the host " +
+                        "supplies. It needs JDK 22 or later and the native library from the " +
+                        "GitHub release, which this jar does not contain."
                 )
                 url.set("https://github.com/Offline-Protocol/offline-protocol-sdk")
                 licenses {

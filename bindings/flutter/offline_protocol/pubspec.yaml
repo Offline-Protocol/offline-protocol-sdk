@@ -1,5 +1,5 @@
 name: offline_protocol
-description: Flutter bindings for the Offline Protocol SDK (offline-first mesh messaging with MLS encryption).
+description: iOS and Android apps find nearby devices, message them, and sync shared state over Bluetooth LE, Wi-Fi, and relays, with MLS encryption. Offline Protocol SDK preview.
 version: 0.35.0
 homepage: https://github.com/Offline-Protocol/offline-protocol-sdk
 repository: https://github.com/Offline-Protocol/offline-protocol-sdk

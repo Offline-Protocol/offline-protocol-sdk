@@ -13,7 +13,7 @@ license.workspace = true
 # the copies never drift.
 repository.workspace = true
 rust-version.workspace = true
-description = "Main protocol engine for the Offline Protocol SDK"
+description = "The engine of the Offline Protocol SDK. Devices discover each other, exchange MLS-encrypted messages, sync replicated documents (map, list, text, counter), and call each other's services across a multi-hop mesh, with the host supplying transport I/O. Bindings ship for React Native, Python, Java, Ruby, C, and the browser."
 
 [lints]
 workspace = true

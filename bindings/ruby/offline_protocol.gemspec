@@ -13,10 +13,11 @@ Gem::Specification.new do |spec|
   # Overridden by the release with OFFLINE_PROTOCOL_VERSION, as the Java build's
   # VERSION_NAME is. A prerelease such as 0.31.0-rc.1 becomes 0.31.0.pre.rc.1.
   spec.version = ENV.fetch("OFFLINE_PROTOCOL_VERSION", "0.0.0")
-  spec.summary = "Offline-first messaging with MLS end-to-end encryption, for Ruby"
-  spec.description = "BLE mesh and internet relay transports, with MLS end-to-end " \
-                     "encryption (RFC 9420) applied automatically. Needs the native " \
-                     "library for the platform, which this gem does not contain."
+  spec.summary = "Coordinate Ruby scripts and servers with nearby devices over the Offline Protocol mesh"
+  spec.description = "MLS-encrypted (RFC 9420) messages and groups, replicated documents, " \
+                     "and service calls between devices, over transports the host supplies. " \
+                     "It needs Ruby 3.3 or later and the native library from the GitHub " \
+                     "release, which this gem does not contain."
   spec.authors = ["Offline Protocol, Inc."]
   spec.homepage = "https://github.com/Offline-Protocol/offline-protocol-sdk"
   spec.license = "AGPL-3.0-only"
