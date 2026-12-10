@@ -623,6 +623,11 @@ fn the_wasm_bindgen_pins_agree() {
             ".github/workflows/ci.yml",
             format!("cargo install wasm-bindgen-cli --version {locked} --locked"),
         ),
+        // The release builds the package it publishes to npm.
+        (
+            ".github/workflows/release.yml",
+            format!("cargo install wasm-bindgen-cli --version {locked} --locked"),
+        ),
         // The starter tells people which CLI to install by hand.
         (
             "bindings/web/starter/README.md",

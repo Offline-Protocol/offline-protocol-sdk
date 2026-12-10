@@ -1261,6 +1261,62 @@ jobs:
           echo "Workspace, Python and Flutter versions ($CARGO_VERSION) match tag v$TAG_VERSION."
 
   # ---------------------------------------------------------------------------
+  # The browser package (@offline-protocol/web)
+  # ---------------------------------------------------------------------------
+
+  # Builds and packs the browser binding: the engine compiled to wasm and the
+  # JavaScript that runs it, at the tag's version. No credentials: the tarball
+  # is handed to `publish-npm-web`, which holds the npm identity and runs no
+  # build tool, so nothing a build step pulls in can publish.
+  web-package:
+    name: Web Package
+    needs: [version-gate]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - uses: Swatinem/rust-cache@v2
+
+      # Exactly the lockfile's wasm-bindgen; `the_wasm_bindgen_pins_agree`
+      # holds this line to Cargo.lock.
+      - name: Install wasm-bindgen
+        run: cargo install wasm-bindgen-cli --version 0.2.105 --locked
+
+      - name: Build the module
+        run: bash bindings/web/scripts/build.sh | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: '24'
+
+      # The version comes from the tag, as the React Native package's does.
+      # `npm pack` runs the package's `prepack` (scripts/check-package.sh),
+      # which refuses a tarball without the module or with glue from another
+      # build.
+      - name: Pack
+        working-directory: bindings/web
+        env:
+          VERSION: ${{ needs.version-gate.outputs.VERSION }}
+        run: |
+          set -euo pipefail
+          npm version "$VERSION" --no-git-tag-version --allow-same-version
+          mkdir -p "$RUNNER_TEMP/web-package"
+          npm pack --pack-destination "$RUNNER_TEMP/web-package"
+          ls -l "$RUNNER_TEMP/web-package"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: web-package
+          path: ${{ runner.temp }}/web-package/*.tgz
+          if-no-files-found: error
+
+  # ---------------------------------------------------------------------------
   # Release
   # ---------------------------------------------------------------------------
 
@@ -1275,7 +1331,7 @@ jobs:
     # too, and their tests: the GitHub release carries the wheels, the Swift package and
     # the archive it names, and Maven Central and PyPI publish only after this
     # job, so one that fails its tests stops everything before npm.
-    needs: [version-gate, build-ios, build-android, android-bindings, build-desktop-macos, build-desktop-linux, build-desktop-windows, python-bindings, test-python, audit-python, python-package, test-python-wheels, android-library, java-library, ruby-library, swift-package, test-c-library, flutter-pub-package]
+    needs: [version-gate, build-ios, build-android, android-bindings, build-desktop-macos, build-desktop-linux, build-desktop-windows, python-bindings, test-python, audit-python, python-package, test-python-wheels, android-library, java-library, ruby-library, swift-package, test-c-library, flutter-pub-package, web-package]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -1752,6 +1808,95 @@ jobs:
           provenance only when the source repository and the package are both public; check \
           both, and confirm nothing set provenance=false."
           exit 1
+
+  # @offline-protocol/web on npm, from the tarball `web-package` built and
+  # checked. Trusted publishing, as for the React Native package: this job's
+  # OIDC identity is the credential, and npm matches it on this repository and
+  # the filename `release.yml`, so this job must stay in this file.
+  #
+  # npm can add a trusted publisher only to a package that exists, so the
+  # first version is published by hand. Until the trusted publisher is added
+  # on npmjs.com and the repository variable NPM_WEB_PUBLISH is 'true', this
+  # job says so and publishes nothing, rather than failing a release with an
+  # ENEEDAUTH that would read like a broken package.
+  publish-npm-web:
+    name: Publish the web package to npm
+    needs: [version-gate, web-package, release]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      REAL_RELEASE: ${{ needs.version-gate.outputs.REAL_RELEASE }}
+    steps:
+      - name: Channel off
+        if: vars.NPM_WEB_PUBLISH != 'true' || env.REAL_RELEASE != 'true'
+        run: echo "::notice title=Web package not published::@offline-protocol/web is published only from a release tag with NPM_WEB_PUBLISH set to 'true', after its trusted publisher (this repository, release.yml) is added on npmjs.com."
+
+      - name: Download the package
+        if: vars.NPM_WEB_PUBLISH == 'true' && env.REAL_RELEASE == 'true'
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: web-package
+          path: web-package
+
+      # Node 24 for npm >= 11.5.1, the first with the OIDC exchange; the
+      # release job's note on this step says why an older npm fails silently.
+      - name: Setup Node.js
+        if: vars.NPM_WEB_PUBLISH == 'true' && env.REAL_RELEASE == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+
+      # As in the release job: with the placeholder token gone, a failed
+      # exchange reports ENEEDAUTH instead of a misleading 404.
+      - name: Strip the placeholder auth token from .npmrc
+        if: vars.NPM_WEB_PUBLISH == 'true' && env.REAL_RELEASE == 'true'
+        run: |
+          set -euo pipefail
+          NPMRC="${NPM_CONFIG_USERCONFIG:-$HOME/.npmrc}"
+          if [ -f "$NPMRC" ]; then
+            sed -i '/_authToken/d' "$NPMRC"
+          fi
+
+      # A re-run must not turn a shipped release red: a version already on
+      # the registry, or one npm refuses as staged or published by an earlier
+      # attempt, is not published again (the release job's note explains the
+      # registry's staging).
+      - name: Publish to npm
+        if: vars.NPM_WEB_PUBLISH == 'true' && env.REAL_RELEASE == 'true'
+        env:
+          NPM_TAG: ${{ needs.version-gate.outputs.NPM_TAG }}
+          VERSION: ${{ needs.version-gate.outputs.VERSION }}
+        run: |
+          set -uo pipefail
+          PKG="@offline-protocol/web@$VERSION"
+          TARBALL="web-package/offline-protocol-web-$VERSION.tgz"
+          if [ ! -f "$TARBALL" ]; then
+            echo "::error title=No tarball::$TARBALL is not in the web-package artifact."
+            ls -l web-package
+            exit 1
+          fi
+
+          if [ "$(npm view "$PKG" version 2>/dev/null || true)" = "$VERSION" ]; then
+            echo "::notice title=Already on npm::$PKG is already on the registry, so it is not published again."
+            exit 0
+          fi
+
+          set +e
+          npm publish "$TARBALL" --access public --tag "$NPM_TAG" 2>&1 | tee publish.log
+          NPM_STATUS=${PIPESTATUS[0]}
+          set -e
+
+          if [ "$NPM_STATUS" -eq 0 ]; then
+            exit 0
+          fi
+          if grep -qiE 'previously staged|previously published' publish.log; then
+            echo "::notice title=Already published::npm refused $PKG as already staged or published by an earlier attempt."
+            exit 0
+          fi
+          exit "$NPM_STATUS"
 
   # ---------------------------------------------------------------------------
   # crates.io
