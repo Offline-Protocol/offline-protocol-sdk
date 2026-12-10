@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Guards the hand-maintained license surface against drift.
 #
-# Four license documents are triplicated into each package that redistributes
-# the binaries (root, react-native, python) -- LICENSE, LICENSE-COMMERCIAL.md,
+# Four license documents are copied into each package that redistributes
+# the binaries (root, react-native, python, web) -- LICENSE, LICENSE-COMMERCIAL.md,
 # and EXPORT.md by hand, THIRD-PARTY-NOTICES.md by
 # generate-third-party-notices.sh. Nothing
 # else stops an edit from landing in one copy and not the others, and a
@@ -17,13 +17,13 @@ status=0
 
 # Documents copied verbatim into each redistributing package.
 for doc in LICENSE LICENSE-COMMERCIAL.md THIRD-PARTY-NOTICES.md EXPORT.md; do
-  for pkg in bindings/react-native bindings/python; do
+  for pkg in bindings/react-native bindings/python bindings/web; do
     if ! cmp -s "$doc" "$pkg/$doc"; then
       echo "error: $pkg/$doc has drifted from $doc" >&2
       if [ "$doc" = "THIRD-PARTY-NOTICES.md" ]; then
         echo "       run scripts/generate-third-party-notices.sh to resync" >&2
       else
-        echo "       copy the root file over it -- all three must match" >&2
+        echo "       copy the root file over it -- every copy must match" >&2
       fi
       status=1
     fi
@@ -40,7 +40,9 @@ for f in \
   bindings/react-native/README.md \
   bindings/react-native/LICENSE-COMMERCIAL.md \
   bindings/python/README.md \
-  bindings/python/LICENSE-COMMERCIAL.md
+  bindings/python/LICENSE-COMMERCIAL.md \
+  bindings/web/README.md \
+  bindings/web/LICENSE-COMMERCIAL.md
 do
   if ! grep -qF "$NOTICE" "$f"; then
     echo "error: $f is missing the copyright notice: $NOTICE" >&2
@@ -96,7 +98,7 @@ for manifest in crates/*/Cargo.toml; do
 done
 
 if [ "$status" -eq 0 ]; then
-  echo "License documents are consistent across root, react-native, and python."
+  echo "License documents are consistent across root, react-native, python and web."
   echo "Every publishable crate ships the license text."
 fi
 exit "$status"

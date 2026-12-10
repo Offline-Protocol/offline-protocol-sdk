@@ -1254,6 +1254,26 @@ jobs:
       - name: Build the module
         run: bash bindings/web/scripts/build.sh | tee -a "$GITHUB_STEP_SUMMARY"
 
+      # What `npm publish` would ship as @offline-protocol/web. `prepack`
+      # (scripts/check-package.sh) refuses a package without the module or
+      # with glue from another build. The listing check catches a `files`
+      # entry that matches nothing, which npm drops without a word: the
+      # package would install and then fail at the worker's first import.
+      - name: Pack the npm package
+        working-directory: bindings/web
+        run: |
+          npm pack --dry-run --json > "$RUNNER_TEMP/pack.json"
+          node -e '
+            const [pack] = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+            const files = new Set(pack.files.map((f) => f.path));
+            const want = ["src/index.js", "src/index.d.ts", "src/worker.js",
+              "pkg/offline_protocol_web.js", "pkg/offline_protocol_web_bg.wasm",
+              "LICENSE", "LICENSE-COMMERCIAL.md", "THIRD-PARTY-NOTICES.md", "README.md"];
+            const missing = want.filter((f) => !files.has(f));
+            if (missing.length) { console.error("missing from the package:", missing); process.exit(1); }
+            console.log(`${pack.name}@${pack.version}: ${pack.entryCount} files, ${pack.size} bytes packed`);
+          ' "$RUNNER_TEMP/pack.json"
+
       # The Vite starter is a template people clone, so it must keep
       # building. Its production build bundles the worker and the module
       # through Vite's worker pipeline. A `new URL` worker once built a page

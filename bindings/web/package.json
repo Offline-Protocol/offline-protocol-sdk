@@ -1,11 +1,32 @@
 {
   "name": "@offline-protocol/web",
-  "private": true,
+  "version": "0.35.0",
   "description": "The Offline Protocol engine in the browser: a full mesh node in a Web Worker",
   "license": "AGPL-3.0-only",
   "type": "module",
   "main": "src/index.js",
   "types": "src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "default": "./src/index.js"
+    },
+    "./worker.js": "./src/worker.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "src/*.js",
+    "src/index.d.ts",
+    "pkg/offline_protocol_web.js",
+    "pkg/offline_protocol_web.d.ts",
+    "pkg/offline_protocol_web_bg.wasm",
+    "pkg/offline_protocol_web_bg.wasm.d.ts",
+    "README.md",
+    "LICENSE",
+    "LICENSE-COMMERCIAL.md",
+    "THIRD-PARTY-NOTICES.md",
+    "EXPORT.md"
+  ],
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Offline-Protocol/offline-protocol-sdk.git",
@@ -13,9 +34,22 @@
   },
   "scripts": {
     "build": "bash scripts/build.sh",
-    "test": "bash scripts/test-browser.sh"
+    "test": "bash scripts/test-browser.sh",
+    "prepack": "bash scripts/check-package.sh"
   },
   "devDependencies": {
     "playwright": "1.65.2"
-  }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "keywords": [
+    "offline",
+    "mesh",
+    "p2p",
+    "webrtc",
+    "mls",
+    "wasm",
+    "offline-protocol"
+  ]
 }

@@ -32,5 +32,9 @@ cargo about generate \
 
 cp THIRD-PARTY-NOTICES.md bindings/react-native/THIRD-PARTY-NOTICES.md
 cp THIRD-PARTY-NOTICES.md bindings/python/THIRD-PARTY-NOTICES.md
+# The browser package's graph (crates/offline-protocol-web) is the engine
+# without the telemetry thread and the file store, plus wasm-bindgen and
+# js-sys, both already in this graph: the same notices cover it.
+cp THIRD-PARTY-NOTICES.md bindings/web/THIRD-PARTY-NOTICES.md
 
-echo "Regenerated THIRD-PARTY-NOTICES.md (root, react-native, python)."
+echo "Regenerated THIRD-PARTY-NOTICES.md (root, react-native, python, web)."

@@ -649,6 +649,8 @@ fn the_browser_tests_run_in_ci() {
         "  web-binding:\n",
         "targets: wasm32-unknown-unknown",
         "bash bindings/web/scripts/build.sh",
+        // What `npm publish` would ship, checked by the package's prepack.
+        "- name: Pack the npm package",
         "bash bindings/web/scripts/test-browser.sh",
         "npx playwright install --with-deps chromium firefox webkit",
         "bash bindings/web/scripts/test-conformance.sh",

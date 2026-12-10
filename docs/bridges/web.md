@@ -1240,9 +1240,12 @@ app from the code it shows (W16).
 - **Service discovery and request/response.** The worker exposes the service
   registry and subscriptions, and a page must already know a provider's
   address to subscribe to it.
-- **A published package.** `bindings/web` is private on npm and the
-  `offline-protocol-web` crate has not been released; build both from
-  source.
+- **A release that publishes the package.** `bindings/web` is packaged as
+  `@offline-protocol/web` (the engine module ships in `pkg/` beside the
+  JavaScript, and `scripts/check-package.sh` refuses a pack without it), but
+  `release.yml` does not build or publish it yet, so a version reaches npm
+  only when someone publishes it by hand. The `offline-protocol-web` crate
+  is not released either.
 - **Coverage beyond one machine.** CI runs every page in Chromium, Firefox
   and WebKit, but on one host over loopback, and WebKit there is
   Playwright's build rather than Safari. Two physical devices are a manual

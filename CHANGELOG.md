@@ -14,6 +14,19 @@ archived by series under [docs/changelog/](docs/changelog/); see the
 Questions about a release, or about upgrading to one? Ask in the
 [developer Discord](https://discord.gg/9TQGrxaPJk).
 
+## [Unreleased]
+
+### Added
+
+- **The browser binding is packaged for npm as `@offline-protocol/web`.**
+  The package carries the JavaScript and the engine module built from the
+  same commit, with the licence files, and a `prepack` check refuses a pack
+  without the module or with glue from another build. A bundled page passes
+  the worker's URL to `OfflineNode.start({ workerUrl })` (the package
+  exports `@offline-protocol/web/worker.js` for it); its
+  [README](bindings/web/README.md) shows Vite. Releases do not publish it
+  yet ([web bridge](docs/bridges/web.md#what-is-not-built-yet)).
+
 ## [0.35.0] — 2026-12-09
 
 > **A browser page dials a phone from a code the phone shows.** With WebRTC
