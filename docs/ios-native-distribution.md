@@ -39,7 +39,7 @@ Or in `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/Offline-Protocol/offline-protocol-swift.git", from: "0.35.0"),
+    .package(url: "https://github.com/Offline-Protocol/offline-protocol-swift.git", from: "0.35.1"),
 ],
 targets: [
     .target(

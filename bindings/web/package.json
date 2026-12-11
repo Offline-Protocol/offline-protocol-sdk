@@ -1,6 +1,6 @@
 {
   "name": "@offline-protocol/web",
-  "version": "0.35.0",
+  "version": "0.35.1",
   "description": "The Offline Protocol engine in the browser: a full mesh node in a Web Worker",
   "license": "AGPL-3.0-only",
   "type": "module",
