@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "offline-protocol-sdk"
-version = "0.35.0"
+version = "0.35.1"
 description = "Laptops, gateways, and servers on macOS, Linux, and Windows join the same mesh as nearby phones to exchange MLS-encrypted (RFC 9420) messages, sync replicated documents, and call each other's services. Transports are Bluetooth LE, LAN peer streams, and an internet relay. This is the Python binding of the Offline Protocol SDK."
 readme = "README.md"
 license = "AGPL-3.0-only"
