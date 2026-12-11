@@ -1,7 +1,7 @@
 {
   "name": "@offline-protocol/mesh-sdk",
   "version": "0.35.0",
-  "description": "Offline-first mesh networking SDK with intelligent transport switching for React Native",
+  "description": "iOS and Android apps find nearby devices, message them, and keep shared state in sync with no server, over a multi-hop mesh across Bluetooth LE, Wi-Fi (a shared network, Wi-Fi Direct, or an Android-hosted link an iPhone joins), an internet relay, and Nostr. Messages are end-to-end encrypted with MLS (RFC 9420) by default. This is the React Native binding of the Offline Protocol SDK, which also ships for Python, Rust, Java, Ruby, and C.",
   "main": "lib/index.js",
   "types": "lib/index.d.ts",
   "files": [

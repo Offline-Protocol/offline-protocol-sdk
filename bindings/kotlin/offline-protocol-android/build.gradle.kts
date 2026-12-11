@@ -304,9 +304,12 @@ afterEvaluate {
                 pom {
                     name.set("Offline Protocol SDK for Android")
                     description.set(
-                        "Offline-first messaging for Android: BLE mesh and internet relay " +
-                            "transports, with MLS end-to-end encryption (RFC 9420) applied " +
-                            "automatically."
+                        "Android apps find nearby iPhones and Android phones, message them, and " +
+                            "sync shared state with no server, with MLS end-to-end encryption " +
+                            "(RFC 9420) applied automatically. This preview native library of the " +
+                            "Offline Protocol SDK needs no React Native and includes the Bluetooth " +
+                            "LE, Wi-Fi Direct, Wi-Fi network, and internet relay transport managers " +
+                            "for the app to wire to the engine."
                     )
                     url.set("https://github.com/Offline-Protocol/offline-protocol-sdk")
                     licenses {
