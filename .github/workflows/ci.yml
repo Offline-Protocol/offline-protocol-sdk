@@ -172,6 +172,7 @@ jobs:
               - '**/Cargo.toml'
               - 'about.toml'
               - 'about.hbs'
+              - 'about-web.hbs'
               - 'scripts/generate-third-party-notices.sh'
               - '**/THIRD-PARTY-NOTICES.md'
 
@@ -499,10 +500,11 @@ jobs:
       - name: Regenerate the spec vectors and fail on any difference
         run: python3 tools/spec-vectors/generate.py --check
 
-  # The License Consistency job catches the three THIRD-PARTY-NOTICES.md copies
-  # drifting from each other, but a dependency bump leaves all three identical
-  # and uniformly stale — regenerating after Cargo.lock changes was manual
-  # discipline with nothing to catch a miss. Mirror the python-bindings job's
+  # The License Consistency job catches the three native THIRD-PARTY-NOTICES.md
+  # copies drifting from each other, but a dependency bump leaves all three
+  # identical and uniformly stale, and the browser package's notices (from its
+  # own wasm graph) have no copy to compare with at all. Regenerating after
+  # Cargo.lock changes was manual discipline with nothing to catch a miss. Mirror the python-bindings job's
   # regenerate-and-diff pattern: rerun cargo-about and fail on any diff.
   #
   # cargo-about consults clearlydefined.io for license texts, so in rare cases
@@ -550,7 +552,8 @@ jobs:
           if ! git diff --exit-code -- \
             THIRD-PARTY-NOTICES.md \
             bindings/react-native/THIRD-PARTY-NOTICES.md \
-            bindings/python/THIRD-PARTY-NOTICES.md; then
+            bindings/python/THIRD-PARTY-NOTICES.md \
+            bindings/web/THIRD-PARTY-NOTICES.md; then
             echo "::error::THIRD-PARTY-NOTICES.md is stale — the shipped-binary dependency graph changed without regenerating attribution."
             echo "Run scripts/generate-third-party-notices.sh and commit the result."
             exit 1

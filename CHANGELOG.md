@@ -26,8 +26,14 @@ Questions about a release, or about upgrading to one? Ask in the
   exports `@offline-protocol/web/worker.js` for it); its
   [README](bindings/web/README.md) shows Vite. Every release builds and
   packs it, and publishes it to npm with provenance once the
-  `NPM_WEB_PUBLISH` switch is on. The first version is published by hand
+  `NPM_WEB_PUBLISH` switch is on
   ([CONTRIBUTING](CONTRIBUTING.md#the-native-packages-and-pypi)).
+- **`@offline-protocol/web` attributes the crates its module links.** Its
+  `THIRD-PARTY-NOTICES.md` is generated from the browser crate's own graph
+  for `wasm32-unknown-unknown`. `0.35.0`, published by hand, carried the
+  native libraries' notices, which omit 16 crates only the module links
+  (`web-sys`, `wasm-bindgen-futures`, `fluvio-wasm-timer`, `instant`, the
+  `futures` family, `pin-utils`, and older `parking_lot` releases).
 
 ## [0.35.0] — 2026-12-09
 

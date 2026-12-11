@@ -1245,11 +1245,13 @@ app from the code it shows (W16).
   JavaScript, and `scripts/check-package.sh` refuses a pack without it or
   with glue from another build. Every release builds and packs it
   (`web-package`), and `publish-npm-web` publishes that tarball with
-  provenance once the `NPM_WEB_PUBLISH` switch is on. The switch is off until
-  the first version, published by hand from a release's tarball, has a
-  trusted publisher on npm
-  ([CONTRIBUTING](../../CONTRIBUTING.md#the-native-packages-and-pypi)). The
-  `offline-protocol-web` crate is not released.
+  provenance once the `NPM_WEB_PUBLISH` switch is on. `0.35.0` is on npm,
+  published by hand, and the switch is off until the package has a trusted
+  publisher
+  ([CONTRIBUTING](../../CONTRIBUTING.md#the-native-packages-and-pypi)). Its
+  `THIRD-PARTY-NOTICES.md` comes from the browser crate's own wasm graph,
+  not the native libraries'. The `offline-protocol-web` crate is not
+  released.
 - **Coverage beyond one machine.** CI runs every page in Chromium, Firefox
   and WebKit, but on one host over loopback, and WebKit there is
   Playwright's build rather than Safari. Two physical devices are a manual

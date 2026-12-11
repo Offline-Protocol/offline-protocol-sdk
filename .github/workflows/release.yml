@@ -1325,8 +1325,9 @@ jobs:
           name: web-package
           path: ${{ runner.temp }}/web-package/*.tgz
           if-no-files-found: error
-          # Long enough to publish the first version by hand from it
-          # (CONTRIBUTING.md, "The native packages and PyPI").
+          # Long enough to inspect, or publish by hand, should the
+          # trusted publisher fail (CONTRIBUTING.md, "The native packages
+          # and PyPI").
           retention-days: 5
 
   # ---------------------------------------------------------------------------
@@ -1828,11 +1829,11 @@ jobs:
   # the filename `release.yml`, so this job must stay in this file.
   #
   # A real release publishes it when NPM_WEB_PUBLISH is 'true'. npm can add a
-  # trusted publisher only to a package that exists, so the first version is
-  # published by hand from a release's `web-package` tarball (CONTRIBUTING.md,
-  # "The native packages and PyPI"). Until then the switch stays off: with it
-  # on and no trusted publisher, this job fails with ENEEDAUTH on every
-  # release, after the GitHub release, which it does not affect.
+  # trusted publisher only to a package that exists; this one does (0.35.0
+  # was published by hand), and the switch stays off until the trusted
+  # publisher is added (CONTRIBUTING.md, "The native packages and PyPI"):
+  # with it on and no trusted publisher, this job fails with ENEEDAUTH on
+  # every release, after the GitHub release, which it does not affect.
   publish-npm-web:
     name: Publish the web package to npm
     needs: [version-gate, web-package, release]

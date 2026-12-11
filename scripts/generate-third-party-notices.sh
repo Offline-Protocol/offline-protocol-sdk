@@ -2,7 +2,8 @@
 # Regenerates THIRD-PARTY-NOTICES.md from the shipped-binary dependency graph
 # (the offline-protocol-uniffi crate — what actually links into the iOS/Android
 # libraries and the Python wheel's native library) and copies it to every
-# package that redistributes those binaries. Run after dependency changes.
+# package that redistributes those binaries. The browser package gets its own,
+# from its own crate's wasm graph. Run after dependency changes.
 # The notices job in ci.yml reruns this and fails on any diff, so a missed
 # regeneration no longer ships.
 set -euo pipefail
@@ -32,9 +33,19 @@ cargo about generate \
 
 cp THIRD-PARTY-NOTICES.md bindings/react-native/THIRD-PARTY-NOTICES.md
 cp THIRD-PARTY-NOTICES.md bindings/python/THIRD-PARTY-NOTICES.md
-# The browser package's graph (crates/offline-protocol-web) is the engine
-# without the telemetry thread and the file store, plus wasm-bindgen and
-# js-sys, both already in this graph: the same notices cover it.
-cp THIRD-PARTY-NOTICES.md bindings/web/THIRD-PARTY-NOTICES.md
 
-echo "Regenerated THIRD-PARTY-NOTICES.md (root, react-native, python, web)."
+# The browser package ships a different binary, so it gets its own notices,
+# from the browser crate's graph for the one target it is built for. It is
+# not a subset of the graph above: the wasm target pulls in crates no native
+# library links (web-sys, wasm-bindgen-futures, openmls's wasm timer and the
+# futures family under it), and a copy of the root file would leave them
+# unattributed in a published, permanent npm version.
+cargo about generate \
+  --manifest-path crates/offline-protocol-web/Cargo.toml \
+  --config about.toml \
+  --target wasm32-unknown-unknown \
+  --locked \
+  -o bindings/web/THIRD-PARTY-NOTICES.md \
+  about-web.hbs
+
+echo "Regenerated THIRD-PARTY-NOTICES.md (root, react-native, python) and bindings/web/THIRD-PARTY-NOTICES.md."

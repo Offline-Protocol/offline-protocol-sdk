@@ -4,7 +4,7 @@
 # Four license documents are copied into each package that redistributes
 # the binaries (root, react-native, python, web) -- LICENSE, LICENSE-COMMERCIAL.md,
 # and EXPORT.md by hand, THIRD-PARTY-NOTICES.md by
-# generate-third-party-notices.sh. Nothing
+# generate-third-party-notices.sh (the web package's is its own). Nothing
 # else stops an edit from landing in one copy and not the others, and a
 # divergent license text in a published artifact is not a bug you find by
 # testing. This asserts the copies are byte-identical, that every notice-bearing
@@ -15,9 +15,22 @@ cd "$(dirname "$0")/.."
 
 status=0
 
-# Documents copied verbatim into each redistributing package.
+# Documents copied verbatim into each redistributing package. The browser
+# package's THIRD-PARTY-NOTICES.md is the exception: it attributes a different
+# binary (the wasm module), so it is generated from its own graph and held to
+# that graph by the notices drift job in ci.yml, not to the root copy.
 for doc in LICENSE LICENSE-COMMERCIAL.md THIRD-PARTY-NOTICES.md EXPORT.md; do
   for pkg in bindings/react-native bindings/python bindings/web; do
+    if [ "$pkg/$doc" = "bindings/web/THIRD-PARTY-NOTICES.md" ]; then
+      # A copy of the root file passes every other check, so look for the
+      # line only the browser template writes.
+      if ! grep -qxF '`about-web.hbs`: do not edit it by hand.' "$pkg/$doc"; then
+        echo "error: $pkg/$doc is not the browser package's own notices" >&2
+        echo "       run scripts/generate-third-party-notices.sh to regenerate it" >&2
+        status=1
+      fi
+      continue
+    fi
     if ! cmp -s "$doc" "$pkg/$doc"; then
       echo "error: $pkg/$doc has drifted from $doc" >&2
       if [ "$doc" = "THIRD-PARTY-NOTICES.md" ]; then

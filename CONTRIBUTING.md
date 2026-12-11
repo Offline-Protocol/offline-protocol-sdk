@@ -277,7 +277,7 @@ Version files to bump together:
 | `bindings/react-native/package.json` + `package-lock.json` | `npm version X.Y.Z --no-git-tag-version --allow-same-version` from `bindings/react-native/`. The Flutter plugin's podspec and Gradle build read their version from this file |
 | `bindings/flutter/offline_protocol/pubspec.yaml` | `version`. Pub cannot read another file, so this one carries the number itself, and release.yml gates it against the tag |
 | `bindings/web/package.json` + `package-lock.json` | `npm version X.Y.Z --no-git-tag-version --allow-same-version` from `bindings/web/`. The release packs the tag's number, prerelease suffix included, and release.yml gates this file against the tag so the checked-in package never names an older release |
-| `THIRD-PARTY-NOTICES.md` (×4) | `scripts/generate-third-party-notices.sh`: the notices list our own crates by version, and the CI drift gate fails on a stale copy |
+| `THIRD-PARTY-NOTICES.md` (×3) and `bindings/web/THIRD-PARTY-NOTICES.md` | `scripts/generate-third-party-notices.sh`: the notices list our own crates by version, and the CI drift gate fails on a stale copy. The browser package's is generated from its own wasm graph, not copied |
 
 Then the prose: `CHANGELOG.md` (replace `## [Unreleased]` with
 `## [X.Y.Z] — <date>`, leaving no empty `[Unreleased]` behind), `SECURITY.md`
@@ -435,29 +435,35 @@ pub.dev accepts only a run started by pushing the tag, so a release run
 dispatched by hand stays on the dry run. A pub.dev version is permanent: it
 can be retracted for a week, never deleted.
 
-**npm needs `@offline-protocol/web`'s first version published by hand.** npm
-adds a trusted publisher only to a package that exists. Publish the tarball a
-release run built and checked (the `web-package` artifact, kept five days),
-never one packed on a workstation: an npm version is permanent, and a local
-`pkg/` is whatever that machine last built. That first version has no
-provenance attestation, because only the workflow's identity can sign one.
+**npm needs a trusted publisher for `@offline-protocol/web` before the
+switch.** npm adds one only to a package that exists, and this one does:
+`0.35.0` was published by hand, with no provenance attestation (only the
+workflow's identity can sign one) and with the native libraries' notices
+rather than the module's own. In the package's settings on npmjs.com, add a
+trusted publisher: GitHub Actions, repository
+`Offline-Protocol/offline-protocol-sdk`, workflow `release.yml`, no
+environment. Then set the switch, and every later release publishes with
+provenance:
+
+```bash
+gh variable set NPM_WEB_PUBLISH --body true -R Offline-Protocol/offline-protocol-sdk
+```
+
+Never publish the package from a workstation again. An npm version is
+permanent, and a local `pkg/` is whatever that machine last built. Should a
+release need it published by hand, take the tarball that release's run built
+and checked (its `web-package` artifact, kept five days), and pass the dist-tag
+the version gate chose for it, because `npm publish` defaults to `latest`,
+which a prerelease must not take:
 
 ```bash
 VERSION=X.Y.Z   # the release whose run packed the package
+TAG=latest      # `next` for a version with a prerelease suffix
 RUN="$(gh run list -R Offline-Protocol/offline-protocol-sdk --workflow release.yml \
   --branch "v$VERSION" --limit 1 --json databaseId --jq '.[0].databaseId')"
 DEST="$(mktemp -d)"
 gh run download "$RUN" -R Offline-Protocol/offline-protocol-sdk -n web-package -D "$DEST"
-npm publish "$DEST/offline-protocol-web-$VERSION.tgz" --access public
-```
-
-Then, in the package's settings on npmjs.com, add a trusted publisher:
-GitHub Actions, repository `Offline-Protocol/offline-protocol-sdk`, workflow
-`release.yml`, no environment. Set the switch, and every later release
-publishes with provenance:
-
-```bash
-gh variable set NPM_WEB_PUBLISH --body true -R Offline-Protocol/offline-protocol-sdk
+npm publish "$DEST/offline-protocol-web-$VERSION.tgz" --access public --tag "$TAG"
 ```
 
 **The Swift package is pulled, not pushed.** Nothing in this repository can
