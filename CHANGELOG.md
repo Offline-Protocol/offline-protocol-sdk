@@ -35,6 +35,17 @@ Questions about a release, or about upgrading to one? Ask in the
   (`web-sys`, `wasm-bindgen-futures`, `fluvio-wasm-timer`, `instant`, the
   `futures` family, `pin-utils`, and older `parking_lot` releases).
 
+### Fixed
+
+- **The Linux wheels install on glibc 2.34 again.** `0.35.0`'s Linux wheels
+  were tagged `manylinux_2_38`, so on glibc 2.34 to 2.37
+  `pip install offline-protocol-sdk` silently resolved `0.34.0`. The
+  WebRTC Direct listener brought in C code that, compiled against glibc 2.38
+  headers, imports `__isoc23_strtol` and `__isoc23_sscanf`, and the wheel tag
+  followed the library's real floor with no error. The Linux library is now
+  built on Ubuntu 22.04, and the release fails before anything is published
+  if the library needs a glibc newer than 2.34.
+
 ## [0.35.0] — 2026-12-09
 
 > **A browser page dials a phone from a code the phone shows.** With WebRTC
