@@ -1910,7 +1910,9 @@ jobs:
         run: |
           set -uo pipefail
           PKG="@offline-protocol/web@$VERSION"
-          TARBALL="web-package/offline-protocol-web-$VERSION.tgz"
+          # The ./ is load-bearing: npm reads a bare `dir/file.tgz` as a GitHub
+          # shorthand (owner/repo) and tries to clone it over SSH.
+          TARBALL="./web-package/offline-protocol-web-$VERSION.tgz"
           if [ ! -f "$TARBALL" ]; then
             echo "::error title=No tarball::$TARBALL is not in the web-package artifact."
             ls -l web-package
