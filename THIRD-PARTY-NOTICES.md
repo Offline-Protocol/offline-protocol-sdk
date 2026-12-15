@@ -3246,7 +3246,7 @@ DEALINGS IN THE SOFTWARE.
 
 Used by:
 
-- [ecdsa 0.17.0](https://github.com/RustCrypto/signatures)
+- [ecdsa 0.17.1](https://github.com/RustCrypto/signatures)
 - [ed25519 3.0.0](https://github.com/RustCrypto/signatures)
 - [rfc6979 0.6.0](https://github.com/RustCrypto/signatures)
 - [signature 3.0.0](https://github.com/RustCrypto/traits)
@@ -4359,7 +4359,7 @@ DEALINGS IN THE SOFTWARE.
 
 Used by:
 
-- [elliptic-curve 0.14.1](https://github.com/RustCrypto/traits)
+- [elliptic-curve 0.14.3](https://github.com/RustCrypto/traits)
 
 ```
 Copyright (c) 2020-2026 RustCrypto Developers
