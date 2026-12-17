@@ -1090,6 +1090,58 @@ fn a_reliable_backlog_never_stops_latest_values() {
     assert!(net.reliable_count(1) > 0, "the backlog did not move");
 }
 
+/// Packets a second the first side sends over the last 5 of 20 seconds, with
+/// 8-byte values at 60 a second both ways and this much delay each way.
+fn packets_a_second_at(delay: Duration) -> usize {
+    let mut net = Net::opened();
+    net.delay = delay;
+    let mut counted = 0;
+    for n in 0..60 * 20u32 {
+        if n == 60 * 15 {
+            counted = net.sent;
+        }
+        for side in 0..2 {
+            let now = net.now;
+            net.ends[side]
+                .send_latest(now, 0, &n.to_be_bytes())
+                .unwrap();
+        }
+        net.run(Duration::from_micros(16_667));
+    }
+    assert!(net.ends.iter().all(RealtimeLink::is_open));
+    (net.sent - counted) as usize / 5
+}
+
+/// A frame that expires before its acknowledgement returns makes sctp-proto
+/// answer every later acknowledgement with a FORWARD TSN, and its peer answer
+/// each of those at once. Under the lifetime, the link sends about what it
+/// writes: values, acknowledgements and ICE checks.
+#[test]
+fn a_round_trip_under_the_lifetime_sends_no_more_than_it_writes() {
+    for each_way in [2, 30, 60] {
+        let rate = packets_a_second_at(Duration::from_millis(each_way));
+        assert!(
+            rate < 150,
+            "{each_way} ms each way: {rate} packets a second"
+        );
+    }
+}
+
+/// The same past the lifetime. With sctp-proto 0.10.8 this reached about
+/// 11,000 packets a second and still rose; patched to repeat a FORWARD TSN
+/// for the same point only after a pause, about 320 (ADR 0040).
+#[test]
+#[ignore = "fails until sctp-proto stops answering every late SACK with a FORWARD TSN"]
+fn a_round_trip_past_the_lifetime_does_not_flood_the_network() {
+    for each_way in [80, 100, 200] {
+        let rate = packets_a_second_at(Duration::from_millis(each_way));
+        assert!(
+            rate < 500,
+            "{each_way} ms each way: {rate} packets a second"
+        );
+    }
+}
+
 /// Link-local IPv6, as the platform reports it: with the interface's scope on
 /// the bound address and on every source. A description has no scope, so the
 /// link takes the peer's from its own socket.

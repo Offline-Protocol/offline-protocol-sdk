@@ -51,7 +51,16 @@ writes nothing more while the frames it holds come to two of the largest,
 counting 100 bytes for each frame on top of its own. Without that count,
 about 150 small frames fit, outlast their lifetime on a slow network, and
 build a delay that never drains. A link therefore keeps values on time on a
-network of about 15 kB/s each way or faster.
+network of about 45 kB/s each way or faster, or 15 kB/s for values that flow
+one way with no loss.
+
+The lifetime MUST exceed the network's round trip, not only its one-way
+delay. A frame that expires before its acknowledgement returns makes a
+sender that answers every later acknowledgement with a FORWARD TSN, as
+sctp-proto 0.10.8 does, feed a loop with its peer: about 10,000 packets a
+second per side at 80 ms each way. A sender SHOULD repeat a FORWARD TSN for
+an unchanged point only after a pause. Until the SCTP stack this crate uses
+does, a link is only for networks whose round trip stays well under 150 ms.
 
 ## Frames
 

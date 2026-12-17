@@ -20,8 +20,11 @@
 //!   listener cannot do this, because a page has nobody to vouch for it.
 //! - **A latest value never waits behind an older one.** At most one value
 //!   per key is queued. A slow network makes values fewer, never late, down
-//!   to about 15 kB/s each way. Below that, the lifetime frees room for
-//!   frames still on their way.
+//!   to about 45 kB/s each way when both sides send and packets are lost
+//!   (15 kB/s for one way with no loss). Below that, the lifetime frees room
+//!   for frames still on their way.
+//! - **The round trip stays under the frame lifetime, 150 ms.** Past it,
+//!   the SCTP crate floods the network (ADR 0040).
 //! - **A latest value never goes backwards.** Each carries a counter for its
 //!   key, and one at or behind the newest delivered is dropped.
 //! - **Neither kind waits behind the other.** When both wait they take
@@ -92,8 +95,11 @@ const HIGH_WATER_BYTES: usize = 2 * (MAX_LATEST_BYTES + LATEST_HEADER_BYTES);
 ///
 /// The budget must also cross the network within [`FRAME_LIFETIME`] for the
 /// same reason. Two full frames with this overhead are about 2,300 bytes,
-/// which sets the slowest network the link keeps on time at about 15 kB/s.
-/// Below it, values are as late as the network's own queue is deep.
+/// which sets the slowest network the link keeps on time at about 15 kB/s
+/// for values flowing one way with no loss. With both sides sending and 1%
+/// to 5% loss, values of 8 bytes, 250 a second, ran seconds late at 30 kB/s
+/// and stayed on time at 45 kB/s. Below it, values are as late as the
+/// network's own queue is deep.
 const FRAME_OVERHEAD_BYTES: usize = 100;
 
 /// How long the channel holds a frame before dropping it, in milliseconds.
@@ -105,9 +111,16 @@ const FRAME_OVERHEAD_BYTES: usize = 100;
 /// then stopped every write, so nothing showed the gap and the whole link
 /// waited the second. A lifetime drops them on time with no traffic at all.
 ///
-/// It also bounds how late a frame can arrive, so it must exceed the one-way
-/// delay of any network the link is used on. A frame dropped too early is a
-/// latest value lost, or a reliable message this module sends again.
+/// It must exceed the round trip of any network the link is used on, not
+/// only the one-way delay. A frame dropped too early is a latest value lost,
+/// or a reliable message this module sends again. Worse, once a frame expires
+/// before its acknowledgement can return, sctp-proto 0.10.8 sends a FORWARD
+/// TSN for every late acknowledgement, and the peer answers each with an
+/// immediate acknowledgement. The two feed each other: with 80 ms each way
+/// and no loss, values of 8 bytes, 60 a second both ways, reached about
+/// 10,500 packets a second per side after 20 seconds, and still rising. The
+/// fix belongs in sctp-proto (repeat a FORWARD TSN for the same point only
+/// after a pause), and nothing above str0m can see those packets.
 const FRAME_LIFETIME_MS: u16 = 150;
 const FRAME_LIFETIME: Duration = Duration::from_millis(FRAME_LIFETIME_MS as u64);
 

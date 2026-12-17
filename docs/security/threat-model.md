@@ -1610,7 +1610,13 @@ opening, by sending one DTLS alert from the peer's address. Nothing is
 authenticated before the handshake ends, and str0m takes any DTLS record
 from a candidate address. It cannot open a link or read one, and an open
 link ignores it. The application can offer the link again. Blocking traffic
-for 3 seconds ends an open link too, as it would end any connection. It
+for 3 seconds ends an open link too, as it would end any connection. One
+that can delay packets by more than about 75 ms each way, as a router under
+its control can, makes both ends send thousands of small packets a second
+for as long as the delay lasts, and on a slow network after it: frames
+expire before their acknowledgement returns, and the SCTP crate answers each
+late acknowledgement with another FORWARD TSN (ADR 0040). That costs
+battery and airtime, not secrecy, and ends with the link. It
 cannot keep a link open once the peer has gone: only an encrypted frame
 counts as hearing from the peer, and DTLS refuses one that is forged or
 replayed.
