@@ -1612,8 +1612,9 @@ from a candidate address. It cannot open a link or read one, and an open
 link ignores it. The application can offer the link again. Blocking traffic
 for 3 seconds ends an open link too, as it would end any connection. One
 that can delay packets by more than about 75 ms each way, as a router under
-its control can, makes both ends send thousands of small packets a second
-for as long as the delay lasts, and on a slow network after it: frames
+its control can, or drop about one packet in twenty on a slow network,
+makes both ends send hundreds to thousands of small packets a second for as
+long as it lasts, and on a slow network after it: frames
 expire before their acknowledgement returns, and the SCTP crate answers each
 late acknowledgement with another FORWARD TSN (ADR 0040). That costs
 battery and airtime, not secrecy, and ends with the link. It

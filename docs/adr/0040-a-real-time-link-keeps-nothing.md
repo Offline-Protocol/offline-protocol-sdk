@@ -109,22 +109,31 @@ crate that str0m uses (sctp-proto 0.10.8). The sender sends a FORWARD TSN for
 every acknowledgement that arrives behind the point it abandoned, and the
 receiver answers each stale one with an immediate acknowledgement, as RFC
 3758 asks. Each answer brings another FORWARD TSN. With values of 8 bytes, 60
-a second both ways and no loss, per side after 20 seconds:
+a second both ways and no loss, one side sent this many packets a second over
+the last 5 of 20 seconds:
 
 | Each way | Packets a second |
 |---|---|
-| 60 ms | 98 |
-| 76 ms | 191 |
-| 80 ms | 10,555, still rising |
-| 100 ms | 11,577, still rising |
+| 2 ms | 94 |
+| 60 ms | 94 |
+| 76 ms | 267 |
+| 80 ms | 368 |
+| 84 ms | 6,812 |
+| 100 ms | 10,548 |
+
+The round trip that counts includes the queue the link builds on the way.
+On a slow network that loses packets, that queue alone is enough, with a
+base delay of 10 ms each way (see "Why a frame is counted with its
+overhead").
 
 On a slow network a short rise in delay is enough: at 60 kB/s, three seconds
 at 100 ms each way left values 2.5 seconds late long after the delay fell
 back. Nothing above str0m can see these packets, which travel encrypted, so
 the fix belongs in sctp-proto: repeat a FORWARD TSN for the same point only
-after a pause. Patched that way, the 100 ms case stays near 320 packets a
-second. Until that ships, the link is for networks whose round trip stays
-well under 150 ms. One Wi-Fi network is a few milliseconds.
+after a pause. Patched that way, every case above stays under 500 packets
+a second. Until that ships, the link is for networks whose round trip,
+queue included, stays well under 150 ms. One Wi-Fi network is a few
+milliseconds.
 
 150 ms is far more than a frame usually takes across one network, and short
 enough that a lost value is soon replaced. A longer lifetime was tried: 400
@@ -155,30 +164,60 @@ about 2,300 bytes, so for values flowing one way with no loss that is about
 15 kB/s each way (120 kbit/s). Over 20 seconds of 1,024-byte values, the
 worst delay was 133 ms at 15 kB/s and 2.2 s at 12.5 kB/s.
 
-When both sides send and packets are lost, the acknowledgements and
-abandoned frames need room too, and the floor is higher. With both sides
-sending for 30 seconds, the values of the last 5 seconds arrived this late
-at worst:
+When both sides send and packets are lost, the floor is higher, and it
+rises with the delay. Many small frames, their acknowledgements and the
+frames SCTP abandons build a queue on a slow network, and that queue adds
+to the round trip until frames expire before their acknowledgement returns.
+The loop above then starts with no long delay at all. With values of 8
+bytes, 250 a second, both sides sending for 30 seconds and 5% loss, the
+values of the last 5 seconds arrived this late at worst:
 
-| Values | Loss | 30 kB/s | 45 kB/s | 60 kB/s |
-|---|---|---|---|---|
-| 8 bytes, 250 a second | 1% | 1,668 ms | 7 ms | 5 ms |
-| 8 bytes, 250 a second | 5% | 6,741 ms | 9 ms | 6 ms |
-| 400 bytes, 125 a second | 5% | 100 ms | 51 ms | 37 ms |
-| 1,024 bytes, 125 a second | 5% | 78 ms | 51 ms | 45 ms |
+| Each way | 45 kB/s | 90 kB/s | 150 kB/s |
+|---|---|---|---|
+| 2 ms | 9 ms | 3 ms | 2 ms |
+| 10 ms | 3,252 ms | 11 ms | 10 ms |
+| 20 ms | 4,673 ms | 21 ms | 20 ms |
+| 40 ms | 4,305 ms | 191 ms | 45 ms |
 
-So the link keeps values on time on **about 45 kB/s each way** (360 kbit/s)
-or faster. Below it, values are as late as the network's own queue is deep.
-A working Wi-Fi network is far faster.
+The late cells sent about 800 packets a second, the loop of the previous
+section. With 1% loss, 45 kB/s stayed on time up to 40 ms each way, and at
+30 kB/s even 2 ms each way left values seconds late. Values of 400 and 1,024
+bytes, 125 a second, stayed under 180 ms in every cell, because they make
+far fewer frames.
+
+So the link keeps values on time on **about 90 kB/s each way** (720 kbit/s)
+for a delay up to 20 ms each way, and about 150 kB/s up to 40 ms. Below it,
+values are as late as the network's own queue is deep. A working Wi-Fi
+network is far faster than either.
+
+## Why a long round trip carries fewer values
+
+The channel counts a frame until it is acknowledged, not only until it
+leaves. The budget of two full frames therefore lets about 2,300 bytes
+through per round trip, however fast the network is, and values past that
+are replaced. With no loss, no limit on the network and both sides sending,
+the share of values that arrived was:
+
+| Each way | 8 bytes, 250 a second | 400 bytes, 125 a second | 1,024 bytes, 125 a second |
+|---|---|---|---|
+| 2 ms | 100% | 100% | 100% |
+| 20 ms | 100% | 80% | 33% |
+| 40 ms | 90% | 40% | 18% |
+| 60 ms | 60% | 29% | 12% |
+
+What arrives is still on time. A longer round trip makes values fewer, as a
+slower network does, which is one more reason to keep them small.
 
 ## Consequences
 
 - Both devices need a path to each other's private address: one Wi-Fi
   network, or a fast link ([ADR 0038](0038-a-fast-link-is-offered-inside-the-session.md)).
   There is no relay and no Bluetooth fallback.
-- The round trip must stay well under 150 ms, or the SCTP crate floods the
-  network (see "Why a frame has a lifetime"). This holds until sctp-proto
-  stops answering every late acknowledgement with a FORWARD TSN.
+- The round trip, with the queue the link builds included, must stay well
+  under 150 ms, or the SCTP crate floods the network (see "Why a frame has
+  a lifetime"). On a slow network that loses packets the queue alone gets
+  there. This holds until sctp-proto stops answering every late
+  acknowledgement with a FORWARD TSN.
 - The platform owns the UDP socket and the clock, as for ADR 0039.
 - The cost grows with the group. When every member links to every other, *n*
   members hold *n(n - 1)/2* links, and each sends a copy of every value to

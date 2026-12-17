@@ -19,12 +19,8 @@
 //!   but the two devices that exchanged descriptions. The dial code's
 //!   listener cannot do this, because a page has nobody to vouch for it.
 //! - **A latest value never waits behind an older one.** At most one value
-//!   per key is queued. A slow network makes values fewer, never late, down
-//!   to about 45 kB/s each way when both sides send and packets are lost
-//!   (15 kB/s for one way with no loss). Below that, the lifetime frees room
-//!   for frames still on their way.
-//! - **The round trip stays under the frame lifetime, 150 ms.** Past it,
-//!   the SCTP crate floods the network (ADR 0040).
+//!   per key is queued. A slow network, or a long round trip, makes values
+//!   fewer, never late, within the limits below.
 //! - **A latest value never goes backwards.** Each carries a counter for its
 //!   key, and one at or behind the newest delivered is dropped.
 //! - **Neither kind waits behind the other.** When both wait they take
@@ -47,6 +43,21 @@
 //!   idle side sends one every 250 ms. A packet's address shows nothing.
 //! - **Nothing here is stored.** What has not arrived when the link ends is
 //!   gone. A message that must survive that is an ordinary message.
+//!
+//! # Limits
+//!
+//! These are conditions on the network, not promises this module keeps.
+//!
+//! - **The round trip, with the link's own queue, must stay well under the
+//!   frame lifetime of 150 ms.** Past it, the SCTP crate floods the network
+//!   with thousands of small packets a second (ADR 0040). On a slow network
+//!   that loses packets, the queue alone gets there.
+//! - **The network must be fast enough for the delay.** Both sides sending,
+//!   with loss, stay on time on about 90 kB/s each way up to 20 ms each way
+//!   and 150 kB/s up to 40 ms. Values flowing one way with no loss need
+//!   about 15 kB/s. Below that, values are late.
+//! - **About 2,300 bytes cross per round trip**, however fast the network.
+//!   More values than that are replaced, not queued.
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::net::{IpAddr, SocketAddr};
@@ -96,10 +107,11 @@ const HIGH_WATER_BYTES: usize = 2 * (MAX_LATEST_BYTES + LATEST_HEADER_BYTES);
 /// The budget must also cross the network within [`FRAME_LIFETIME`] for the
 /// same reason. Two full frames with this overhead are about 2,300 bytes,
 /// which sets the slowest network the link keeps on time at about 15 kB/s
-/// for values flowing one way with no loss. With both sides sending and 1%
-/// to 5% loss, values of 8 bytes, 250 a second, ran seconds late at 30 kB/s
-/// and stayed on time at 45 kB/s. Below it, values are as late as the
-/// network's own queue is deep.
+/// for values flowing one way with no loss. With both sides sending and
+/// loss, small frames build a queue that lengthens the round trip until the
+/// lifetime runs out before acknowledgements return, and the floor rises
+/// with the delay: about 90 kB/s up to 20 ms each way (ADR 0040). Below it,
+/// values are as late as the network's own queue is deep.
 const FRAME_OVERHEAD_BYTES: usize = 100;
 
 /// How long the channel holds a frame before dropping it, in milliseconds.
@@ -116,9 +128,10 @@ const FRAME_OVERHEAD_BYTES: usize = 100;
 /// or a reliable message this module sends again. Worse, once a frame expires
 /// before its acknowledgement can return, sctp-proto 0.10.8 sends a FORWARD
 /// TSN for every late acknowledgement, and the peer answers each with an
-/// immediate acknowledgement. The two feed each other: with 80 ms each way
-/// and no loss, values of 8 bytes, 60 a second both ways, reached about
-/// 10,500 packets a second per side after 20 seconds, and still rising. The
+/// immediate acknowledgement. The two feed each other: with 84 ms each way
+/// and no loss, values of 8 bytes, 60 a second both ways, made about 6,800
+/// packets a second per side, against 94 at 60 ms. The round trip that counts
+/// includes the queue the link builds on a slow network. The
 /// fix belongs in sctp-proto (repeat a FORWARD TSN for the same point only
 /// after a pause), and nothing above str0m can see those packets.
 const FRAME_LIFETIME_MS: u16 = 150;

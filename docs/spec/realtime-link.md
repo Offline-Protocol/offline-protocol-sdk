@@ -50,17 +50,19 @@ packet lifetime of 150 ms. A sender drops a frame it has held that long, and
 writes nothing more while the frames it holds come to two of the largest,
 counting 100 bytes for each frame on top of its own. Without that count,
 about 150 small frames fit, outlast their lifetime on a slow network, and
-build a delay that never drains. A link therefore keeps values on time on a
-network of about 45 kB/s each way or faster, or 15 kB/s for values that flow
-one way with no loss.
+build a delay that never drains. Because frames count until acknowledged,
+about 2,300 bytes cross per round trip however fast the network is.
 
-The lifetime MUST exceed the network's round trip, not only its one-way
-delay. A frame that expires before its acknowledgement returns makes a
-sender that answers every later acknowledgement with a FORWARD TSN, as
-sctp-proto 0.10.8 does, feed a loop with its peer: about 10,000 packets a
-second per side at 80 ms each way. A sender SHOULD repeat a FORWARD TSN for
-an unchanged point only after a pause. Until the SCTP stack this crate uses
-does, a link is only for networks whose round trip stays well under 150 ms.
+A link is only for networks whose round trip, including the queue the link
+builds, stays well under the 150 ms lifetime. A frame that expires before
+its acknowledgement returns makes a sender that answers every later
+acknowledgement with a FORWARD TSN, as sctp-proto 0.10.8 does, feed a loop
+with its peer: about 6,800 packets a second per side at 84 ms each way. On a
+slow network that loses packets, the link's own queue reaches that round
+trip with a small base delay, so with both sides sending a link needs about
+90 kB/s each way up to 20 ms each way, and about 15 kB/s for values that flow
+one way with no loss. An SCTP stack SHOULD repeat a FORWARD TSN for an
+unchanged point only after a pause; with one that does, the loop ends.
 
 ## Frames
 

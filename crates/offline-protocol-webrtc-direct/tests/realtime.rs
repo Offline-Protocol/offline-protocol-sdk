@@ -1127,13 +1127,42 @@ fn a_round_trip_under_the_lifetime_sends_no_more_than_it_writes() {
     }
 }
 
-/// The same past the lifetime. With sctp-proto 0.10.8 this reached about
-/// 11,000 packets a second and still rose; patched to repeat a FORWARD TSN
-/// for the same point only after a pause, about 320 (ADR 0040).
+/// The same past the lifetime, and on a slow network that loses packets,
+/// where the link's own queue lengthens the round trip. With sctp-proto
+/// 0.10.8 the first reached about 10,500 packets a second at 100 ms each way,
+/// and the second left values over 3 seconds late. Patched to repeat a
+/// FORWARD TSN for the same point only after a pause, both pass (ADR 0040).
 #[test]
 #[ignore = "fails until sctp-proto stops answering every late SACK with a FORWARD TSN"]
 fn a_round_trip_past_the_lifetime_does_not_flood_the_network() {
-    for each_way in [80, 100, 200] {
+    let mut net = Net::opened();
+    net.delay = Duration::from_millis(10);
+    net.rate = Some(45_000);
+    net.loss = 5;
+    let mut sent = Vec::new();
+    for n in 0..250 * 30u32 {
+        sent.push(net.now);
+        for side in 0..2 {
+            let now = net.now;
+            net.ends[side]
+                .send_latest(now, 0, &n.to_be_bytes())
+                .unwrap();
+        }
+        net.run(Duration::from_millis(4));
+    }
+    let end = net.now;
+    let worst = net
+        .latest(1, 0)
+        .iter()
+        .filter(|(_, n)| end.duration_since(sent[*n as usize]) < Duration::from_secs(5))
+        .map(|(at, n)| at.duration_since(sent[*n as usize]))
+        .max()
+        .unwrap();
+    assert!(
+        worst < Duration::from_millis(400),
+        "45 kB/s, 10 ms each way, 5% loss: worst {worst:?}"
+    );
+    for each_way in [84, 100, 200] {
         let rate = packets_a_second_at(Duration::from_millis(each_way));
         assert!(
             rate < 500,
