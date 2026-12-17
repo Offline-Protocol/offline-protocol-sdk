@@ -1092,26 +1092,24 @@ fn the_advertised_set_is_a_subset_of_the_capable_set() {
 // A seal failure on a confirmed session
 // ---------------------------------------------------------------------------
 
-/// MLS storage that refuses the group-state write encryption makes, on
+/// MLS storage that refuses the ratchet write every encryption makes, on
 /// demand, and passes everything else through, so a confirmed session fails
 /// to seal while signing a plaintext frame still works.
-struct GroupStateWriteFails {
+struct RatchetWriteFails {
     inner: InMemoryStorage,
     fail: AtomicBool,
 }
 
-impl MlsStorage for GroupStateWriteFails {
+impl MlsStorage for RatchetWriteFails {
     fn store(
         &self,
         key_type: &str,
         key_id: &str,
         data: &[u8],
     ) -> offline_protocol_mls::storage::StorageResult<()> {
-        if self.fail.load(Ordering::SeqCst)
-            && key_type == offline_protocol_mls::types::StorageKeyType::GroupState.as_str()
-        {
+        if self.fail.load(Ordering::SeqCst) && key_type == "message_secrets" {
             return Err(offline_protocol_mls::StorageError::StoreFailed(
-                "forced group-state write failure".to_string(),
+                "forced ratchet write failure".to_string(),
             ));
         }
         self.inner.store(key_type, key_id, data)
@@ -1146,7 +1144,7 @@ impl MlsStorage for GroupStateWriteFails {
 /// direct message, and nothing readable leaves.
 #[test]
 fn a_seal_failure_on_a_confirmed_session_is_an_error_not_plaintext() {
-    let storage = Arc::new(GroupStateWriteFails {
+    let storage = Arc::new(RatchetWriteFails {
         inner: InMemoryStorage::new(),
         fail: AtomicBool::new(false),
     });

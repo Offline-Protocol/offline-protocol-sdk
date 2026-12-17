@@ -1431,7 +1431,7 @@ impl MlsManager {
             self.group_manager
                 .encrypt_message(&mut group, plaintext, &signature_keys)?;
 
-        self.group_manager.save_group(group_id, &group)?;
+        self.group_manager.refresh_marker(group_id, &group)?;
 
         let ciphertext = mls_message
             .tls_serialize_detached()
@@ -1474,7 +1474,8 @@ impl MlsManager {
             claimed_sender,
         )?;
 
-        self.group_manager.save_group(&encrypted.group_id, &group)?;
+        self.group_manager
+            .refresh_marker(&encrypted.group_id, &group)?;
 
         Ok(result)
     }
@@ -3588,6 +3589,236 @@ mod tests {
             .session_established_at_ms(&addr("bob"))
             .unwrap()
             .is_some());
+    }
+
+    const MARKER: &str = "group_state";
+    const RATCHET: &str = "message_secrets";
+
+    /// Storage that records every write, can refuse writes of one category,
+    /// and can lose a category's listing until the record is written again,
+    /// as a store that keeps its index apart from its records can.
+    #[derive(Default)]
+    struct WatchedStorage {
+        inner: InMemoryStorage,
+        writes: std::sync::Mutex<Vec<(String, String)>>,
+        refuse: std::sync::Mutex<Option<&'static str>>,
+        unlisted: std::sync::Mutex<std::collections::HashSet<(String, String)>>,
+    }
+
+    impl WatchedStorage {
+        fn count(&self, key_type: &str) -> usize {
+            let writes = self.writes.lock().unwrap();
+            writes.iter().filter(|(kind, _)| kind == key_type).count()
+        }
+        fn forget(&self) {
+            self.writes.lock().unwrap().clear();
+        }
+        fn refuse(&self, key_type: Option<&'static str>) {
+            *self.refuse.lock().unwrap() = key_type;
+        }
+        fn marker(&self, id: &GroupId) -> u64 {
+            let bytes = self.inner.load(MARKER, id.as_str()).unwrap().unwrap();
+            u64::from_le_bytes(bytes.try_into().unwrap())
+        }
+    }
+
+    impl MlsStorage for WatchedStorage {
+        fn store(&self, key_type: &str, key_id: &str, data: &[u8]) -> StorageResult<()> {
+            if *self.refuse.lock().unwrap() == Some(key_type) {
+                return Err(StorageError::StoreFailed("refused".to_string()));
+            }
+            let entry = (key_type.to_string(), key_id.to_string());
+            self.unlisted.lock().unwrap().remove(&entry);
+            self.writes.lock().unwrap().push(entry);
+            self.inner.store(key_type, key_id, data)
+        }
+        fn load(&self, key_type: &str, key_id: &str) -> StorageResult<Option<Vec<u8>>> {
+            self.inner.load(key_type, key_id)
+        }
+        fn delete(&self, key_type: &str, key_id: &str) -> StorageResult<()> {
+            self.inner.delete(key_type, key_id)
+        }
+        fn list_keys(&self, key_type: &str) -> StorageResult<Vec<String>> {
+            let unlisted = self.unlisted.lock().unwrap();
+            let mut keys = self.inner.list_keys(key_type)?;
+            keys.retain(|key| !unlisted.contains(&(key_type.to_string(), key.clone())));
+            Ok(keys)
+        }
+    }
+
+    /// A manager for `label` over a store the test can watch, and the store.
+    fn watched(label: &str) -> (MlsManager, Arc<WatchedStorage>) {
+        let store = Arc::new(WatchedStorage::default());
+        let storage: Arc<dyn MlsStorage> = store.clone();
+        seed_identity(&storage, &test_identity(label).0);
+        (launch(label, &store), store)
+    }
+
+    /// A new process over what `store` holds: nothing kept in memory survives.
+    fn launch(label: &str, store: &Arc<WatchedStorage>) -> MlsManager {
+        MlsManager::new(addr(label), store.clone()).unwrap()
+    }
+
+    fn open_session(alice: &MlsManager, bob: &MlsManager) {
+        let package = bob.generate_key_package().unwrap();
+        alice
+            .import_key_package(&addr("bob"), &package.key_package_data)
+            .unwrap();
+        bob.join_session(&alice.create_session(&addr("bob")).unwrap())
+            .unwrap();
+    }
+
+    fn open_group(alice: &MlsManager, bob: &MlsManager) -> GroupId {
+        let group = alice.create_group("team").unwrap().group_id;
+        let package = bob.generate_key_package().unwrap();
+        let (welcome, _) = alice
+            .add_group_member(&group, &addr("bob"), &package.key_package_data)
+            .unwrap();
+        bob.join_group(&welcome).unwrap();
+        group
+    }
+
+    /// Every message persists the ratchet, in each direction, and none writes
+    /// the marker again. A second write per message is a second device flush.
+    #[test]
+    fn a_message_writes_the_ratchet_and_not_the_marker() {
+        let ((alice, sent), (bob, received)) = (watched("alice"), watched("bob"));
+        open_session(&alice, &bob);
+        let group = open_group(&alice, &bob);
+
+        for grouped in [false, true] {
+            sent.forget();
+            received.forget();
+            for n in 1..=5u8 {
+                let opened = if grouped {
+                    let frame = alice.encrypt_for_group(&group, &[n]).unwrap();
+                    bob.decrypt_from_group(&frame, &addr("alice")).unwrap()
+                } else {
+                    let frame = alice.encrypt_for_user(&addr("bob"), &[n]).unwrap();
+                    bob.decrypt_from_user(&frame, &addr("alice")).unwrap()
+                };
+                assert_eq!(opened, Some(vec![n]));
+                for store in [&sent, &received] {
+                    assert_eq!(store.count(RATCHET), usize::from(n), "grouped: {grouped}");
+                    assert_eq!(store.count(MARKER), 0, "grouped: {grouped}");
+                }
+            }
+        }
+    }
+
+    /// Both devices restart after every message. If anything the ratchet
+    /// needs went unsaved, a restarted sender would reuse a generation and
+    /// the receiver would refuse the frame.
+    #[test]
+    fn a_restart_after_any_message_loses_nothing() {
+        let ((alice, sent), (bob, received)) = (watched("alice"), watched("bob"));
+        open_session(&alice, &bob);
+        let group = open_group(&alice, &bob);
+        drop((alice, bob));
+
+        for n in 0..20u8 {
+            let (alice, bob) = (launch("alice", &sent), launch("bob", &received));
+            let direct = alice.encrypt_for_user(&addr("bob"), &[n]).unwrap();
+            let grouped = alice.encrypt_for_group(&group, &[n]).unwrap();
+            let opened = bob.decrypt_from_user(&direct, &addr("alice")).unwrap();
+            assert_eq!(opened, Some(vec![n]));
+            let opened = bob.decrypt_from_group(&grouped, &addr("alice")).unwrap();
+            assert_eq!(opened, Some(vec![n]));
+
+            let bob = launch("bob", &received);
+            assert!(bob.decrypt_from_user(&direct, &addr("alice")).is_err());
+            assert!(bob.decrypt_from_group(&grouped, &addr("alice")).is_err());
+            assert_eq!(bob.list_sessions().unwrap(), vec![addr("alice")]);
+            assert_eq!(bob.list_groups().unwrap(), vec![group.clone()]);
+        }
+    }
+
+    /// A commit that arrives through the decrypt path moves the epoch, so the
+    /// marker follows it. A marker write that fails there is tried again by
+    /// the next message, where comparing only the epoch before and after one
+    /// message would have left it behind for good.
+    #[test]
+    fn a_marker_write_that_failed_after_a_commit_is_tried_again() {
+        let ((alice, _), (bob, received)) = (watched("alice"), watched("bob"));
+        let group = open_group(&alice, &bob);
+
+        let commit = alice.update_keys(&group).unwrap();
+        bob.decrypt_from_group(&commit, &addr("alice")).unwrap();
+        assert_eq!(received.marker(&group), commit.epoch);
+
+        let commit = alice.update_keys(&group).unwrap();
+        received.refuse(Some(MARKER));
+        assert!(bob.decrypt_from_group(&commit, &addr("alice")).is_err());
+        assert!(received.marker(&group) < commit.epoch);
+
+        received.refuse(None);
+        let frame = alice.encrypt_for_group(&group, b"after").unwrap();
+        let opened = bob.decrypt_from_group(&frame, &addr("alice")).unwrap();
+        assert_eq!(opened, Some(b"after".to_vec()));
+        assert_eq!(received.marker(&group), commit.epoch);
+    }
+
+    /// A store that lost a session's index entry lists it again after the
+    /// first message of the next launch. A 1:1 session never changes epoch,
+    /// so without the write each launch makes, nothing would repair it.
+    #[test]
+    fn the_first_message_of_a_launch_relists_a_session() {
+        let ((alice, sent), (bob, _)) = (watched("alice"), watched("bob"));
+        open_session(&alice, &bob);
+        drop(alice);
+        let entry = (MARKER.to_string(), slot("alice", "bob").to_string());
+        sent.unlisted.lock().unwrap().insert(entry);
+
+        let alice = launch("alice", &sent);
+        assert!(alice.list_sessions().unwrap().is_empty());
+        sent.forget();
+        for _ in 0..3 {
+            alice.encrypt_for_user(&addr("bob"), b"hi").unwrap();
+        }
+        assert_eq!(alice.list_sessions().unwrap(), vec![addr("bob")]);
+        assert_eq!(sent.count(MARKER), 1);
+    }
+
+    /// Deleting a session removes the marker, a message cannot bring it back,
+    /// and a session made again in the same slot is marked and works.
+    #[test]
+    fn a_deleted_session_stays_deleted_and_can_be_made_again() {
+        let ((alice, sent), (bob, _)) = (watched("alice"), watched("bob"));
+        open_session(&alice, &bob);
+        alice.encrypt_for_user(&addr("bob"), b"one").unwrap();
+
+        alice.delete_session(&addr("bob")).unwrap();
+        assert!(alice
+            .encrypt_for_existing_session(&addr("bob"), b"two")
+            .is_err());
+        assert!(alice.list_sessions().unwrap().is_empty());
+
+        bob.delete_session(&addr("alice")).unwrap();
+        open_session(&alice, &bob);
+        assert_eq!(sent.marker(&slot("alice", "bob")), 1);
+        let frame = alice.encrypt_for_user(&addr("bob"), b"three").unwrap();
+        let opened = bob.decrypt_from_user(&frame, &addr("alice")).unwrap();
+        assert_eq!(opened, Some(b"three".to_vec()));
+    }
+
+    /// The write that protects the keys still fails the message: a frame
+    /// whose ratchet step was not saved is never handed out, and the session
+    /// carries on once storage recovers.
+    #[test]
+    fn a_message_whose_ratchet_was_not_saved_is_refused() {
+        let ((alice, sent), (bob, received)) = (watched("alice"), watched("bob"));
+        open_session(&alice, &bob);
+
+        sent.refuse(Some(RATCHET));
+        assert!(alice.encrypt_for_user(&addr("bob"), b"lost").is_err());
+        sent.refuse(None);
+        let frame = alice.encrypt_for_user(&addr("bob"), b"kept").unwrap();
+
+        received.refuse(Some(RATCHET));
+        assert!(bob.decrypt_from_user(&frame, &addr("alice")).is_err());
+        received.refuse(None);
+        let opened = bob.decrypt_from_user(&frame, &addr("alice")).unwrap();
+        assert_eq!(opened, Some(b"kept".to_vec()));
     }
 
     #[test]
