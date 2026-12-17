@@ -236,6 +236,20 @@ impl OfflineProtocol {
             } else {
                 self.peer_fast_link.remove(sender);
             }
+            // And whether it runs real-time links (ADR 0040).
+            if payload
+                .link_versions
+                .contains(&offline_protocol_sealed::REALTIME_V1)
+            {
+                if !self.peer_realtime.contains(sender)
+                    && self.peer_realtime.len() >= MAX_KEY_PACKAGE_SENT_TO
+                {
+                    self.peer_realtime.clear();
+                }
+                self.peer_realtime.insert(sender.to_string());
+            } else {
+                self.peer_realtime.remove(sender);
+            }
 
             // Record whether this peer replicates documents, so the data
             // layer may push `__DATA_V1__` frames to them. Same shape again:
@@ -1643,11 +1657,19 @@ impl OfflineProtocol {
                     .then(|| std::mem::take(&mut text));
                     let stray_fast_link_frame =
                         !in_session && text.starts_with(internal_prefixes::FAST_LINK);
+                    // A real-time frame, on the same terms.
+                    let realtime_frame = (in_session
+                        && text.starts_with(internal_prefixes::REALTIME))
+                    .then(|| std::mem::take(&mut text));
+                    let stray_realtime_frame =
+                        !in_session && text.starts_with(internal_prefixes::REALTIME);
                     let surfaced = if is_session_confirm
                         || sealed_service_frame.is_some()
                         || unroutable_service_frame
                         || fast_link_frame.is_some()
                         || stray_fast_link_frame
+                        || realtime_frame.is_some()
+                        || stray_realtime_frame
                     {
                         Some(InternalMessageResult::Consumed)
                     } else if let Some(body) = text.strip_prefix(internal_prefixes::DATA_V1) {
@@ -1686,6 +1708,13 @@ impl OfflineProtocol {
                             );
                         } else {
                             self.handle_fast_link_frame(&sender_owned, &frame);
+                        }
+                    }
+                    if let Some(frame) = realtime_frame {
+                        // One that waited for the session names a socket
+                        // from before it.
+                        if !self.draining_pending_decryption {
+                            self.handle_realtime_frame(&sender_owned, &frame);
                         }
                     }
                     surfaced

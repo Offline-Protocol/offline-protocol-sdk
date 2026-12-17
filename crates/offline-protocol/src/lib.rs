@@ -22,6 +22,7 @@ pub mod mls;
 pub mod mls_observability;
 pub mod protocol;
 pub mod protocol_state_storage;
+pub mod realtime;
 pub mod storage_conformance;
 mod storage_namespace;
 /// The conformance suite for [`mls::MlsStorage`] implementations, beside

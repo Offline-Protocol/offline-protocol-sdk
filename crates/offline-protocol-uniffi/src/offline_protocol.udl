@@ -1637,6 +1637,70 @@ interface OfflineProtocol {
     // listener, or no dial in progress).
     u32? webrtc_direct_tick();
 
+    // ------------------------------------------------------------------
+    // Real-time links (ADR 0040, docs/spec/realtime-link.md)
+    // ------------------------------------------------------------------
+    //
+    // One connection to a peer on the same network, for traffic that is
+    // worthless late: a pointer, game input, a live position. Nothing on it
+    // is stored, and nothing on it passes through the message engine.
+    //
+    // One device calls `realtime_open`. The other hears a
+    // `realtime_link_offered` event and calls `realtime_accept` or
+    // `realtime_close`. Each gives a UDP socket it has bound to a private or
+    // link-local address, one socket for each link, never a wildcard. From
+    // then on, each platform:
+    //
+    // - gives every datagram the socket receives to
+    //   `realtime_datagram_received`;
+    // - after every call here, sends every datagram `realtime_next_datagram`
+    //   yields and acts on every event `realtime_next_event` yields;
+    // - calls `realtime_tick` again within the milliseconds the last tick
+    //   returned. A tick that returns null means the link is gone and the
+    //   socket can be closed.
+    //
+    // These calls never wait for the message engine, except open, accept and
+    // close. A library built without the `webrtc-direct` cargo feature refuses
+    // them, and tells peers it has no real-time links.
+
+    // Offers a link and returns its id. Refused when the peer has not
+    // advertised real-time links, or there is no confirmed session or live
+    // direct link with it. An offer not answered in 30 seconds ends.
+    [Throws=ProtocolError]
+    string realtime_open(string peer_id, string local_ip, u16 local_port);
+
+    // Accepts an offered link. Refused when no offer with this id waits.
+    [Throws=ProtocolError]
+    void realtime_accept(string link_id, string local_ip, u16 local_port);
+
+    // Declines an offer, or ends a link. An `Ended` event follows for a link.
+    void realtime_close(string link_id);
+
+    // Sends the current value for `key`, 1 to 1,024 bytes. It may be lost and
+    // is never sent again, and a newer one replaces it while it waits. Send
+    // whole state, such as a running total, not a step.
+    [Throws=ProtocolError]
+    void realtime_send_latest(string link_id, u8 key, sequence<u8> data);
+
+    // Sends a message, 1 to 1,024 bytes, that arrives once and in order while
+    // the link lasts. Refused when 1 MiB already waits.
+    [Throws=ProtocolError]
+    void realtime_send_reliable(string link_id, sequence<u8> data);
+
+    // One datagram the link's socket received from `source_ip:source_port`.
+    [Throws=ProtocolError]
+    void realtime_datagram_received(string link_id, string source_ip, u16 source_port, sequence<u8> data);
+
+    // The next datagram to send from the link's socket, or null.
+    WebrtcDirectDatagram? realtime_next_datagram(string link_id);
+
+    // The link's next event, or null.
+    RealtimeEvent? realtime_next_event(string link_id);
+
+    // Fires the link's due timers, and returns how many milliseconds until
+    // the next call is needed, or null when the link is gone.
+    u32? realtime_tick(string link_id);
+
     // Reticulum transport callback (event-driven sending)
     void set_reticulum_transport_callback(ReticulumTransportCallback callback);
 
@@ -2813,6 +2877,28 @@ dictionary WebrtcDirectEvent {
     string? remote_ip;
     u16? remote_port;
     sequence<u8>? data;
+};
+
+// What a real-time link reports.
+enum RealtimeEventKind {
+    // The link is up, and what was queued is on its way.
+    "Open",
+    // A value, `data`, newer than any delivered for `key`.
+    "Latest",
+    // The next reliable message, `data`.
+    "Reliable",
+    // The link is over, exactly once, with a `reason`: `closed` (this device),
+    // `lost`, `failed`, `declined`, `no_answer` or `blocked`. An application
+    // that forwards keys releases the ones it holds down here.
+    "Ended",
+};
+
+// One real-time link event.
+dictionary RealtimeEvent {
+    RealtimeEventKind kind;
+    u8? key;
+    sequence<u8>? data;
+    string? reason;
 };
 
 // The signed proof a device presents to attach to a gateway: everything

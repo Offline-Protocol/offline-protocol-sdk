@@ -729,6 +729,29 @@ machine and checks the code and that junk gets no reply. A page dialling
 the Python host end to end is `direct.html` with `DIRECT_LISTENER=python`
 ([web bridge](web.md)), which runs in Chromium, Firefox and WebKit.
 
+## P19. A real-time channel owns its socket, and ends when the link does
+
+`RealtimeChannel` ([ADR 0040](../adr/0040-a-real-time-link-keeps-nothing.md))
+is one link and the UDP socket it runs on. The link is the FFI's
+`realtime_*`; this class moves datagrams, fires timers and calls the
+application's handlers, all on the event loop it was made on.
+
+- **After every call, everything queued moves.** `_pump` sends each datagram,
+  handles each event and arms the timer from what `realtime_tick` returned. A
+  handler that sends from inside an event only asks for another round, so
+  events are handled in order and never inside one another.
+- **`on_ended` is called exactly once.** An application that forwards keys
+  releases the ones it holds down there. Without that, a link lost between a
+  key's press and its release leaves the key held on the other device.
+- **The socket is bound to the address given**, never a wildcard, and closed
+  when the link ends or never began.
+- **Offers arrive as `realtime_link_offered` events, on the engine's thread.**
+  Accept from the event loop, not from the event handler.
+
+`test_realtime.py` runs two whole SDK instances: a real session, sealed setup
+frames over a peer stream, and real UDP sockets. It skips on a host with no
+private network address.
+
 ## Testing
 
 ```bash

@@ -99,6 +99,11 @@ define_internal_prefixes! {
     /// routed, because an offer's passphrase must have arrived sealed.
     /// Defined in `offline-protocol-sealed`.
     FAST_LINK = offline_protocol_sealed::prefixes::FAST_LINK,
+    /// Prefix for a real-time link's setup frame (ADR 0040) inside a
+    /// decrypted 1:1 MLS plaintext. Like `FAST_LINK`, never an outer wire
+    /// prefix: a bare one is signature-gated and then consumed. Defined in
+    /// `offline-protocol-sealed`.
+    REALTIME = offline_protocol_sealed::prefixes::REALTIME,
     /// Prefix for the sealed rich payload (`RichPayloadV1` JSON) inside a
     /// decrypted MLS plaintext. Only ever travels INSIDE an `ENCRYPTED`
     /// envelope, negotiated via `rich_versions` in the key package; listed

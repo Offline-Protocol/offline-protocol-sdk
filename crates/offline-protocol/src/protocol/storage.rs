@@ -3255,6 +3255,12 @@ impl OfflineProtocol {
             {
                 self.peer_fast_link.insert(peer_id.clone());
             }
+            if caps
+                .link_versions
+                .contains(&offline_protocol_sealed::REALTIME_V1)
+            {
+                self.peer_realtime.insert(peer_id.clone());
+            }
             if self.config.encryption.rich_payload_enabled
                 && caps.attested_rich_versions.contains(&RICH_PAYLOAD_V1)
             {

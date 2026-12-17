@@ -787,6 +787,16 @@ pub enum Event {
         reason: Option<String>,
     },
 
+    /// A peer offers a real-time link (ADR 0040). The application accepts it
+    /// with `realtime_accept` or declines it with `realtime_close`, within 30
+    /// seconds. One it does not answer is forgotten.
+    RealtimeLinkOffered {
+        /// The peer's canonical address.
+        peer_id: String,
+        /// The link, 32 lowercase hex digits.
+        link_id: String,
+    },
+
     /// This device started acting as a relay — carrying traffic for other
     /// devices that cannot reach each other directly.
     ///
@@ -3109,6 +3119,7 @@ impl Event {
             Self::MessageDecryptionFailed { .. } => "protocol.message.decryption_failed",
             Self::TransportSwitched { .. } => "protocol.transport.switched",
             Self::FastLinkChanged { .. } => "protocol.fast_link.changed",
+            Self::RealtimeLinkOffered { .. } => "protocol.realtime_link.offered",
             Self::RelayPromoted { .. } => "protocol.relay.promoted",
             Self::RelayDemoted { .. } => "protocol.relay.demoted",
             Self::NeighborDiscovered { .. } => "protocol.neighbor.discovered",
@@ -3392,6 +3403,14 @@ impl fmt::Debug for Event {
                 .field("reason", reason)
                 .field("sealed_at_ms", sealed_at_ms)
                 .field("session_established_at_ms", session_established_at_ms)
+                .finish(),
+            Self::RealtimeLinkOffered {
+                peer_id: _,
+                link_id,
+            } => f
+                .debug_struct("RealtimeLinkOffered")
+                .field("peer_id", &"[REDACTED]")
+                .field("link_id", link_id)
                 .finish(),
             Self::FastLinkChanged {
                 peer_id: _,
@@ -4738,6 +4757,10 @@ mod tests {
                 peer_id: SENTINEL.to_string(),
                 transport: "BLE".to_string(),
                 rssi: -50,
+            },
+            Event::RealtimeLinkOffered {
+                peer_id: SENTINEL.to_string(),
+                link_id: "0".repeat(32),
             },
             Event::FastLinkChanged {
                 peer_id: SENTINEL.to_string(),

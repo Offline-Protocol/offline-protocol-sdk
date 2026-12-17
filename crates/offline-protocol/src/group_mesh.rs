@@ -1333,7 +1333,9 @@ impl OfflineProtocol {
                 // A fast-link frame belongs to a 1:1 session (ADR 0038): in a
                 // group every member would read the passphrase. Consumed, not
                 // acted on and not shown, on all three arms.
-                if text.starts_with(internal_prefixes::FAST_LINK) {
+                if text.starts_with(internal_prefixes::FAST_LINK)
+                    || text.starts_with(internal_prefixes::REALTIME)
+                {
                     return InternalMessageResult::Consumed;
                 }
                 let msg_id = logical_key.unwrap_or_else(|| message.id.as_str().to_string());
@@ -2895,7 +2897,9 @@ impl OfflineProtocol {
                             );
                             continue;
                         }
-                        if text.starts_with(internal_prefixes::FAST_LINK) {
+                        if text.starts_with(internal_prefixes::FAST_LINK)
+                            || text.starts_with(internal_prefixes::REALTIME)
+                        {
                             delivered_here.insert(entry.message_id.clone());
                             self.ack_drained_group_message(
                                 &entry.sender,
@@ -6634,7 +6638,9 @@ impl OfflineProtocol {
                         self.handle_group_data_sync_frame(group_id, sender, &body);
                         return;
                     }
-                    if text.starts_with(internal_prefixes::FAST_LINK) {
+                    if text.starts_with(internal_prefixes::FAST_LINK)
+                        || text.starts_with(internal_prefixes::REALTIME)
+                    {
                         return;
                     }
                     let (content, media_metadata, content_type, forward_info_event) =

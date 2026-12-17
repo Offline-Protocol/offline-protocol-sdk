@@ -7278,8 +7278,17 @@ impl OfflineProtocol {
             nostr_pubkey: self.transport_manager.nostr_public_key(),
             // Read unconditionally (rule 1 of capability negotiation): whether
             // this device can host or join a network is its platform's to
-            // say, at runtime, and the frames answer that (ADR 0038).
-            link_versions: vec![offline_protocol_sealed::FAST_LINK_V1],
+            // say, at runtime, and the frames answer that (ADR 0038). A
+            // real-time link needs WebRTC in the library, which not every
+            // build has (ADR 0040).
+            link_versions: if self.realtime_enabled {
+                vec![
+                    offline_protocol_sealed::FAST_LINK_V1,
+                    offline_protocol_sealed::REALTIME_V1,
+                ]
+            } else {
+                vec![offline_protocol_sealed::FAST_LINK_V1]
+            },
         }
     }
 

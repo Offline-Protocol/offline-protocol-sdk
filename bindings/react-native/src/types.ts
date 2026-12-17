@@ -1612,6 +1612,18 @@ export interface TransportSwitchedEvent extends BaseEvent {
 }
 
 /**
+ * A peer offers a real-time link (ADR 0040). React Native has no API to
+ * accept one yet, so an offer ends by itself after 30 seconds.
+ */
+export interface RealtimeLinkOfferedEvent extends BaseEvent {
+  type: 'realtime_link_offered';
+  /** The peer's canonical address (`off1…`). */
+  peer_id: string;
+  /** The link, 32 lowercase hex digits. */
+  link_id: string;
+}
+
+/**
  * A fast link changed state (ADR 0038): a Wi-Fi network this device hosts
  * for a peer, or joins from it, brought up through their session.
  *
@@ -3393,6 +3405,7 @@ export type ProtocolEvent =
   | MessageDecryptionFailedEvent
   | TransportSwitchedEvent
   | FastLinkChangedEvent
+  | RealtimeLinkOfferedEvent
   | WebrtcDirectClosedEvent
   | RelayPromotedEvent
   | RelayDemotedEvent

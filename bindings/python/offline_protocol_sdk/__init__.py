@@ -24,6 +24,7 @@ from .peer_stream_manager import PeerEntry, PeerStreamManager, WebrtcDirectDialC
 from .ble_manager import BleManager  # noqa: F401
 from .ble_peripheral import BlePeripheral  # noqa: F401
 from .protocol_manager import ProtocolManager  # noqa: F401
+from .realtime import RealtimeChannel  # noqa: F401
 
 # The public surface, by name. The package ships a PEP 561 marker, and under
 # it a type checker treats a bare `from .x import Y` above as private: pyright
@@ -49,6 +50,7 @@ __all__ += [
     "BleManager",
     "BlePeripheral",
     "ProtocolManager",
+    "RealtimeChannel",
 ]
 
 del _generated, _make_reentrant, _install_app_label_alias

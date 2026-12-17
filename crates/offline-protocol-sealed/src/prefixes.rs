@@ -84,6 +84,13 @@ pub const MEMBER: &str = "__MEMBER__";
 /// offered one.
 pub const FAST_LINK: &str = "__FAST_LINK__";
 
+/// Carries one step of a real-time link (ADR 0040): an offer, an answer or
+/// its close. Travels only inside the decrypted plaintext of an
+/// [`ENCRYPTED`] envelope in a confirmed 1:1 session, like [`FAST_LINK`] and
+/// for a stronger reason: the certificate hash in an offer is the link's
+/// whole authentication, so the session is what makes it true.
+pub const REALTIME: &str = "__REALTIME__";
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -105,6 +112,7 @@ mod tests {
         assert_eq!(SESSION_CONFIRM_ENCRYPTED, "__MLS_ENC_CONFIRM__");
         assert_eq!(MEMBER, "__MEMBER__");
         assert_eq!(FAST_LINK, "__FAST_LINK__");
+        assert_eq!(REALTIME, "__REALTIME__");
     }
 
     /// No prefix may be a prefix of another.
@@ -125,6 +133,7 @@ mod tests {
             SESSION_CONFIRM_ENCRYPTED,
             MEMBER,
             FAST_LINK,
+            REALTIME,
         ];
         for (i, a) in all.iter().enumerate() {
             for (j, b) in all.iter().enumerate() {

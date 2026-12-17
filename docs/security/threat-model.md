@@ -1601,9 +1601,12 @@ about what is typed. An application that forwards typing should say so.
 
 **What a session peer can do:** make this device send connection checks to a
 private address and port of its choosing, for at most 10 seconds and only if
-the application accepts the link. The address cannot be public. A frame over
-its size limit is dropped, so a peer cannot make this device hold more than
-63 messages of 1,024 bytes ahead of a gap.
+the application accepts the link. The address cannot be public. It can also
+offer links nobody asked for. A device holds one waiting offer for each peer,
+for 30 seconds, and opens no socket until the application accepts. Link ids are
+chosen by peers, so every frame is matched to its authenticated sender as well
+as its id. A frame over its size limit is dropped, so a peer cannot make this
+device hold more than 63 messages of 1,024 bytes ahead of a gap.
 
 **What a device on the same network can do:** end a link that is still
 opening, by sending one DTLS alert from the peer's address. Nothing is
