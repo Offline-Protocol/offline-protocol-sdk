@@ -78,12 +78,14 @@ Measured on the host over the browser node's sealed log store, one member:
 
 | Send | Flushes per group message |
 |------|---------------------------|
-| Reliable | 4 |
-| Ephemeral | 2 |
+| Reliable | 3 |
+| Ephemeral | 1 |
 
-The two left are the ratchet itself and the delivery bookkeeping a group
-encryption writes; neither can be skipped without losing the property that a
-restart never reuses a generation.
+The one left is the ratchet itself, which cannot be skipped without losing
+the property that a restart never reuses a generation. Both counts were one
+higher when this was decided. The extra flush rewrote the group's marker, a
+record that says the group exists and holds only its epoch, which a message
+does not change. It is now written once per launch and when the epoch moves.
 
 ## Consequences
 

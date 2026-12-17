@@ -330,7 +330,7 @@ impl SessionManager {
             .group_manager
             .encrypt_message(&mut group, plaintext, signer)?;
 
-        self.group_manager.save_group(&session_id, &group)?;
+        self.group_manager.refresh_marker(&session_id, &group)?;
         {
             let mut progress = self.progress();
             let entry = progress
@@ -393,7 +393,8 @@ impl SessionManager {
             claimed_sender,
         )?;
 
-        self.group_manager.save_group(&encrypted.group_id, &group)?;
+        self.group_manager
+            .refresh_marker(&encrypted.group_id, &group)?;
 
         Ok(result)
     }

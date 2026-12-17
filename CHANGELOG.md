@@ -14,6 +14,18 @@ archived by series under [docs/changelog/](docs/changelog/); see the
 Questions about a release, or about upgrading to one? Ask in the
 [developer Discord](https://discord.gg/9TQGrxaPJk).
 
+## [Unreleased]
+
+### Changed
+
+- **An encrypted message writes one MLS record on each device, not two.**
+  Sealing or opening a message also rewrote the group's marker, a record
+  that says the group exists and holds its epoch, which a message does not
+  change. It is now written once per launch and when the epoch moves. The
+  ratchet is still saved for every message before the frame is sent or the
+  text is delivered. The wire format, the stored records and the API are
+  unchanged.
+
 ## [0.35.1] — 2026-12-11
 
 > **The Linux wheels install on glibc 2.34 again.** `0.35.0`'s were built

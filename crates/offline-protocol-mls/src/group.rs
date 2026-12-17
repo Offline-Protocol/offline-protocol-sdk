@@ -11,7 +11,8 @@ use openmls::framing::errors::{MessageDecryptionError, SecretTreeError};
 use openmls::prelude::*;
 use openmls_traits::signatures::Signer;
 use openmls_traits::OpenMlsProvider;
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 use tracing::{debug, warn};
 
 /// Default ciphersuite for MLS operations.
@@ -211,6 +212,11 @@ pub struct GroupManager {
     /// overlay before merging. Default `false`; see
     /// [`Self::set_enforce_admin_commits`].
     enforce_admin_commits: bool,
+
+    /// The epoch this process last wrote into each group's marker. See
+    /// [`Self::refresh_marker`]. In memory only, so each launch writes every
+    /// marker it uses once more.
+    written_markers: Mutex<HashMap<String, u64>>,
 }
 
 impl GroupManager {
@@ -220,6 +226,7 @@ impl GroupManager {
             storage,
             provider,
             enforce_admin_commits: false,
+            written_markers: Mutex::new(HashMap::new()),
         }
     }
 
@@ -241,6 +248,12 @@ impl GroupManager {
     /// distribution.
     pub fn set_enforce_admin_commits(&mut self, enforce: bool) {
         self.enforce_admin_commits = enforce;
+    }
+
+    fn written_markers(&self) -> std::sync::MutexGuard<'_, HashMap<String, u64>> {
+        self.written_markers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// Returns a reference to the crypto provider.
@@ -313,13 +326,43 @@ impl GroupManager {
     /// This marker is kept in our storage layer for listing/enumeration.
     pub fn save_group(&self, group_id: &GroupId, group: &MlsGroup) -> Result<()> {
         let key_type = StorageKeyType::GroupState.as_str();
-        let marker = group.epoch().as_u64().to_le_bytes();
-        self.storage.store(key_type, group_id.as_str(), &marker)?;
+        let epoch = group.epoch().as_u64();
+        self.storage
+            .store(key_type, group_id.as_str(), &epoch.to_le_bytes())?;
+        self.written_markers().insert(group_id.to_string(), epoch);
         Ok(())
+    }
+
+    /// Writes a group's marker unless this process already wrote it at this
+    /// epoch: what a path that encrypts or decrypts one message calls, with a
+    /// group it has just loaded.
+    ///
+    /// An application message moves the ratchet, which OpenMLS has already
+    /// persisted by the time this runs, and leaves the epoch alone. Writing
+    /// the same marker again costs a full device flush for every message in
+    /// each direction, as much as the ratchet write itself.
+    ///
+    /// The comparison is with the last marker *written*, not with the epoch
+    /// before the message. A marker write that fails after a merged commit is
+    /// then tried again by the next message. And each launch writes the marker
+    /// once, which repairs a store whose listing lost the entry: the Python
+    /// keyring writes a record and its index entry separately, and a 1:1
+    /// session never changes epoch, so nothing else would put it back.
+    ///
+    /// Skipping is safe because [`Self::load_group`] finds no group without a
+    /// marker, so the group in hand proves there is one.
+    pub fn refresh_marker(&self, group_id: &GroupId, group: &MlsGroup) -> Result<()> {
+        let written = self.written_markers().get(group_id.as_str()).copied();
+        if written == Some(group.epoch().as_u64()) {
+            return Ok(());
+        }
+        self.save_group(group_id, group)
     }
 
     /// Deletes a group from storage, including all OpenMLS provider state.
     pub fn delete_group(&self, group_id: &GroupId) -> Result<()> {
+        self.written_markers().remove(group_id.as_str());
+
         let mls_group_id = openmls::group::GroupId::from_slice(group_id.as_str().as_bytes());
 
         match MlsGroup::load(self.provider.storage(), &mls_group_id) {
