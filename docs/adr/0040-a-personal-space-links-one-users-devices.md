@@ -102,8 +102,8 @@ are in [Device linking](../spec/device-linking.md).
   joins another.
 - Snapshots over 32 KiB and attachments over 1 MiB do not replicate in a
   group space, and so not in this one either.
-- React Native and Flutter do not expose the methods yet (React Native
-  parses the three events), and the browser binding does not expose it.
+- Every binding exposes it, the browser and React Native included. In a
+  browser the worker is the issuer's process, so a reload revokes its codes.
 
 ## What would undo this
 

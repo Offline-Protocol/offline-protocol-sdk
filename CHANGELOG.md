@@ -59,10 +59,18 @@ Questions about a release, or about upgrading to one? Ask in the
   attachments over 1 MiB do not replicate in it (as in any group space),
   message history is not shared between devices, a device holding a personal
   space must leave it before joining another, the relay (when relay grouping
-  is on) learns which addresses are one user's devices, and only the
-  UniFFI bindings (Swift, Kotlin, Python, Ruby, Java), the C API and C#
-  expose it: React Native and Flutter parse the three events but have no
-  methods for it yet, and the browser binding does not expose it. A device
+  is on) learns which addresses are one user's devices. Every binding
+  exposes it: the UniFFI bindings (Swift, Kotlin, Python, Ruby, Java), the C
+  API and C# as above; React Native as `createPersonalSpace()`,
+  `personalSpaceId()`, `createDeviceLinkCode(ttlSecs?)`,
+  `linkDeviceWithCode(code)`, `listLinkedDevices()` and
+  `unlinkDevice(address)`, rejecting with `InvalidArgument`, `InvalidState`
+  or `SendFailed` where the core gives one; the browser as the same six on
+  `OfflineNode` (`createDeviceLinkCode({ ttlSecs })`), where a reload or a
+  closed tab revokes the codes the page issued and a node in memory should
+  not be linked
+  ([web bridge W18](docs/bridges/web.md#w18-a-personal-space-is-the-engines-and-its-codes-end-with-the-worker));
+  and Flutter through its method channel (`MeshSdk`). A device
   waiting on an issuer that never answers takes a space of its own with
   `create_personal_space()`, which abandons the attempt, and a device whose
   Welcome never arrived links again with a new code. The connection

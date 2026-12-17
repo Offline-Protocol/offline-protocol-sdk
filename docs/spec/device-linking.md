@@ -407,7 +407,8 @@ meaning of any frame that lacks it.
   the documents in its old space stay where they are.
 - **A restart revokes codes.** An issuer that restarts while a code is out
   refuses it as `wrong_secret`; the user issues a new one.
-- **The bindings.** The UniFFI bindings (Swift, Kotlin, Python, Ruby, Java),
-  the C API and C# expose device linking. React Native and Flutter do not
-  expose its methods yet: React Native parses the three events, which an
-  application there cannot cause. The browser binding does not expose it.
+- **The bindings.** Every binding exposes device linking: the UniFFI
+  bindings (Swift, Kotlin, Python, Ruby, Java), the C API, C#, React Native,
+  the browser, and Flutter through its method channel (`MeshSdk`, untyped).
+  In a browser the issuer's process is its worker, so a reload or a closed
+  tab revokes its codes ([web bridge W18](../bridges/web.md#w18-a-personal-space-is-the-engines-and-its-codes-end-with-the-worker)).
