@@ -19,7 +19,9 @@
 //!   but the two devices that exchanged descriptions. The dial code's
 //!   listener cannot do this, because a page has nobody to vouch for it.
 //! - **A latest value never waits behind an older one.** At most one value
-//!   per key is queued. A slow network makes values fewer, never late.
+//!   per key is queued. A slow network makes values fewer, never late, down
+//!   to about 15 kB/s each way. Below that, the lifetime frees room for
+//!   frames still on their way.
 //! - **A latest value never goes backwards.** Each carries a counter for its
 //!   key, and one at or behind the newest delivered is dropped.
 //! - **Neither kind waits behind the other.** When both wait they take
@@ -72,10 +74,27 @@ pub const MAX_RELIABLE_BYTES: usize = 1024;
 /// it is refused, and the link stays.
 pub const MAX_RELIABLE_QUEUED_BYTES: usize = 1024 * 1024;
 
-/// Writes wait while the channel holds this much. Latest values replace each
-/// other meanwhile. Two full frames: enough that one is always on its way,
-/// too little to build a delay.
+/// Writes wait while the channel holds this much, counting
+/// [`FRAME_OVERHEAD_BYTES`] for each frame. Latest values replace each other
+/// meanwhile. Two full frames: enough that one is always on its way, too
+/// little to build a delay.
 const HIGH_WATER_BYTES: usize = 2 * (MAX_LATEST_BYTES + LATEST_HEADER_BYTES);
+
+/// What a frame costs on the network beyond its own bytes: the DTLS record,
+/// the SCTP packet and chunk headers, and UDP and IP. Rounded up.
+///
+/// The channel's count holds only the frames' own bytes. Counted alone, the
+/// budget admitted about 150 frames of a few bytes, which take longer than
+/// [`FRAME_LIFETIME`] to cross a slow network. The lifetime then dropped them
+/// from the count while they were still queued on the way, the budget let
+/// more in, and the queue grew: values of 8 bytes, 250 a second, on a
+/// network of 20 kB/s arrived 9 seconds late after half a minute.
+///
+/// The budget must also cross the network within [`FRAME_LIFETIME`] for the
+/// same reason. Two full frames with this overhead are about 2,300 bytes,
+/// which sets the slowest network the link keeps on time at about 15 kB/s.
+/// Below it, values are as late as the network's own queue is deep.
+const FRAME_OVERHEAD_BYTES: usize = 100;
 
 /// How long the channel holds a frame before dropping it, in milliseconds.
 ///
@@ -306,6 +325,10 @@ pub struct RealtimeLink {
     /// Whether a latest value goes next when both kinds wait, so that neither
     /// can hold the other back.
     latest_turn: bool,
+    /// The size of each frame the channel may still hold, oldest first, and
+    /// their sum. See [`FRAME_OVERHEAD_BYTES`].
+    held: VecDeque<usize>,
+    held_bytes: usize,
     /// The channel refused the last write because it was full.
     full: bool,
     /// When a frame was last written. Every frame written by then is
@@ -407,6 +430,8 @@ impl RealtimeLink {
             ahead: HashMap::new(),
             acknowledge: false,
             latest_turn: false,
+            held: VecDeque::new(),
+            held_bytes: 0,
             full: false,
             wrote_at: now,
             silent_at: now,
@@ -956,14 +981,28 @@ impl RealtimeLink {
     }
 
     /// Writes one frame, or returns `false` when the channel is full.
+    ///
+    /// Which frames the channel still holds is not reported, only their
+    /// bytes, so the oldest written are taken to have left first. A lost
+    /// frame that leaves after later ones is miscounted by its size until it
+    /// expires, which is at most [`FRAME_LIFETIME`].
     fn write(&mut self, id: ChannelId, framed: &[u8]) -> Result<bool, End> {
         let Some(mut channel) = self.rtc.channel(id) else {
             return Ok(false);
         };
-        self.full = channel.buffered_amount() >= HIGH_WATER_BYTES
-            || !channel.write(true, framed).map_err(|_| End)?;
+        let buffered = channel.buffered_amount();
+        while self.held_bytes > buffered {
+            match self.held.pop_front() {
+                Some(size) => self.held_bytes -= size,
+                None => self.held_bytes = 0,
+            }
+        }
+        let charged = buffered + self.held.len() * FRAME_OVERHEAD_BYTES;
+        self.full = charged >= HIGH_WATER_BYTES || !channel.write(true, framed).map_err(|_| End)?;
         if !self.full {
             self.wrote_at = self.now;
+            self.held.push_back(framed.len());
+            self.held_bytes += framed.len();
         }
         Ok(!self.full)
     }

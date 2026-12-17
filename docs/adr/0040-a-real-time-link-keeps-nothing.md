@@ -106,6 +106,31 @@ The lifetime also bounds how late a frame can arrive, so it must exceed the
 one-way delay of the network. 150 ms is far more than a frame usually takes
 across one network, and short enough that a lost value is soon replaced.
 
+## Why a frame is counted with its overhead
+
+The channel's count holds only a frame's own bytes. A frame of a few bytes
+costs about 100 more on the network, in DTLS, SCTP, UDP and IP headers.
+Counted by its own bytes, the budget of two full frames admitted about 150
+small ones, and on a slow network they took longer than their 150 ms
+lifetime to cross. The lifetime then dropped them from the count while they
+were still queued on the way, so the budget let in more, and the queue grew.
+With a router that queues without limit and 2 ms each way, the values of
+the last 5 seconds of a 30-second run arrived this late at the median:
+
+| Values | Network | Counted alone | Counted with overhead |
+|---|---|---|---|
+| 8 bytes, 250 a second | 20 kB/s | 9.1 s | 70 ms |
+| 8 bytes, 1,000 a second | 20 kB/s | 15.4 s | 71 ms |
+| 8 bytes, 1,000 a second | 60 kB/s | 3.2 s | 21 ms |
+| 64 bytes, 1,000 a second | 20 kB/s | 5.4 s | 83 ms |
+
+The same rule sets the slowest network the link keeps on time: the budget
+must cross it within the lifetime. Two full frames with their overhead are
+about 2,300 bytes, so that is **about 15 kB/s each way** (120 kbit/s). Over
+20 seconds of 1,024-byte values, the worst delay was 133 ms at 15 kB/s and
+2.2 s at 12.5 kB/s. Below it, values are as late as the network's own queue
+is deep. A working Wi-Fi network is far faster.
+
 ## Consequences
 
 - Both devices need a path to each other's private address: one Wi-Fi
@@ -145,6 +170,9 @@ across one network, and short enough that a lost value is soon replaced.
   delay that never drains.
 - **Dropping frames after a number of resends rather than a lifetime.** The
   second table is what comes back.
+- **Counting only a frame's own bytes against the budget.** The table under
+  "Why a frame is counted with its overhead" is what comes back: small values on a slow network arrive seconds late,
+  and later the longer they flow.
 - **Counting anything but an encrypted frame as a sign of the peer.** With any
   packet from its address, a peer that restarted and linked again from the
   same port held its old link open for 15 seconds. With ICE's signed checks,

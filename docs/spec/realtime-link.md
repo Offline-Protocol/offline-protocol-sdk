@@ -45,7 +45,11 @@ Neither does a signed connection check, because it can be replayed.
 
 There is one data channel, negotiated with stream id 0, unordered, with a
 packet lifetime of 150 ms. A sender drops a frame it has held that long, and
-writes nothing more while the frames it holds come to two of the largest.
+writes nothing more while the frames it holds come to two of the largest,
+counting 100 bytes for each frame on top of its own. Without that count,
+about 150 small frames fit, outlast their lifetime on a slow network, and
+build a delay that never drains. A link therefore keeps values on time on a
+network of about 15 kB/s each way or faster.
 
 ## Frames
 

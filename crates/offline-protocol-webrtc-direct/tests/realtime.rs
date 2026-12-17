@@ -324,29 +324,58 @@ fn loss_drops_latest_values_and_never_reliable_ones() {
 
 /// A network far slower than the sender makes values fewer, not late. A
 /// queue would put the last of these seconds behind.
+///
+/// Small values are the hard case. The channel counts only a frame's own
+/// bytes, and a few hundred frames of 8 bytes once fitted the budget, took
+/// longer than their lifetime to cross, and had the delay grow without end:
+/// 9 seconds after half a minute. The network here queues without limit, as
+/// the worst router would, so a delay that grows is not hidden by loss.
 #[test]
 fn a_slow_network_makes_latest_values_fewer_and_never_late() {
-    let mut net = Net::opened();
-    net.rate = Some(20_000);
-    let mut sent = Vec::new();
-    let mut value = vec![0u8; 400];
-    for n in 0..1000u32 {
-        value[..4].copy_from_slice(&n.to_be_bytes());
-        sent.push(net.now);
-        let now = net.now;
-        net.ends[0].send_latest(now, 0, &value).unwrap();
-        net.run(Duration::from_millis(4));
+    // (value bytes, time between values, network bytes a second)
+    let cases = [
+        (400, 4u32, 20_000),
+        (8, 1, 20_000),
+        (64, 1, 20_000),
+        (8, 1, 60_000),
+        (1024, 8, 20_000),
+    ];
+    for (size, every, rate) in cases {
+        let mut net = Net::opened();
+        net.rate = Some(rate);
+        let mut sent = Vec::new();
+        let mut value = vec![0u8; size.max(4)];
+        let count = 5000 / every;
+        for n in 0..count {
+            value[..4].copy_from_slice(&n.to_be_bytes());
+            sent.push(net.now);
+            let now = net.now;
+            net.ends[0].send_latest(now, 0, &value).unwrap();
+            net.run(Duration::from_millis(u64::from(every)));
+        }
+        net.run(Duration::from_secs(2));
+        let arrived = net.latest(1, 0);
+        let worst = arrived
+            .iter()
+            .map(|(at, n)| at.duration_since(sent[*n as usize]))
+            .max()
+            .unwrap();
+        let case = format!("{size} bytes every {every} ms on {rate} B/s");
+        assert!(
+            arrived.len() < count as usize * 9 / 10,
+            "{case}: {} of {count} arrived, so the network was not slow",
+            arrived.len()
+        );
+        assert!(
+            worst < Duration::from_millis(400),
+            "{case}: worst delay {worst:?}"
+        );
+        assert_eq!(
+            arrived.last().unwrap().1,
+            count - 1,
+            "{case}: the final value is missing"
+        );
     }
-    net.run(Duration::from_secs(2));
-    let arrived = net.latest(1, 0);
-    let worst = arrived
-        .iter()
-        .map(|(at, n)| at.duration_since(sent[*n as usize]))
-        .max()
-        .unwrap();
-    assert!(arrived.len() < 500, "{} arrived", arrived.len());
-    assert!(worst < Duration::from_millis(400), "worst delay {worst:?}");
-    assert_eq!(arrived.last().unwrap().1, 999, "the final value is missing");
 }
 
 /// Packets that overtake each other arrive in the wrong order, and an older
