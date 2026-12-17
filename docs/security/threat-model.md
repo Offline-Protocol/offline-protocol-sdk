@@ -1681,7 +1681,9 @@ per signed request it sends, so answering costs it what it costs the issuer;
 beyond 64 asking devices at once, refusals are silent. Any linked
 device can remove any other, so a stolen, unlocked device can remove the
 user's other devices from the space. They keep the documents they already
-hold, and the user starts a new space from one of them.
+hold, and the user starts a new space from one of them. It cannot demote
+them instead: a role change in the personal space is refused and ignored on
+receipt, so while they remain in the space any of them can unlink it.
 
 **Why it stands:** the code is the only channel two of a user's devices that
 have never exchanged anything share, and anything a person can scan can be

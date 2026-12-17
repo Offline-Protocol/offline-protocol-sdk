@@ -928,6 +928,82 @@ fn the_personal_space_takes_no_ordinary_invite() {
 }
 
 #[test]
+fn no_device_in_the_personal_space_can_be_demoted() {
+    // Every device is an admin. A demotion would let one device (a stolen
+    // one) leave itself the only admin, so that the user's other devices
+    // could no longer unlink it.
+    use crate::group_mesh::GroupRoleChangePayload;
+    use offline_protocol_mls::GroupRole;
+
+    let mut room = Room::new(&["phone", "laptop"]);
+    room.run(10);
+    room.link(PHONE, LAPTOP);
+    let space = space_of(&room.devices[PHONE]);
+    let phone = room.devices[PHONE].address.clone();
+    let laptop = room.devices[LAPTOP].address.clone();
+
+    let refused = room.devices[LAPTOP]
+        .protocol
+        .set_member_role(&space, &phone, GroupRole::Member);
+    assert!(
+        matches!(refused, Err(Error::PermissionDenied(_))),
+        "{refused:?}"
+    );
+
+    // A build that sends the change anyway is not honoured.
+    let payload = GroupRoleChangePayload {
+        group_id: space.clone(),
+        target_user_id: phone.clone(),
+        new_role: GroupRole::Member,
+        changed_by: laptop.clone(),
+    };
+    room.devices[PHONE].protocol.handle_group_role_change(
+        "forged-demotion",
+        &laptop,
+        &serde_json::to_string(&payload).expect("encode"),
+    );
+    assert!(room.devices[PHONE]
+        .protocol
+        .check_is_admin(&space, &phone)
+        .expect("role"));
+
+    // Still able to unlink the other device.
+    room.devices[PHONE]
+        .protocol
+        .unlink_device(&laptop)
+        .expect("unlink");
+    room.run(30);
+    assert_eq!(roster(&mut room.devices[PHONE]), vec![phone]);
+    assert_eq!(room.devices[LAPTOP].protocol.personal_space_id(), None);
+}
+
+#[test]
+fn a_device_that_is_not_an_admin_issues_no_code() {
+    use offline_protocol_mls::GroupRole;
+
+    let mut room = Room::new(&["phone", "laptop"]);
+    room.run(10);
+    room.link(PHONE, LAPTOP);
+    let space = space_of(&room.devices[LAPTOP]);
+    let laptop = room.devices[LAPTOP].address.clone();
+    // No path demotes a device in the space any more, so only a write to
+    // its storage can; the check stays as the backstop for that.
+    {
+        let guard = room.devices[LAPTOP].protocol.read_mls_guard().expect("mls");
+        let gid = offline_protocol_mls::GroupId::new(&space).expect("gid");
+        guard
+            .set_member_role(&gid, &laptop, GroupRole::Member)
+            .expect("demote in storage");
+    }
+
+    let refused = room.devices[LAPTOP].protocol.create_device_link_code(None);
+    assert!(
+        matches!(refused, Err(Error::PermissionDenied(_))),
+        "{refused:?}"
+    );
+}
+
+#[test]
 fn a_device_cannot_consume_its_own_code() {
     let mut phone = Device::new("phone");
     let code = phone.protocol.create_device_link_code(None).expect("code");

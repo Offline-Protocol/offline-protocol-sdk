@@ -63,7 +63,9 @@ Two shapes were rejected:
    that works on the strength of a request queued before it was linked.
 
 5. **Every linked device is an admin, so any of them may link or unlink
-   another.** There is no owner device to lose.
+   another.** There is no owner device to lose. No device can be demoted:
+   otherwise a stolen device could make itself the only admin and become
+   impossible to unlink.
 
 6. **No new prefix.** The request is `__CONN_REQ__`, the refusal
    `__CONN_REJ__`, the admission `__GRP_MLS_WELCOME__` and

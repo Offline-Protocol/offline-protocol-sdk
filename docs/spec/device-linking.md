@@ -84,7 +84,10 @@ and forgotten at the next start would be replaced by a second one.
 of the user's own devices, and each is admitted as an admin of the group. Any
 linked device may therefore issue a code, and any linked device may unlink
 any other. No device in the space is more trusted than another, so there is
-no owner to lose.
+no owner to lose. The roles are fixed: a role change in the personal space is
+refused when asked for and ignored when received, because a demotion would
+let one device (a stolen one) leave itself the only admin, and then the
+user's other devices could not unlink it.
 
 At most 16 devices share one personal space.
 

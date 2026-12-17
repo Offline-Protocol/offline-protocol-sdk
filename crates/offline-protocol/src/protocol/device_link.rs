@@ -513,6 +513,15 @@ impl OfflineProtocol {
             ));
         }
         let space = self.create_personal_space()?;
+        // Admission is an invite, which only an admin may make. Checked
+        // here so a device that is not one is told now, rather than the
+        // joiner spending the code on an `invite_failed`.
+        let self_id = self.local_id.clone();
+        if !self.check_is_admin(&space, &self_id)? {
+            return Err(Error::PermissionDenied(
+                "this device is not an admin of its personal space".to_string(),
+            ));
+        }
         let devices = self.group_roster(&space)?.len();
         if devices >= MAX_PERSONAL_SPACE_DEVICES {
             return Err(Error::InvalidState(format!(

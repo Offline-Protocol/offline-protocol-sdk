@@ -4715,12 +4715,22 @@ impl OfflineProtocol {
 
     /// Changes a member's role in a group (admin only).
     /// Broadcasts the change to all group members.
+    ///
+    /// Refused for this device's personal space, where every device is an
+    /// admin (ADR 0041). A demotion there would let one device, a stolen
+    /// one included, leave itself the only admin, and then no other device
+    /// of the user's could unlink it.
     pub fn set_member_role(
         &mut self,
         group_id: &str,
         target_user_id: &str,
         role: GroupRole,
     ) -> Result<()> {
+        if self.is_personal_space(group_id) {
+            return Err(Error::PermissionDenied(
+                "every device in the personal space is an admin".to_string(),
+            ));
+        }
         // Deliberately unvalidated — see `invite_to_group`. Demoting a member
         // admitted under older id rules must stay possible.
         let self_id = self.local_id.clone();
@@ -4847,6 +4857,16 @@ impl OfflineProtocol {
         self.group_mesh
             .message_dedup
             .insert(dedup_key, Instant::now());
+
+        // The personal space has no roles to change (see `set_member_role`);
+        // a build that sends one is not honoured.
+        if self.is_personal_space(&payload.group_id) {
+            warn!(
+                sender = %sender,
+                "Ignoring a role change in the personal space"
+            );
+            return;
+        }
 
         // Verify sender is admin (use transport-authenticated sender, not payload.changed_by)
         match self.check_is_admin(&payload.group_id, sender) {
