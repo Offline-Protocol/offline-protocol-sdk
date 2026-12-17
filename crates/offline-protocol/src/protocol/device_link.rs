@@ -85,6 +85,12 @@ pub(crate) const MAX_PERSONAL_SPACE_DEVICES: usize = 16;
 /// mesh.
 const LINK_ATTEMPT_GRACE_MS: u64 = 60 * 60 * 1_000;
 
+/// The key in a group's own MLS metadata that marks it as this device's
+/// personal space. Written only by this device, never taken from a peer,
+/// and kept in the MLS store, which a reinstall can keep while it loses the
+/// protocol state the record lives in.
+const PERSONAL_SPACE_MARKER: &str = "offline-protocol.personal-space";
+
 /// How soon after a link request the same code consumed again sends
 /// nothing: a QR scanner that fires twice hands one code over twice within
 /// moments, and one request is enough for that.
@@ -301,6 +307,11 @@ pub(crate) struct DeviceLinkState {
     /// When this device last sent a link request, by the monotonic clock,
     /// so a code consumed twice in a moment sends one request.
     last_request_sent: Option<Instant>,
+    /// Storage held no readable record at start: a first run, a reinstall
+    /// that kept the MLS store, or a corrupt record. Only then is the
+    /// record rebuilt from the marker on the group; an unreadable one is
+    /// left alone.
+    record_lost: bool,
 }
 
 /// A parsed link code.
@@ -478,6 +489,7 @@ impl OfflineProtocol {
         }
         let info = self.create_group(PERSONAL_SPACE_GROUP_NAME)?;
         let space = info.group_id.as_str().to_string();
+        self.mark_personal_space_group(&space);
         self.set_personal_space(Some(space.clone()));
         // Durably, or not at all: the record is the only thing that makes
         // the group the personal space. A space used for this run and
@@ -1070,6 +1082,7 @@ impl OfflineProtocol {
         // Every attempt ends here. The joined one's package was spent by
         // the join, and the others' will never be.
         self.drop_link_attempts(|_| true);
+        self.mark_personal_space_group(group_id);
         self.set_personal_space(Some(group_id.to_string()));
         self.persist_personal_space();
         info!(space = %group_id, issuer = %issuer, "Joined a personal space");
@@ -1154,6 +1167,20 @@ impl OfflineProtocol {
         if !self.is_personal_space(group_id) {
             return;
         }
+        // A group that outlived its teardown must not be recovered as the
+        // space at a later start.
+        if matches!(self.holds_group(group_id), Ok(true)) {
+            let unmarked = crate::mls::GroupId::new(group_id)
+                .map_err(Error::from)
+                .and_then(|gid| {
+                    self.read_mls_guard()?
+                        .remove_group_custom_metadata(&gid, PERSONAL_SPACE_MARKER)
+                        .map_err(Error::from)
+                });
+            if let Err(e) = unmarked {
+                warn!(error = %e, "Could not unmark a personal space that ended");
+            }
+        }
         self.set_personal_space(None);
         self.device_link.codes.clear();
         self.device_link.notices.clear();
@@ -1237,7 +1264,13 @@ impl OfflineProtocol {
         }
         if let Some(space) = self.device_link.record.space_id.clone() {
             match self.holds_group(&space) {
-                Ok(true) => {}
+                // A space recorded before the group carried the marker, or
+                // whose marker could not be written then.
+                Ok(true) => {
+                    if !self.is_marked_personal_space(&space) {
+                        self.mark_personal_space_group(&space);
+                    }
+                }
                 Ok(false) => {
                     warn!(space = %space, "The personal space's group is gone; dropping the record");
                     self.set_personal_space(None);
@@ -1272,6 +1305,9 @@ impl OfflineProtocol {
                 self.adopt_linked_personal_space(&group, &issuer);
                 return;
             }
+            if self.device_link.record_lost {
+                changed |= self.recover_marked_personal_space();
+            }
         }
         changed |= self.drop_link_attempts(|attempt| attempt.until_ms <= now);
         if changed {
@@ -1304,9 +1340,79 @@ impl OfflineProtocol {
         }
     }
 
+    /// A reinstall can keep the MLS store, and with it this device's
+    /// membership of its space and its address, while losing the protocol
+    /// state the record lives in. Without the record the device is a
+    /// working member of a space it does not call its own: a code from
+    /// another device is refused as `already_linked`, and creating a space
+    /// splits the user's documents across two. The group's own marker
+    /// names it again. Returns whether the record changed.
+    fn recover_marked_personal_space(&mut self) -> bool {
+        let groups = match self.read_mls_guard().and_then(|mls| Ok(mls.list_groups()?)) {
+            Ok(groups) => groups,
+            Err(e) => {
+                warn!(error = %e, "Could not list groups to find the personal space");
+                return false;
+            }
+        };
+        let marked: Vec<String> = groups
+            .iter()
+            .map(|group| group.as_str().to_string())
+            .filter(|group| self.is_marked_personal_space(group))
+            .collect();
+        match marked.as_slice() {
+            [] => false,
+            [space] => {
+                info!(space = %space, "Recovered the personal space from its group");
+                self.set_personal_space(Some(space.clone()));
+                true
+            }
+            // Never made by this build, which leaves or forgets a space
+            // before it holds another. Choosing one would be a guess.
+            _ => {
+                warn!(
+                    spaces = marked.len(),
+                    "Several groups are marked as the personal space; recovering none"
+                );
+                false
+            }
+        }
+    }
+
+    fn is_marked_personal_space(&self, group_id: &str) -> bool {
+        let Ok(gid) = crate::mls::GroupId::new(group_id) else {
+            return false;
+        };
+        self.read_mls_guard()
+            .ok()
+            .and_then(|mls| mls.get_group_metadata(&gid).ok().flatten())
+            .is_some_and(|metadata| metadata.custom.contains_key(PERSONAL_SPACE_MARKER))
+    }
+
+    /// Best effort: the record is what makes the group the personal space,
+    /// and start-up writes a missing marker again.
+    fn mark_personal_space_group(&self, group_id: &str) {
+        let marked = crate::mls::GroupId::new(group_id)
+            .map_err(Error::from)
+            .and_then(|gid| {
+                self.read_mls_guard()?
+                    .set_group_custom_metadata(&gid, PERSONAL_SPACE_MARKER, "1")
+                    .map_err(Error::from)
+            });
+        if let Err(e) = marked {
+            warn!(error = %e, "Could not mark the personal space's group");
+        }
+    }
+
     /// Restores the record at initialization. Every failure lands on no
     /// personal space, which the application can see and repair.
     pub(crate) fn restore_personal_space(&mut self) {
+        // From nothing: an initialization that failed after this ran is
+        // retried in the same process, and must not inherit what it read.
+        let record = &mut self.device_link;
+        record.record = PersonalSpaceRecord::default();
+        record.record_unreadable = false;
+        record.record_lost = false;
         let Some(storage) = self.protocol_state_storage.clone() else {
             return;
         };
@@ -1316,7 +1422,10 @@ impl OfflineProtocol {
             storage_keys::PERSONAL_SPACE_ID,
         ) {
             Ok(Some(data)) => data,
-            Ok(None) => return,
+            Ok(None) => {
+                self.device_link.record_lost = true;
+                return;
+            }
             Err(e) => {
                 // Possibly transient. Starting from an empty record here
                 // would overwrite the stored one at the first write.
@@ -1327,7 +1436,10 @@ impl OfflineProtocol {
         };
         match serde_json::from_slice::<PersonalSpaceRecord>(&data) {
             Ok(record) => self.device_link.record = record,
-            Err(e) => warn!(error = %e, "Corrupted personal space record; starting without one"),
+            Err(e) => {
+                warn!(error = %e, "Corrupted personal space record; starting without one");
+                self.device_link.record_lost = true;
+            }
         }
     }
 
@@ -1459,6 +1571,21 @@ impl OfflineProtocol {
         record.space_id = space;
         record.unlinked.clear();
         record.admitted.clear();
+    }
+
+    /// A Welcome noted by [`Self::note_link_join`] was not joined after all:
+    /// the attempt waits on as before.
+    pub(crate) fn end_link_join(&mut self, issuer: &str, group_id: &str) {
+        let mut changed = false;
+        for attempt in &mut self.device_link.record.pending_links {
+            if attempt.issuer == issuer && attempt.joining.as_deref() == Some(group_id) {
+                attempt.joining = None;
+                changed = true;
+            }
+        }
+        if changed {
+            self.persist_personal_space();
+        }
     }
 
     /// Records, durably, that a Welcome answering the attempt `link_id` from

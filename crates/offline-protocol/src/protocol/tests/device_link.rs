@@ -93,6 +93,13 @@ impl Device {
         self.events = events;
     }
 
+    /// A reinstall that keeps the MLS store, as the iOS Keychain does, and
+    /// loses the protocol state in the app's container.
+    fn reinstall(&mut self) {
+        self.state = Arc::new(InMemoryStorage::new());
+        self.restart();
+    }
+
     fn events(&self) -> Vec<Event> {
         self.events.lock().unwrap().clone()
     }
@@ -881,6 +888,61 @@ fn the_personal_space_survives_a_restart() {
 }
 
 #[test]
+fn a_reinstall_that_keeps_the_mls_store_keeps_the_personal_space() {
+    // The record lives in the protocol state, which the reinstall lost; the
+    // membership lives in MLS, which it kept. Without the group's marker
+    // the device would be a working member of a space it no longer calls
+    // its own, and a code from another device would be refused.
+    let mut room = Room::new(&["phone", "laptop"]);
+    room.run(10);
+    room.link(PHONE, LAPTOP);
+    let space = space_of(&room.devices[PHONE]);
+    let both = roster(&mut room.devices[PHONE]);
+
+    room.devices[LAPTOP].reinstall();
+    room.meet(PHONE, LAPTOP);
+
+    assert_eq!(
+        room.devices[LAPTOP].protocol.personal_space_id().as_deref(),
+        Some(space.as_str())
+    );
+    assert!(room.devices[LAPTOP].stored_record());
+    assert_eq!(roster(&mut room.devices[LAPTOP]), both);
+    room.run(10);
+    room.devices[PHONE].write(&space, "after", "reinstall");
+    room.run(30);
+    assert_eq!(
+        room.devices[LAPTOP].read(&space, "after"),
+        Some(DataValue::text("reinstall"))
+    );
+}
+
+#[test]
+fn a_space_that_ended_is_not_recovered_after_a_reinstall() {
+    // Leaving deletes the record, so the next start finds none. The group
+    // is gone too, and nothing marked is left to recover.
+    let mut room = Room::new(&["phone", "laptop"]);
+    room.run(10);
+    room.link(PHONE, LAPTOP);
+    let laptop = room.devices[LAPTOP].address.clone();
+    room.devices[LAPTOP]
+        .protocol
+        .unlink_device(&laptop)
+        .expect("leave");
+    room.run(30);
+
+    room.devices[LAPTOP].reinstall();
+    assert_eq!(room.devices[LAPTOP].protocol.personal_space_id(), None);
+    assert!(!room.devices[LAPTOP].stored_record());
+    // So it may take a space of its own, and is not held to the old one.
+    let own = room.devices[LAPTOP]
+        .protocol
+        .create_personal_space()
+        .expect("create");
+    assert_ne!(Some(own), room.devices[PHONE].protocol.personal_space_id());
+}
+
+#[test]
 fn a_record_naming_a_group_mls_no_longer_holds_is_dropped_at_start() {
     let mut room = Room::new(&["phone", "laptop"]);
     room.run(10);
@@ -1196,6 +1258,57 @@ fn assert_declined(device: &mut Device, space: &str) {
         .expect("groups")
         .iter()
         .any(|group| group == space));
+}
+
+#[test]
+fn a_link_welcome_that_fails_to_join_leaves_the_attempt_waiting() {
+    // The join is noted before it is made. When it then fails, the note
+    // must go, or the attempt claims a join that never happened: scanning
+    // the code again would send nothing, and the next start would find no
+    // group to finish it with.
+    let mut room = Room::new(&["phone", "laptop"]);
+    room.run(10);
+    let code = room.devices[PHONE]
+        .protocol
+        .create_device_link_code(None)
+        .expect("code");
+    let phone = room.devices[PHONE].address.clone();
+    room.offline.push(PHONE);
+    room.devices[LAPTOP]
+        .protocol
+        .link_device_with_code(&code)
+        .expect("consume");
+    room.run(5);
+    room.offline.clear();
+    let attempt = pending_attempt(&room.devices[LAPTOP]);
+
+    let broken = serde_json::json!({
+        "group_id": "group:00000000-0000-4000-8000-000000000000",
+        "group_name": null,
+        "welcome_data": "not base64 at all!",
+        "member_list": [],
+        "device_link": attempt.link_id,
+    });
+    room.devices[LAPTOP].protocol.handle_group_mls_welcome(
+        "broken-link-welcome",
+        &phone,
+        &broken.to_string(),
+    );
+    assert_eq!(pending_attempt(&room.devices[LAPTOP]).joining, None);
+
+    // So the code scanned again asks again, and links.
+    room.devices[LAPTOP]
+        .protocol
+        .end_device_link_windows_for_testing();
+    room.devices[LAPTOP]
+        .protocol
+        .link_device_with_code(&code)
+        .expect("consume again");
+    room.run(30);
+    assert_eq!(
+        room.devices[LAPTOP].protocol.personal_space_id(),
+        room.devices[PHONE].protocol.personal_space_id()
+    );
 }
 
 #[test]

@@ -45,7 +45,8 @@ or, lazily, by the first `create_device_link_code`. Its group id is a
 [group sync path](data-sync.md).
 
 What makes a group a device's personal space is the device's own persisted
-record, never the group's name or anything a peer says. The record is one
+record (and, when that is lost, its own marker on the group, below), never
+the group's name or anything a peer says. The record is one
 protocol-state entry under the key type `personal_space`, id `current`,
 sealed by the state record key. It holds:
 
@@ -60,6 +61,17 @@ sealed by the state record key. It holds:
   with the `timestamp_ms` of the request that admitted it (see
   [Linking again](#linking-again)).
 
+The device also marks the group itself, in its own MLS metadata for the
+group (custom key `offline-protocol.personal-space`), when it creates or
+joins the space, and unmarks it when the space ends. The marker is local:
+no frame carries it and nothing a peer sends sets it. It exists because a
+reinstall can keep the MLS store (on iOS, the Keychain) while losing the
+protocol state the record lives in. The device then keeps its address and
+its membership, and without the marker it would be a working member of a
+space it no longer calls its own: a code from another device in the space
+is refused as `already_linked`, and creating a space would split the user's
+documents across two.
+
 A record whose group MLS reports it no longer holds is dropped at start-up
 and reads as no personal space at any time. Only that report drops it: a
 group MLS could not be read is kept, because dropping the record on a
@@ -71,8 +83,10 @@ A record that cannot be read at all (a storage error, which may pass) reads
 as no personal space for that run, and nothing is written over it:
 `create_personal_space`, `create_device_link_code` and `link_device_with_code`
 fail until a later start reads it. A record that reads but does not decode
-is corrupt, not unavailable, and reads as no personal space: the application
-sees that and links again.
+is corrupt, not unavailable, and is treated like a missing one: the next
+start recovers the space from the group's marker (see [Start-up](#start-up)),
+and failing that reads as no personal space, which the application sees and
+links again.
 
 Every change of `space_id` clears `unlinked` and `admitted`, which describe
 the space it named. A space is created only when its record is written:
@@ -313,6 +327,12 @@ sender, before its deadline. Otherwise it drops the Welcome before joining:
 joining a stranger's space would make this device count as one of that
 stranger's own and file the user's documents with them.
 
+A Welcome that was noted and then not joined (its bytes do not decode, MLS
+is unavailable, or the join fails) ends the note, and the attempt waits on
+as before: otherwise it would claim a join that never happened, a scan of
+the code again would send nothing, and the next start would find no group
+to finish it with.
+
 Having joined, it records the group as its personal space, clears its link
 attempts, emits `device_linked` naming itself and the issuer, and asks the
 issuer for the space's documents with the group path's join offer.
@@ -372,7 +392,11 @@ would have, whether or not the attempt's deadline has since passed (the
 deadline was judged when the Welcome was admitted): MLS persists a join before the record can say the group is the
 personal space, so the attempt notes the group durably just before the join
 (a Welcome the record cannot note is not joined), and a process that dies in
-between finishes here. It then offers the personal space's documents
+between finishes here. A device whose store held no readable record (missing
+or corrupt, not unreadable) and that holds exactly one group marked as its
+personal space takes that group as its space again, and writes the record.
+Several marked groups are never made by one device, which forgets a space
+before it holds another, so it then recovers none rather than guess. It then offers the personal space's documents
 to every other device in it, with cause `start`. It is the one group space
 swept at start-up ([the replication state machine](../state-machines/data-replication.md)):
 a personal space has a handful of members, all of them the user's, so the

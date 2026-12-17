@@ -1676,19 +1676,18 @@ impl OfflineProtocol {
             }
         }
 
+        // Every exit below that does not join ends the noted join, so the
+        // attempt is not left claiming a join that never happened: a scan
+        // of the code again would send nothing, and the next start would
+        // find no group to finish it with.
+        let link_join = payload.device_link.is_some();
         let welcome_bytes = match base64_decode(&payload.welcome_data) {
             Ok(bytes) => bytes,
             Err(e) => {
                 warn!(group_id = %payload.group_id, error = %e, "Failed to decode welcome data");
-                return;
-            }
-        };
-
-        // Join group via MLS, then update cache
-        let mls_guard = match self.read_mls_guard() {
-            Ok(guard) => guard,
-            Err(e) => {
-                warn!(group_id = %payload.group_id, error = %e, "MLS unavailable, dropping group welcome");
+                if link_join {
+                    self.end_link_join(sender, &payload.group_id);
+                }
                 return;
             }
         };
@@ -1696,9 +1695,14 @@ impl OfflineProtocol {
             Ok(gid) => gid,
             Err(e) => {
                 warn!(group_id = %payload.group_id, error = %e, "Dropping group welcome with invalid group id");
+                if link_join {
+                    self.end_link_join(sender, &payload.group_id);
+                }
                 return;
             }
         };
+
+        // Join group via MLS, then update cache
         let welcome = offline_protocol_mls::WelcomeMessage {
             group_id: gid.clone(),
             welcome_data: welcome_bytes,
@@ -1710,26 +1714,34 @@ impl OfflineProtocol {
         // takes the shared state, and holding both is the lock order this
         // module avoids everywhere else.
         let mut unproven_leaf_invite = false;
-        let join_result = match mls_guard.join_group(&welcome) {
-            Ok(group_info) => Some(group_info.members.clone()),
-            Err(e) => {
-                warn!(group_id = %payload.group_id, error = %e, "Failed to join mesh group");
-                // A forged ratchet tree is the one join failure that is an
-                // accusation rather than a fault: the inviter built a leaf
-                // around an identity they cannot prove. Everything else here
-                // (a spent key package, a storage error) is noise, so only
-                // this class is surfaced.
-                if matches!(
-                    e,
-                    offline_protocol_mls::MlsError::LeafAddressMismatch { .. }
-                        | offline_protocol_mls::MlsError::UnsupportedSender { .. }
-                ) {
-                    unproven_leaf_invite = true;
+        let join_result = match self.read_mls_guard() {
+            Ok(mls_guard) => match mls_guard.join_group(&welcome) {
+                Ok(group_info) => Some(group_info.members.clone()),
+                Err(e) => {
+                    warn!(group_id = %payload.group_id, error = %e, "Failed to join mesh group");
+                    // A forged ratchet tree is the one join failure that is an
+                    // accusation rather than a fault: the inviter built a leaf
+                    // around an identity they cannot prove. Everything else here
+                    // (a spent key package, a storage error) is noise, so only
+                    // this class is surfaced.
+                    if matches!(
+                        e,
+                        offline_protocol_mls::MlsError::LeafAddressMismatch { .. }
+                            | offline_protocol_mls::MlsError::UnsupportedSender { .. }
+                    ) {
+                        unproven_leaf_invite = true;
+                    }
+                    None
                 }
+            },
+            Err(e) => {
+                warn!(group_id = %payload.group_id, error = %e, "MLS unavailable, dropping group welcome");
                 None
             }
         };
-        drop(mls_guard);
+        if link_join && join_result.is_none() {
+            self.end_link_join(sender, &payload.group_id);
+        }
 
         if unproven_leaf_invite {
             let group_id = payload.group_id.clone();
