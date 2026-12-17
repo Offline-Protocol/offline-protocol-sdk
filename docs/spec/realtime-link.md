@@ -16,7 +16,9 @@ password, and the hash is the link's whole authentication.
 
 A receiver MUST refuse a description whose address is not private or
 link-local, whose port is 0, or whose credentials are not of that shape. It
-would otherwise send connection checks wherever a peer named.
+would otherwise send connection checks wherever a peer named. For the same
+reason it MUST ignore a datagram whose source address is not private or
+link-local: WebRTC answers a check from any address it comes from.
 
 A description carries no IPv6 scope, because the peer's interface numbers
 mean nothing to the receiver. A receiver reaches a link-local IPv6 peer

@@ -776,6 +776,31 @@ fn payloads_are_bounded_and_a_full_queue_refuses() {
 }
 
 #[test]
+fn a_peer_sending_from_a_public_address_gets_nothing_sent_there() {
+    let mut net = Net::new();
+    net.connect();
+    let public: SocketAddr = "8.8.8.8:9".parse().unwrap();
+    let mut sent_there = 0;
+    for _ in 0..400 {
+        net.now += Duration::from_millis(50);
+        let now = net.now;
+        for end in &mut net.ends {
+            end.handle_timeout(now);
+        }
+        while let Some(out) = net.ends[1].poll_transmit() {
+            net.ends[0].handle_datagram(now, public, &out.bytes);
+        }
+        while let Some(out) = net.ends[0].poll_transmit() {
+            sent_there += usize::from(out.destination == public);
+            let source = net.addresses[0];
+            net.ends[1].handle_datagram(now, source, &out.bytes);
+        }
+    }
+    assert_eq!(sent_there, 0);
+    assert!(!net.ends[0].is_open());
+}
+
+#[test]
 fn a_description_never_prints_its_password() {
     let net = Net::new();
     let described = net.ends[0].description();

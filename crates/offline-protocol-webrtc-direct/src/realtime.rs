@@ -505,6 +505,12 @@ impl RealtimeLink {
         if self.ended || self.channel.is_none() {
             return;
         }
+        // WebRTC answers a check from any address and adds it as a candidate,
+        // so checking only the description let a peer that sent from a public
+        // address have this device send there.
+        if check_host(source.ip()).is_err() {
+            return;
+        }
         let now = self.advance(now);
         let Ok(receive) = Receive::new(Protocol::Udp, source, self.socket, bytes) else {
             return;
