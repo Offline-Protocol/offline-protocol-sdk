@@ -942,6 +942,96 @@ fn a_space_that_ended_is_not_recovered_after_a_reinstall() {
     assert_ne!(Some(own), room.devices[PHONE].protocol.personal_space_id());
 }
 
+/// Whether `device`'s own MLS metadata for `group` marks it as its
+/// personal space.
+fn marked(device: &Device, group: &str) -> bool {
+    let gid = offline_protocol_mls::GroupId::new(group).expect("gid");
+    device
+        .protocol
+        .mls_manager_for_testing()
+        .read()
+        .unwrap()
+        .get_group_metadata(&gid)
+        .expect("metadata")
+        .is_some_and(|metadata| {
+            metadata
+                .custom
+                .contains_key("offline-protocol.personal-space")
+        })
+}
+
+#[test]
+fn the_mark_on_a_space_goes_when_the_device_leaves_or_is_removed() {
+    // Leaving deletes the MLS group, not its metadata, so the mark has to
+    // go on its own; otherwise it outlives the membership it describes.
+    let mut room = Room::new(&["phone", "laptop", "tablet"]);
+    room.run(10);
+    room.link(PHONE, LAPTOP);
+    room.link(PHONE, 2);
+    let space = space_of(&room.devices[PHONE]);
+    for index in [PHONE, LAPTOP, 2] {
+        assert!(marked(&room.devices[index], &space), "{index}");
+    }
+
+    let laptop = room.devices[LAPTOP].address.clone();
+    room.devices[LAPTOP]
+        .protocol
+        .unlink_device(&laptop)
+        .expect("leave");
+    let tablet = room.devices[2].address.clone();
+    room.devices[PHONE]
+        .protocol
+        .unlink_device(&tablet)
+        .expect("remove");
+    room.run(30);
+
+    assert_eq!(room.devices[2].protocol.personal_space_id(), None);
+    assert!(!marked(&room.devices[LAPTOP], &space));
+    assert!(!marked(&room.devices[2], &space));
+    assert!(marked(&room.devices[PHONE], &space));
+}
+
+#[test]
+fn an_ordinary_invite_into_a_marked_group_id_arrives_unmarked() {
+    // Metadata left marked under a group id, by an earlier membership, must
+    // not make an ordinary invite under that id the personal space at a
+    // later recovery.
+    let mut room = Room::new(&["phone", "laptop"]);
+    room.run(10);
+    let group = room.devices[PHONE]
+        .protocol
+        .create_group("ordinary")
+        .expect("group")
+        .group_id
+        .as_str()
+        .to_string();
+    {
+        let gid = offline_protocol_mls::GroupId::new(&group).expect("gid");
+        room.devices[LAPTOP]
+            .protocol
+            .mls_manager_for_testing()
+            .read()
+            .unwrap()
+            .set_group_custom_metadata(&gid, "offline-protocol.personal-space", "1")
+            .expect("plant");
+    }
+    let laptop = room.devices[LAPTOP].address.clone();
+    room.devices[PHONE]
+        .protocol
+        .invite_to_group(&group, &laptop)
+        .expect("invite");
+    room.run(30);
+    assert!(room.devices[LAPTOP]
+        .protocol
+        .list_groups()
+        .expect("groups")
+        .contains(&group));
+    assert!(!marked(&room.devices[LAPTOP], &group));
+
+    room.devices[LAPTOP].reinstall();
+    assert_eq!(room.devices[LAPTOP].protocol.personal_space_id(), None);
+}
+
 #[test]
 fn a_record_naming_a_group_mls_no_longer_holds_is_dropped_at_start() {
     let mut room = Room::new(&["phone", "laptop"]);

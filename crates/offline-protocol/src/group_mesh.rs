@@ -1760,6 +1760,12 @@ impl OfflineProtocol {
 
         if let Some(members) = join_result {
             let group_id = payload.group_id.clone();
+            // Only this device's own link path marks a group as its personal
+            // space; a mark left on metadata from an earlier membership must
+            // not ride in on somebody's ordinary invite.
+            if !link_join {
+                self.unmark_personal_space_group(&group_id);
+            }
 
             // Record the inviter's rich-capability attestations for members
             // we have never (and may never) directly exchange key packages

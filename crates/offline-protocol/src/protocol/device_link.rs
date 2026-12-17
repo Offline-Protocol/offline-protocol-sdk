@@ -1167,20 +1167,7 @@ impl OfflineProtocol {
         if !self.is_personal_space(group_id) {
             return;
         }
-        // A group that outlived its teardown must not be recovered as the
-        // space at a later start.
-        if matches!(self.holds_group(group_id), Ok(true)) {
-            let unmarked = crate::mls::GroupId::new(group_id)
-                .map_err(Error::from)
-                .and_then(|gid| {
-                    self.read_mls_guard()?
-                        .remove_group_custom_metadata(&gid, PERSONAL_SPACE_MARKER)
-                        .map_err(Error::from)
-                });
-            if let Err(e) = unmarked {
-                warn!(error = %e, "Could not unmark a personal space that ended");
-            }
-        }
+        self.unmark_personal_space_group(group_id);
         self.set_personal_space(None);
         self.device_link.codes.clear();
         self.device_link.notices.clear();
@@ -1387,6 +1374,26 @@ impl OfflineProtocol {
             .ok()
             .and_then(|mls| mls.get_group_metadata(&gid).ok().flatten())
             .is_some_and(|metadata| metadata.custom.contains_key(PERSONAL_SPACE_MARKER))
+    }
+
+    /// Removes the marker, from metadata that outlives the group: leaving
+    /// deletes the MLS group but not its metadata, and a later Welcome under
+    /// the same id (from anyone who knows it) would join a group already
+    /// marked, which a reinstall would then recover as the personal space.
+    pub(crate) fn unmark_personal_space_group(&self, group_id: &str) {
+        if !self.is_marked_personal_space(group_id) {
+            return;
+        }
+        let unmarked = crate::mls::GroupId::new(group_id)
+            .map_err(Error::from)
+            .and_then(|gid| {
+                self.read_mls_guard()?
+                    .remove_group_custom_metadata(&gid, PERSONAL_SPACE_MARKER)
+                    .map_err(Error::from)
+            });
+        if let Err(e) = unmarked {
+            warn!(error = %e, "Could not unmark a group that is not the personal space");
+        }
     }
 
     /// Best effort: the record is what makes the group the personal space,

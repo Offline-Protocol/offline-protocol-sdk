@@ -63,8 +63,11 @@ sealed by the state record key. It holds:
 
 The device also marks the group itself, in its own MLS metadata for the
 group (custom key `offline-protocol.personal-space`), when it creates or
-joins the space, and unmarks it when the space ends. The marker is local:
-no frame carries it and nothing a peer sends sets it. It exists because a
+joins the space. It unmarks it when the space ends, from the metadata
+itself, since leaving deletes the MLS group but not its metadata, and it
+unmarks any group it joins by an ordinary Welcome: a mark left by an earlier
+membership must not ride in on an invite from whoever knows the group's id.
+The marker is local: no frame carries it and nothing a peer sends sets it. It exists because a
 reinstall can keep the MLS store (on iOS, the Keychain) while losing the
 protocol state the record lives in. The device then keeps its address and
 its membership, and without the marker it would be a working member of a
