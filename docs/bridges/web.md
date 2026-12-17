@@ -1287,9 +1287,10 @@ app from the code it shows (W16).
   construction, but the tests replicate between two browser engines only,
   and no device run has synced a document between a page and a phone. A
   group space and `fetchAttachmentFrom` are not exercised from a page either.
-- **Device linking between a page and a native device, run.** The page
-  runs the engine's own ceremony (W18), but the tests link two browser
-  engines only, and no device run has linked a page to a phone.
+- **Device linking between a page and a phone in CI.** The page runs the
+  engine's own ceremony (W18), and Chromium has linked to two phones by hand
+  ([device runs](web-devices.md#device-linking)), but CI links two browser
+  engines only. Safari and Firefox have not linked to a phone.
 - **Service discovery and request/response.** The worker exposes the service
   registry and subscriptions, and a page must already know a provider's
   address to subscribe to it.
