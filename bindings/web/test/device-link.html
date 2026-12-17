@@ -1,0 +1,109 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>running</title>
+<pre id="log"></pre>
+<script type="module">
+// Device linking through every layer the Rust tests skip: the page's
+// OfflineNode, the worker's handlers and the wasm-bindgen signatures (W18).
+// Two durable nodes of one user reach each other over the tab carrier; one
+// shows a code, the other consumes it, and a document written in the
+// personal space reaches the other. The linked node restarts over its logs
+// and is still in the space. The title ends as PASS or FAIL: <step>, which
+// scripts/test-browser.sh reads.
+import { OfflineNode } from "../src/index.js";
+import { log, run, waitFor } from "./common.js";
+
+const label = `web-test-${crypto.randomUUID()}`;
+
+function expect(what, actual, wanted) {
+  const [got, want] = [JSON.stringify(actual), JSON.stringify(wanted)];
+  if (got !== want) throw new Error(`${what}: ${got}, expected ${want}`);
+}
+
+async function refused(what, call) {
+  try {
+    await call();
+  } catch (error) {
+    return String(error?.message ?? error);
+  }
+  throw new Error(`${what} was accepted`);
+}
+
+run(async (step) => {
+  let [a, b] = await Promise.all([
+    OfflineNode.start({ appLabel: label, profile: "laptop" }),
+    OfflineNode.start({ appLabel: label, profile: "phone" }),
+  ]);
+  log(`a ${a.address}\nb ${b.address}`);
+  expect("no space before linking", await b.personalSpaceId(), null);
+  expect("no devices before linking", await b.listLinkedDevices(), []);
+
+  step.name = "session";
+  await Promise.all([
+    waitFor(a, "secure_session_established", (e) => e.peer_id === b.address),
+    waitFor(b, "secure_session_established", (e) => e.peer_id === a.address),
+  ]);
+
+  step.name = "code";
+  // wasm-bindgen would narrow a fraction and wrap a negative into a lifetime
+  // nobody asked for; the worker refuses both, and the engine the range.
+  await refused("a fractional lifetime", () => a.createDeviceLinkCode({ ttlSecs: 600.5 }));
+  await refused("a negative lifetime", () => a.createDeviceLinkCode({ ttlSecs: -1 }));
+  await refused("a lifetime below the engine's minimum", () => a.createDeviceLinkCode({ ttlSecs: 5 }));
+  const code = await a.createDeviceLinkCode({ ttlSecs: 120 });
+  if (!code.startsWith("oplink1.")) throw new Error(`code ${code}`);
+  const space = await a.personalSpaceId();
+  if (!space) throw new Error("issuing a code made no personal space");
+  expect("createPersonalSpace returns the one it has", await a.createPersonalSpace(), space);
+  await refused("a code consumed by the device that issued it", () => a.linkDeviceWithCode(code));
+  await refused("a code that is not one", () => b.linkDeviceWithCode("oplink1.nonsense"));
+  log("a code was issued and malformed arguments were refused");
+
+  step.name = "link";
+  const linked = Promise.all([
+    waitFor(b, "device_linked", (e) => e.device_address === b.address),
+    waitFor(a, "device_linked", (e) => e.device_address === b.address),
+  ]);
+  expect("the issuer's address", await b.linkDeviceWithCode(code), a.address);
+  const [onB] = await linked;
+  expect("space on the linked device", onB.space_id, space);
+  expect("linked by", onB.linked_by, a.address);
+  expect("personal space on b", await b.personalSpaceId(), space);
+  const devices = [a.address, b.address].sort();
+  expect("devices on a", await a.listLinkedDevices(), devices);
+  expect("devices on b", await b.listLinkedDevices(), devices);
+  await refused("a second space for a linked device", () => b.linkDeviceWithCode(code));
+  log("b joined a's personal space");
+
+  step.name = "replicate";
+  const changed = waitFor(b, "data_changed", (e) => e.space_id === space && e.doc_id === "settings");
+  await a.data.mapSet(space, "settings", "fields", "theme", { kind: "text", value: "dark" });
+  await a.data.flush(space, "settings");
+  await changed;
+  expect("theme on b", await b.data.mapGet(space, "settings", "fields", "theme"), { kind: "text", value: "dark" });
+  log("a document in the personal space reached b");
+
+  step.name = "restart";
+  await b.stop();
+  b = await OfflineNode.start({ appLabel: label, profile: "phone" });
+  expect("personal space after a restart", await b.personalSpaceId(), space);
+  expect("document after a restart", await b.data.mapGet(space, "settings", "fields", "theme"), {
+    kind: "text",
+    value: "dark",
+  });
+  log("b restarted over its logs and is still in the space");
+
+  step.name = "unlink";
+  // The removal notice rides the outbox, so it reaches b over the link the
+  // restarted node opens, whenever that comes up.
+  const unlinked = waitFor(b, "device_unlinked", (e) => e.device_address === b.address);
+  await a.unlinkDevice(b.address);
+  const onUnlinked = await unlinked;
+  expect("unlinked by", onUnlinked.unlinked_by, a.address);
+  expect("personal space on b after unlinking", await b.personalSpaceId(), null);
+  expect("devices on a after unlinking", await a.listLinkedDevices(), [a.address]);
+  log("a removed b from the space");
+
+  await Promise.all([a.stop(), b.stop()]);
+});
+</script>

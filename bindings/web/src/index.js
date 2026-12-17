@@ -367,6 +367,44 @@ export class OfflineNode extends EventTarget {
     return this.#call("groupInfo", { groupId });
   }
 
+  // Device linking (ADR 0041, W18). A personal space is a group only this
+  // user's devices join; its id is a data space on every one of them.
+
+  /// Creates this device's personal space, or resolves with the one it has.
+  createPersonalSpace() {
+    return this.#call("createPersonalSpace", {});
+  }
+
+  /// This device's personal space id, or null when it has none.
+  personalSpaceId() {
+    return this.#call("personalSpaceId", {});
+  }
+
+  /// A one-time code another of this user's devices passes to
+  /// linkDeviceWithCode. Whoever presents it first is admitted; ending this
+  /// node's worker (a reload, a closed tab) revokes it.
+  createDeviceLinkCode({ ttlSecs } = {}) {
+    return this.#call("createDeviceLinkCode", { ttlSecs });
+  }
+
+  /// Asks the device that issued `code` to admit this one. Resolves with its
+  /// address once the request is queued; the outcome is `device_linked` or
+  /// `device_link_refused`.
+  linkDeviceWithCode(code) {
+    return this.#call("linkDeviceWithCode", { code });
+  }
+
+  /// Every device in the personal space, this one included, sorted.
+  listLinkedDevices() {
+    return this.#call("listLinkedDevices", {});
+  }
+
+  /// Removes a device from the personal space; this node's own address
+  /// leaves it.
+  unlinkDevice(deviceAddress) {
+    return this.#call("unlinkDevice", { deviceAddress });
+  }
+
   /// `ephemeral` as for sendMessage, to every member holding a live link.
   sendGroupMessage(groupId, content, { ephemeral = false } = {}) {
     return this.#call("sendGroupMessage", { groupId, content, ephemeral });

@@ -310,6 +310,38 @@ export class OfflineNode extends EventTarget {
   removeFromGroup(groupId: string, member: string): Promise<void>;
   /** The group's members and epoch, or null for a group this device does not hold. */
   groupInfo(groupId: string): Promise<GroupInfo | null>;
+  /**
+   * Creates this device's personal space (ADR 0041), or resolves with the
+   * one it has: a group only this user's devices join, whose id is a data
+   * space on every one of them. Abandons a link attempt this device is
+   * waiting on.
+   */
+  createPersonalSpace(): Promise<string>;
+  /** This device's personal space id, or null when it has none. */
+  personalSpaceId(): Promise<string | null>;
+  /**
+   * A one-time `oplink1.` code another of this user's devices passes to
+   * `linkDeviceWithCode`, creating the personal space first if needed. Show
+   * it on this device only (a QR code or text): whoever presents it first is
+   * admitted. It works once, for `ttlSecs` (30 to 3600, 600 by default), and
+   * ending this node's worker (a reload, a closed tab) revokes it.
+   */
+  createDeviceLinkCode(options?: { ttlSecs?: number }): Promise<string>;
+  /**
+   * Asks the device that issued `code` to admit this one to its personal
+   * space. Resolves with the issuer's address once the request is queued;
+   * the outcome arrives as `device_linked` or `device_link_refused`. Rejects
+   * when this device already has a personal space, or the code is malformed,
+   * expired or its own.
+   */
+  linkDeviceWithCode(code: string): Promise<string>;
+  /** Every device in the personal space, this one included, sorted; empty without one. */
+  listLinkedDevices(): Promise<string[]>;
+  /**
+   * Removes a device from the personal space; it keeps the documents it has
+   * and receives no later edits. This node's own address leaves the space.
+   */
+  unlinkDevice(deviceAddress: string): Promise<void>;
   /** `ephemeral` as for sendMessage, to every member holding a live link. */
   sendGroupMessage(groupId: string, content: string, options?: SendOptions): Promise<string[]>;
   /** Registers a service this device offers. */

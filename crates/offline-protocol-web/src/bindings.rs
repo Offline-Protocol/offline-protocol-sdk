@@ -986,6 +986,45 @@ impl WebEngine {
             .map_err(js)
     }
 
+    /// Creates this device's personal space (ADR 0041), or returns the one
+    /// it has. The id works as a data space on every linked device.
+    #[wasm_bindgen(js_name = createPersonalSpace)]
+    pub fn create_personal_space(&mut self) -> Result<String, JsError> {
+        self.node.create_personal_space().map_err(js)
+    }
+
+    /// This device's personal space id, or nothing when it has none.
+    #[wasm_bindgen(js_name = personalSpaceId)]
+    pub fn personal_space_id(&self) -> Option<String> {
+        self.node.personal_space_id()
+    }
+
+    /// Issues a one-time device link code; `ttl_secs` from 30 to 3600, 600
+    /// when absent. Codes live in this worker only: ending it revokes them.
+    #[wasm_bindgen(js_name = createDeviceLinkCode)]
+    pub fn create_device_link_code(&mut self, ttl_secs: Option<u32>) -> Result<String, JsError> {
+        self.node.create_device_link_code(ttl_secs).map_err(js)
+    }
+
+    /// Consumes a link code another device issued; returns its address.
+    #[wasm_bindgen(js_name = linkDeviceWithCode)]
+    pub fn link_device_with_code(&mut self, code: &str) -> Result<String, JsError> {
+        self.node.link_device_with_code(code).map_err(js)
+    }
+
+    /// The devices in the personal space as a JSON array.
+    #[wasm_bindgen(js_name = listLinkedDevices)]
+    pub fn list_linked_devices(&mut self) -> Result<String, JsError> {
+        self.node.list_linked_devices().map_err(js)
+    }
+
+    /// Removes a device from the personal space; this device's own address
+    /// leaves it.
+    #[wasm_bindgen(js_name = unlinkDevice)]
+    pub fn unlink_device(&mut self, device_address: &str) -> Result<(), JsError> {
+        self.node.unlink_device(device_address).map_err(js)
+    }
+
     /// Sends to a group; returns the per-member message ids as JSON.
     /// `ephemeral` as for [`WebEngine::send_message`].
     #[wasm_bindgen(js_name = sendGroupMessage)]

@@ -930,6 +930,49 @@ it is widened ([Testing](#testing)); the host tests in `data_tests.rs` do the sa
 engines and the sealed log, and check that no document text reaches the log
 in the clear.
 
+### W18. A personal space is the engine's, and its codes end with the worker
+
+A page links this user's devices as every native binding does
+([device linking](../spec/device-linking.md),
+[ADR 0041](../adr/0041-a-personal-space-links-one-users-devices.md)): the
+node that has the space shows a one-time code from `createDeviceLinkCode`,
+the new node passes it to `linkDeviceWithCode`, and the space's id is then a
+data space (W17) on both. The browser adds nothing to the ceremony. The code
+is parsed, the proof computed and checked, and the space recorded by the
+engine in the worker (W3), so a page links to a phone, a Python host or
+another page alike.
+
+**A code lives in the worker that issued it.** The engine never persists a
+code, and in a browser the process it lives in is the worker: a reload, a
+closed tab or `stop()` revokes every code the node issued, and the device
+that consumes one afterwards is refused as `wrong_secret`. Show a code only
+while the page that made it stays open, and issue it only when the person
+asks: whoever presents it first is admitted
+([R37](../security/threat-model.md#r37-a-device-link-code-admits-whoever-presents-it-first)).
+
+**The space is as durable as the node.** The record that makes a group the
+personal space is sealed in the protocol-state half of the node's log (W8),
+so a durable node restarted is still in its space. A node started with
+`storage: "memory"` is a new device every start: linked, it leaves behind a
+member that will never be seen again, which any linked device can remove
+with `unlinkDevice`. Link a durable node.
+
+**A lifetime is checked before it reaches the module.** wasm-bindgen
+converts a number into a `u32` rather than refusing it: `600.5` would issue a
+code for 600 seconds that the caller never asked for, and `-1` would be
+refused for a lifetime of 4294967295 seconds that nobody passed. The worker
+refuses a lifetime that is not an integer from 0 to 2^32-1, as it refuses a
+document position, and leaves the 30 to 3600 second range to the engine.
+
+**Events are the engine's.** `device_linked`, `device_unlinked` and
+`device_link_refused` reach the page as every event does (W2, C3); a
+refusal's `reason` is a token and never carries the code.
+
+`device-link.html` links two durable nodes over the tab carrier, replicates
+a document through the space, restarts the linked node over its logs and
+finds it still in the space, and unlinks it ([Testing](#testing)); the host
+tests in `tests.rs` do the same over two engines and the sealed log.
+
 ## Services and subscriptions
 
 The worker exposes the service registry and service subscriptions
@@ -1071,6 +1114,13 @@ start there, because Firefox answers it by asking the user.
   `bindings/python/.venv`), which prints the same lines and takes the same
   commands, so the same page checks the Python bridge
   ([Python bridge P18](python.md#p18-a-dialled-stream-is-a-row-in-the-one-stream-table-and-the-newer-of-two-wins)).
+- `device-link.html`: two durable nodes over the tab carrier (W18). A
+  lifetime that is a fraction, a negative or below the engine's minimum is
+  refused, as are a node's own code and a code that is not one. The second
+  node links with the first's code, both get `device_linked`, both list the
+  same two devices, and a second link from the linked node is refused. A
+  document written in the space reaches the linked node, which restarts over
+  its logs still in the space with the document, and is then unlinked.
 - `data.html`: two durable nodes over the tab carrier, through `node.data`
   (W17). Every value kind written on one arrives on the other in the same
   JSON, a `Uint8Array` bytes value included; text, a counter and a list
@@ -1237,6 +1287,9 @@ app from the code it shows (W16).
   construction, but the tests replicate between two browser engines only,
   and no device run has synced a document between a page and a phone. A
   group space and `fetchAttachmentFrom` are not exercised from a page either.
+- **Device linking between a page and a native device, run.** The page
+  runs the engine's own ceremony (W18), but the tests link two browser
+  engines only, and no device run has linked a page to a phone.
 - **Service discovery and request/response.** The worker exposes the service
   registry and subscriptions, and a page must already know a provider's
   address to subscribe to it.
