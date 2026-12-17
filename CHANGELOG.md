@@ -16,6 +16,13 @@ Questions about a release, or about upgrading to one? Ask in the
 
 ## [Unreleased]
 
+### Added
+
+- **A real-time link between two devices on one network**, for pointers,
+  game input and other traffic that is worthless late
+  ([ADR 0040](docs/adr/0040-a-real-time-link-keeps-nothing.md)). It is a Rust
+  API in `offline-protocol-webrtc-direct` for now: no binding exposes it yet.
+
 ### Changed
 
 - **An encrypted message writes one MLS record on each device, not two.**

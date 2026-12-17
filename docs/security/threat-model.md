@@ -1588,6 +1588,28 @@ every use of the code. An application should open the listener when a
 person asks to link a page and close it once that page is linked. A page
 should remove the code from its address bar once it has read it.
 
+### R36. A real-time link trusts the session, and its timing is visible
+
+A real-time link ([ADR 0040](../adr/0040-a-real-time-link-keeps-nothing.md))
+accepts exactly the certificate the peer described inside the confirmed 1:1
+session, so it opens to nobody the session does not already reach.
+
+**What an observer on the network sees:** that two addresses have a link, and
+the size and time of each packet. Content is encrypted. Timing is not hidden,
+and for key presses sent as they happen, timing is known to leak something
+about what is typed. An application that forwards typing should say so.
+
+**What a session peer can do:** make this device send connection checks to a
+private address and port of its choosing, for at most 10 seconds and only if
+the application accepts the link. The address cannot be public.
+
+**Forward secrecy:** each link has its own certificate and key exchange, and
+nothing about it is stored. Removing or blocking a peer does not reach into a
+link that is already open, so whoever holds the link must close it then.
+
+**Why it stands:** hiding the timing means delaying or padding traffic whose
+whole purpose is to be on time.
+
 ## Network egress
 
 Until 0.26 the Rust crates opened no socket: every byte that left a device

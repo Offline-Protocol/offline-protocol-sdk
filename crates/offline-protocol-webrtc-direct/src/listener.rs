@@ -791,7 +791,7 @@ impl Dial {
 
 /// `n` characters of `A-Z a-z 0-9` from the system CSPRNG, by rejection
 /// sampling so every character is equally likely.
-fn random_alnum(n: usize) -> Result<String, ListenerError> {
+pub(crate) fn random_alnum(n: usize) -> Result<String, ListenerError> {
     // 248 is the largest multiple of 62 a byte can hold.
     const LIMIT: u8 = 248;
     let mut out = String::with_capacity(n);

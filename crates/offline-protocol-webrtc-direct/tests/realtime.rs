@@ -1,0 +1,596 @@
+//! The real-time link over a simulated network: virtual time, fixed delay,
+//! and loss by a fixed pattern, so every run is the same.
+#![allow(clippy::unwrap_used)]
+
+use std::collections::VecDeque;
+use std::net::SocketAddr;
+
+use offline_protocol_core::time::{Duration, Instant};
+use offline_protocol_webrtc_direct::realtime::{
+    RealtimeEnd, RealtimeError, RealtimeEvent, RealtimeLink, RealtimeRole, MAX_LATEST_BYTES,
+    MAX_RELIABLE_BYTES, OPEN_DEADLINE,
+};
+
+struct Packet {
+    at: Instant,
+    from: usize,
+    bytes: Vec<u8>,
+}
+
+struct Net {
+    ends: [RealtimeLink; 2],
+    addresses: [SocketAddr; 2],
+    now: Instant,
+    air: VecDeque<Packet>,
+    events: [Vec<(Instant, RealtimeEvent)>; 2],
+    delay: Duration,
+    /// Loses a packet when the generator says so, out of 100.
+    loss: u32,
+    seed: u32,
+    /// Loses this many of the next packets from the first side.
+    drop_next: u32,
+    /// Packets the first side has sent.
+    sent: u32,
+    /// Up to this much more delay per packet, which reorders them.
+    jitter: Duration,
+    /// Bytes a second each way; `None` is unlimited.
+    rate: Option<u64>,
+    free_at: [Instant; 2],
+}
+
+impl Net {
+    fn new() -> Self {
+        let now = Instant::now();
+        let addresses = [
+            "192.168.1.10:40000".parse().unwrap(),
+            "192.168.1.11:41000".parse().unwrap(),
+        ];
+        let ends = [
+            RealtimeLink::new(addresses[0], RealtimeRole::Offerer, now).unwrap(),
+            RealtimeLink::new(addresses[1], RealtimeRole::Answerer, now).unwrap(),
+        ];
+        Self {
+            ends,
+            addresses,
+            now,
+            air: VecDeque::new(),
+            events: [Vec::new(), Vec::new()],
+            delay: Duration::from_millis(2),
+            loss: 0,
+            drop_next: 0,
+            sent: 0,
+            jitter: Duration::ZERO,
+            seed: 7,
+            rate: None,
+            free_at: [now, now],
+        }
+    }
+
+    fn connect(&mut self) {
+        let described = [
+            self.ends[0].description().clone(),
+            self.ends[1].description().clone(),
+        ];
+        self.ends[0].connect(&described[1], self.now).unwrap();
+        self.ends[1].connect(&described[0], self.now).unwrap();
+    }
+
+    fn opened() -> Self {
+        let mut net = Self::new();
+        net.connect();
+        net.run(Duration::from_secs(3));
+        assert!(net.ends.iter().all(RealtimeLink::is_open));
+        net
+    }
+
+    fn random(&mut self, below: u32) -> u32 {
+        self.seed = self.seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        (self.seed >> 16) % below
+    }
+
+    fn collect(&mut self) {
+        for side in 0..2 {
+            while let Some(out) = self.ends[side].poll_transmit() {
+                if side == 0 {
+                    self.sent += 1;
+                    if self.drop_next > 0 {
+                        self.drop_next -= 1;
+                        continue;
+                    }
+                }
+                let mut at = self.now;
+                if let Some(rate) = self.rate {
+                    let start = self.free_at[side].max(self.now);
+                    at = start + Duration::from_micros(out.bytes.len() as u64 * 1_000_000 / rate);
+                    self.free_at[side] = at;
+                }
+                if out.destination == self.addresses[1 - side] && self.random(100) >= self.loss {
+                    at += self.jitter * self.random(100) / 100;
+                    self.air.push_back(Packet {
+                        at: at + self.delay,
+                        from: side,
+                        bytes: out.bytes,
+                    });
+                }
+            }
+            while let Some(event) = self.ends[side].poll_event() {
+                self.events[side].push((self.now, event));
+            }
+        }
+    }
+
+    fn run(&mut self, span: Duration) {
+        let until = self.now + span;
+        let mut turns = 0;
+        loop {
+            self.collect();
+            let timers = self.ends.iter().filter_map(RealtimeLink::next_timeout);
+            let next = self.air.iter().map(|p| p.at).chain(timers).min();
+            let Some(next) = next.filter(|at| *at < until) else {
+                self.now = until;
+                return;
+            };
+            // A link that keeps asking to be called now would spin its host.
+            turns = if next > self.now { 0 } else { turns + 1 };
+            assert!(turns < 10_000, "the link never lets time pass");
+            self.now = self.now.max(next);
+            let now = self.now;
+            let (due, later): (VecDeque<Packet>, VecDeque<Packet>) =
+                self.air.drain(..).partition(|p| p.at <= now);
+            self.air = later;
+            for packet in due {
+                let source = self.addresses[packet.from];
+                self.ends[1 - packet.from].handle_datagram(self.now, source, &packet.bytes);
+            }
+            for end in &mut self.ends {
+                if end.next_timeout().is_some_and(|at| at <= self.now) {
+                    end.handle_timeout(self.now);
+                }
+            }
+        }
+    }
+
+    fn ended(&self, side: usize) -> Vec<RealtimeEnd> {
+        let ends = self.events[side]
+            .iter()
+            .filter_map(|(_, event)| match event {
+                RealtimeEvent::Ended(end) => Some(*end),
+                _ => None,
+            });
+        ends.collect()
+    }
+
+    fn latest(&self, side: usize, wanted: u8) -> Vec<(Instant, u32)> {
+        let values = self.events[side]
+            .iter()
+            .filter_map(|(at, event)| match event {
+                RealtimeEvent::Latest { key, bytes } if *key == wanted => {
+                    Some((*at, u32::from_be_bytes(bytes[..4].try_into().unwrap())))
+                }
+                _ => None,
+            });
+        values.collect()
+    }
+
+    fn reliable(&self, side: usize) -> Vec<u32> {
+        let messages = self.events[side]
+            .iter()
+            .filter_map(|(_, event)| match event {
+                RealtimeEvent::Reliable { bytes } => {
+                    Some(u32::from_be_bytes(bytes[..4].try_into().unwrap()))
+                }
+                _ => None,
+            });
+        messages.collect()
+    }
+}
+
+#[test]
+fn two_described_devices_open_a_link_and_both_channels_carry() {
+    let mut net = Net::opened();
+    for side in 0..2 {
+        let now = net.now;
+        net.ends[side]
+            .send_latest(now, 3, &5u32.to_be_bytes())
+            .unwrap();
+        let now = net.now;
+        net.ends[side]
+            .send_reliable(now, &9u32.to_be_bytes())
+            .unwrap();
+    }
+    net.run(Duration::from_millis(50));
+    for side in 0..2 {
+        assert_eq!(net.latest(side, 3).len(), 1);
+        assert_eq!(net.reliable(side), vec![9]);
+        assert!(net.ended(side).is_empty());
+    }
+}
+
+/// The whole of the link's authentication. A device that has everything but
+/// the right certificate gets no channel.
+#[test]
+fn a_certificate_that_was_not_described_opens_nothing() {
+    for wrong in 0..2 {
+        let mut net = Net::new();
+        let mut described = [
+            net.ends[0].description().clone(),
+            net.ends[1].description().clone(),
+        ];
+        described[wrong].certhash[0] ^= 1;
+        net.ends[0].connect(&described[1], net.now).unwrap();
+        net.ends[1].connect(&described[0], net.now).unwrap();
+        net.run(OPEN_DEADLINE + Duration::from_secs(1));
+        let checker = 1 - wrong;
+        assert!(!net.ends[checker].is_open());
+        assert_eq!(net.ended(checker), vec![RealtimeEnd::Failed]);
+        assert!(!net.events[checker]
+            .iter()
+            .any(|(_, event)| *event == RealtimeEvent::Open));
+    }
+}
+
+#[test]
+fn a_wrong_password_opens_nothing() {
+    let mut net = Net::new();
+    let mut described = net.ends[1].description().clone();
+    described.password = "A".repeat(32);
+    let offerer = net.ends[0].description().clone();
+    net.ends[0].connect(&described, net.now).unwrap();
+    net.ends[1].connect(&offerer, net.now).unwrap();
+    net.run(OPEN_DEADLINE + Duration::from_secs(1));
+    assert_eq!(net.ended(0), vec![RealtimeEnd::Failed]);
+}
+
+/// A description is dialled, so a peer must not be able to point this
+/// device at a public address.
+#[test]
+fn a_public_or_malformed_description_is_refused() {
+    let mut net = Net::new();
+    let good = net.ends[1].description().clone();
+    let mut public = good.clone();
+    public.host = "8.8.8.8".parse().unwrap();
+    let mut portless = good.clone();
+    portless.port = 0;
+    let mut odd = good.clone();
+    odd.ufrag = "has space 123456".to_string();
+    let now = net.now;
+    assert!(matches!(
+        net.ends[0].connect(&public, now),
+        Err(RealtimeError::Address(_))
+    ));
+    for bad in [portless, odd] {
+        assert_eq!(
+            net.ends[0].connect(&bad, now),
+            Err(RealtimeError::Description)
+        );
+    }
+    assert_eq!(net.ends[0].connect(&good, now), Ok(()));
+    assert_eq!(
+        net.ends[0].connect(&good, now),
+        Err(RealtimeError::AlreadyConnecting)
+    );
+}
+
+/// Pointer traffic at 125 a second with one packet in ten lost. Values only
+/// move forward, the last one gets through once the sender repeats it, and
+/// keys never wait on lost pointer packets to keep their order.
+#[test]
+fn loss_drops_latest_values_and_never_reliable_ones() {
+    let mut net = Net::opened();
+    net.loss = 10;
+    for n in 0..1000u32 {
+        let now = net.now;
+        net.ends[0].send_latest(now, 0, &n.to_be_bytes()).unwrap();
+        if n % 10 == 0 {
+            let now = net.now;
+            net.ends[0]
+                .send_reliable(now, &(n / 10).to_be_bytes())
+                .unwrap();
+        }
+        net.run(Duration::from_millis(8));
+    }
+    net.run(Duration::from_secs(5));
+    let values: Vec<u32> = net.latest(1, 0).into_iter().map(|(_, n)| n).collect();
+    assert!(values.windows(2).all(|w| w[0] < w[1]), "a value went back");
+    assert!(values.len() > 800, "only {} of 1000 arrived", values.len());
+    assert!(values.len() < 1000, "the simulated loss lost nothing");
+    assert_eq!(net.reliable(1), (0..100).collect::<Vec<_>>());
+}
+
+/// A network far slower than the sender makes values fewer, not late. A
+/// queue would put the last of these seconds behind.
+#[test]
+fn a_slow_network_makes_latest_values_fewer_and_never_late() {
+    let mut net = Net::opened();
+    net.rate = Some(20_000);
+    let mut sent = Vec::new();
+    let mut value = vec![0u8; 400];
+    for n in 0..1000u32 {
+        value[..4].copy_from_slice(&n.to_be_bytes());
+        sent.push(net.now);
+        let now = net.now;
+        net.ends[0].send_latest(now, 0, &value).unwrap();
+        net.run(Duration::from_millis(4));
+    }
+    net.run(Duration::from_secs(2));
+    let arrived = net.latest(1, 0);
+    let worst = arrived
+        .iter()
+        .map(|(at, n)| at.duration_since(sent[*n as usize]))
+        .max()
+        .unwrap();
+    assert!(arrived.len() < 500, "{} arrived", arrived.len());
+    assert!(worst < Duration::from_millis(400), "worst delay {worst:?}");
+    assert_eq!(arrived.last().unwrap().1, 999, "the final value is missing");
+}
+
+/// Packets that overtake each other arrive in the wrong order, and an older
+/// value must not replace a newer one.
+#[test]
+fn reordered_values_never_go_backwards() {
+    let mut net = Net::opened();
+    net.jitter = Duration::from_millis(30);
+    for n in 0..500u32 {
+        let now = net.now;
+        net.ends[0].send_latest(now, 0, &n.to_be_bytes()).unwrap();
+        net.run(Duration::from_millis(8));
+    }
+    net.run(Duration::from_secs(1));
+    let values: Vec<u32> = net.latest(1, 0).into_iter().map(|(_, n)| n).collect();
+    assert!(values.windows(2).all(|w| w[0] < w[1]), "a value went back");
+    assert!(values.len() < 500, "the simulated jitter reordered nothing");
+    assert!(values.len() > 100, "only {} arrived", values.len());
+}
+
+/// A lost key press is resent in about two round trips. WebRTC's own resend
+/// took a second.
+#[test]
+fn a_lost_reliable_message_is_late_by_milliseconds() {
+    let mut net = Net::opened();
+    net.loss = 5;
+    let mut sent = Vec::new();
+    for n in 0..2000u32 {
+        sent.push(net.now);
+        let now = net.now;
+        net.ends[0].send_reliable(now, &n.to_be_bytes()).unwrap();
+        net.run(Duration::from_millis(50));
+    }
+    net.run(Duration::from_secs(2));
+    assert_eq!(net.reliable(1), (0..2000).collect::<Vec<_>>());
+    let arrivals = net.events[1]
+        .iter()
+        .filter_map(|(at, event)| matches!(event, RealtimeEvent::Reliable { .. }).then_some(*at));
+    let mut delays: Vec<Duration> = arrivals
+        .zip(&sent)
+        .map(|(at, sent)| at.duration_since(*sent))
+        .collect();
+    delays.sort();
+    let late = delays[delays.len() * 99 / 100];
+    assert!(
+        late < Duration::from_millis(100),
+        "99th percentile {late:?}"
+    );
+    assert!(
+        delays[1999] < Duration::from_millis(500),
+        "{:?}",
+        delays[1999]
+    );
+}
+
+/// One key press, lost, with nothing sent after it to show the gap. Only the
+/// link's own timer can bring it back.
+#[test]
+fn a_lone_lost_message_comes_back_without_other_traffic() {
+    let mut net = Net::opened();
+    for n in 0..10u32 {
+        let now = net.now;
+        net.ends[0].send_reliable(now, &n.to_be_bytes()).unwrap();
+        net.run(Duration::from_millis(100));
+    }
+    net.drop_next = 1;
+    let sent = net.now;
+    net.ends[0]
+        .send_reliable(sent, &10u32.to_be_bytes())
+        .unwrap();
+    net.run(Duration::from_millis(60));
+    assert_eq!(net.reliable(1).last(), Some(&10));
+}
+
+/// When the first of a burst is lost, the acknowledgement names the rest, so
+/// only the first is sent again.
+#[test]
+fn only_the_missing_message_of_a_burst_is_sent_again() {
+    let mut net = Net::opened();
+    let payload = [7u8; MAX_RELIABLE_BYTES];
+    net.run(Duration::from_secs(1));
+    net.drop_next = 1;
+    let before = net.sent;
+    let now = net.now;
+    for _ in 0..20 {
+        net.ends[0].send_reliable(now, &payload).unwrap();
+    }
+    net.run(Duration::from_millis(400));
+    assert_eq!(net.reliable(1).len(), 20);
+    let sent = net.sent - before;
+    assert!(sent < 35, "{sent} packets for 20 messages and one loss");
+}
+
+/// Resends come due while a slow network keeps the channel full. The link
+/// must wait for room rather than ask to be called again at once.
+#[test]
+fn a_full_channel_never_spins_its_host() {
+    let mut net = Net::opened();
+    net.rate = Some(10_000);
+    net.loss = 5;
+    let now = net.now;
+    for _ in 0..60 {
+        net.ends[0]
+            .send_reliable(now, &[1; MAX_RELIABLE_BYTES])
+            .unwrap();
+    }
+    net.run(Duration::from_secs(120));
+    assert_eq!(net.reliable(1).len(), 60);
+}
+
+/// A burst far past the window, with loss and reordering both ways.
+#[test]
+fn a_reliable_burst_arrives_once_and_in_order_through_loss_and_reordering() {
+    let mut net = Net::opened();
+    net.loss = 20;
+    net.jitter = Duration::from_millis(20);
+    for n in 0..500u32 {
+        for side in 0..2 {
+            let now = net.now;
+            net.ends[side].send_reliable(now, &n.to_be_bytes()).unwrap();
+        }
+    }
+    net.run(Duration::from_secs(60));
+    for side in 0..2 {
+        assert_eq!(net.reliable(side), (0..500).collect::<Vec<_>>());
+    }
+}
+
+/// How late a key press can be when the network loses packets, with the
+/// pointer moving and with it still.
+#[test]
+#[ignore = "a measurement, not a check"]
+fn measure_reliable_delay_under_loss() {
+    for loss in [0, 1, 5] {
+        for moving in [true, false] {
+            let mut net = Net::opened();
+            net.loss = loss;
+            let mut sent = Vec::new();
+            for n in 0..20_000u32 {
+                if moving {
+                    let now = net.now;
+                    net.ends[0].send_latest(now, 0, &n.to_be_bytes()).unwrap();
+                }
+                if n % 12 == 0 {
+                    sent.push(net.now);
+                    let key = (sent.len() - 1) as u32;
+                    let now = net.now;
+                    net.ends[0].send_reliable(now, &key.to_be_bytes()).unwrap();
+                }
+                net.run(Duration::from_millis(8));
+            }
+            net.run(Duration::from_secs(5));
+            let values = net.latest(1, 0);
+            let gap = values.windows(2).map(|w| w[1].0 - w[0].0).max();
+            println!("  latest: {} arrived, longest gap {gap:?}", values.len());
+            let mut delays: Vec<Duration> = net.events[1]
+                .iter()
+                .filter_map(|(at, event)| match event {
+                    RealtimeEvent::Reliable { bytes } => {
+                        let n = u32::from_be_bytes(bytes[..4].try_into().unwrap());
+                        Some(at.duration_since(sent[n as usize]))
+                    }
+                    _ => None,
+                })
+                .collect();
+            delays.sort();
+            let at = |p: usize| delays[(delays.len() - 1) * p / 1000];
+            println!(
+                "loss {loss}% moving {moving}: {} of {} p50 {:?} p95 {:?} p99 {:?} max {:?}",
+                delays.len(),
+                sent.len(),
+                at(500),
+                at(950),
+                at(990),
+                at(1000)
+            );
+        }
+    }
+}
+
+#[test]
+fn a_busy_key_does_not_starve_another() {
+    let mut net = Net::opened();
+    net.rate = Some(20_000);
+    let mut value = vec![0u8; MAX_LATEST_BYTES];
+    for n in 0..400u32 {
+        value[..4].copy_from_slice(&n.to_be_bytes());
+        for key in [0, 1, 255] {
+            let now = net.now;
+            net.ends[0].send_latest(now, key, &value).unwrap();
+        }
+        net.run(Duration::from_millis(4));
+    }
+    let counts = [0, 1, 255].map(|key| net.latest(1, key).len());
+    let (least, most) = (counts.iter().min().unwrap(), counts.iter().max().unwrap());
+    assert!(
+        *least > 5 && most - least <= 2,
+        "not shared evenly: {counts:?}"
+    );
+}
+
+#[test]
+fn values_sent_before_the_link_opens_wait_and_replace_each_other() {
+    let mut net = Net::new();
+    for n in 0..5u32 {
+        let now = net.now;
+        net.ends[0].send_latest(now, 0, &n.to_be_bytes()).unwrap();
+        let now = net.now;
+        net.ends[0].send_reliable(now, &n.to_be_bytes()).unwrap();
+    }
+    net.connect();
+    net.run(Duration::from_secs(3));
+    let values: Vec<u32> = net.latest(1, 0).into_iter().map(|(_, n)| n).collect();
+    assert_eq!(values, vec![4]);
+    assert_eq!(net.reliable(1), vec![0, 1, 2, 3, 4]);
+}
+
+#[test]
+fn a_close_reaches_the_peer_at_once_and_ends_each_side_once() {
+    let mut net = Net::opened();
+    net.ends[0].close();
+    net.ends[0].close();
+    net.run(Duration::from_millis(500));
+    let now = net.now;
+    assert_eq!(net.ended(0), vec![RealtimeEnd::Closed]);
+    assert_eq!(net.ended(1), vec![RealtimeEnd::Lost]);
+    assert_eq!(
+        net.ends[0].send_latest(now, 0, b"x"),
+        Err(RealtimeError::Ended)
+    );
+    assert_eq!(
+        net.ends[1].send_reliable(now, b"x"),
+        Err(RealtimeError::Ended)
+    );
+}
+
+#[test]
+fn a_peer_that_vanishes_ends_the_link() {
+    let mut net = Net::opened();
+    net.loss = 100;
+    net.run(Duration::from_secs(60));
+    assert_eq!(net.ended(0), vec![RealtimeEnd::Lost]);
+    assert_eq!(net.ended(1), vec![RealtimeEnd::Lost]);
+}
+
+#[test]
+fn payloads_are_bounded_and_a_full_queue_refuses() {
+    let mut net = Net::opened();
+    let now = net.now;
+    let end = &mut net.ends[0];
+    assert_eq!(end.send_latest(now, 0, &[]), Err(RealtimeError::Size));
+    assert_eq!(
+        end.send_latest(now, 0, &[0; MAX_LATEST_BYTES + 1]),
+        Err(RealtimeError::Size)
+    );
+    assert_eq!(
+        end.send_reliable(now, &[0; MAX_RELIABLE_BYTES + 1]),
+        Err(RealtimeError::Size)
+    );
+    let refused = (0..1100).find_map(|_| end.send_reliable(now, &[0; MAX_RELIABLE_BYTES]).err());
+    assert_eq!(refused, Some(RealtimeError::Overflow));
+    assert!(end.is_open());
+}
+
+#[test]
+fn a_description_never_prints_its_password() {
+    let net = Net::new();
+    let described = net.ends[0].description();
+    let printed = format!("{described:?} {:?}", net.ends[0]);
+    assert!(!printed.contains(&described.password));
+    assert!(!printed.contains(&described.ufrag));
+}
