@@ -32,11 +32,13 @@
 //!   for that: one key press in a hundred lost made the worst key a second
 //!   late. Moving reliable messages to a reliable WebRTC channel brings
 //!   that second back.
-//! - **A lost frame holds the link back for at most 150 ms**, the
-//!   channel's frame lifetime. Writes wait on what the channel holds, and
-//!   that counts lost frames until SCTP drops them. Without a lifetime it
-//!   dropped them after its own one-second timer, and the whole link waited
-//!   with them.
+//! - **A frame outlives the round trip, and not by much.** Writes wait on
+//!   what the channels hold, and that counts lost frames until SCTP drops
+//!   them, so each is dropped after a lifetime. One that expires before its
+//!   acknowledgement returns makes the SCTP crate flood the network, so the
+//!   lifetime follows the round trip, from 150 to 650 ms.
+//! - **Nothing waits inside SCTP.** A newer value cannot replace one that
+//!   does. The link writes no more than the window SCTP always keeps.
 //! - **A peer that goes silent ends the link within 3 seconds.** An
 //!   application that forwards keys holds them down until the link ends.
 //!   Only a frame on the encrypted channel shows the peer is there, so an
@@ -48,16 +50,16 @@
 //!
 //! These are conditions on the network, not promises this module keeps.
 //!
-//! - **The round trip, with the link's own queue, must stay well under the
-//!   frame lifetime of 150 ms.** Past it, the SCTP crate floods the network
-//!   with thousands of small packets a second (ADR 0040). On a slow network
-//!   that loses packets, the queue alone gets there.
-//! - **The network must be fast enough for the delay.** Both sides sending,
-//!   with loss, stay on time on about 90 kB/s each way up to 20 ms each way
-//!   and 150 kB/s up to 40 ms. Values flowing one way with no loss need
-//!   about 15 kB/s. Below that, values are late.
-//! - **About 2,300 bytes cross per round trip**, however fast the network.
-//!   More values than that are replaced, not queued.
+//! - **The round trip must stay under about 600 ms**, the longest lifetime,
+//!   and less when packets are lost: about 300 ms at 1% loss and 100 ms at
+//!   5%. Past it the SCTP crate floods the network (ADR 0040).
+//! - **The network must be fast enough.** With both sides sending small values
+//!   250 times a second, 45 kB/s each way keeps them within about 300 ms up to
+//!   5% loss, and 20 kB/s up to 1%. Below that, values are later.
+//! - **About four full frames cross per round trip**, however fast the
+//!   network. More than that is replaced, not queued: keep values small.
+
+mod pace;
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::net::{IpAddr, SocketAddr};
@@ -71,6 +73,8 @@ use str0m::{Candidate, Event, IceConnectionState, IceCreds, Input, Output, Rtc, 
 
 use crate::dial_code::{check_host, DialCodeError};
 use crate::listener::{random_alnum, ListenerError, Transmit};
+
+use pace::Pace;
 
 /// A link that has not opened this long after both descriptions were known
 /// ends.
@@ -88,75 +92,67 @@ pub const MAX_RELIABLE_BYTES: usize = 1024;
 /// it is refused, and the link stays.
 pub const MAX_RELIABLE_QUEUED_BYTES: usize = 1024 * 1024;
 
-/// Writes wait while the channel holds this much, counting
-/// [`FRAME_OVERHEAD_BYTES`] for each frame. Latest values replace each other
-/// meanwhile. Two full frames: enough that one is always on its way, too
-/// little to build a delay.
-const HIGH_WATER_BYTES: usize = 2 * (MAX_LATEST_BYTES + LATEST_HEADER_BYTES);
+/// The most reliable messages that may wait, whatever their size. A key press
+/// is one byte, and a million of them fitted the limit in bytes and held 65
+/// MiB.
+pub const MAX_RELIABLE_QUEUED: usize = 16 * 1024;
+
+/// The largest frame: one part of the largest size behind a full header. It
+/// fits one datagram below WebRTC's own limit, so nothing is split.
+const MAX_FRAME_BYTES: usize = HEADER_MAX_BYTES + PART_HEADER_BYTES + 5 + MAX_LATEST_BYTES;
+
+/// Writes wait while the frames the channels hold come to the budget,
+/// counting [`FRAME_OVERHEAD_BYTES`] for each. Latest values replace each
+/// other meanwhile.
+///
+/// The least is two full frames: enough that one is always on its way. It
+/// grows from there by a full frame a round trip while writes wait and no
+/// queue forms, and halves when one does ([`Pace`]). At the least alone,
+/// about 2,300 bytes crossed per round trip however fast the network was, and
+/// two lost frames stopped every write until they expired.
+const BUDGET_MIN_BYTES: usize = 2 * MAX_FRAME_BYTES;
+const BUDGET_MAX_BYTES: usize = 16 * 1024;
+
+/// The frames' own bytes the channels may hold, whatever the budget. SCTP
+/// keeps a window of at least four full packets after it repairs a loss, and
+/// what is written past its window waits inside it, where a newer value
+/// cannot replace it. With a budget alone, 5% loss and 2 ms each way, values
+/// of 1,024 bytes came up to 112 ms late.
+const WINDOW_BYTES: usize = 4 * MAX_FRAME_BYTES;
 
 /// What a frame costs on the network beyond its own bytes: the DTLS record,
 /// the SCTP packet and chunk headers, and UDP and IP. Rounded up.
 ///
 /// The channel's count holds only the frames' own bytes. Counted alone, the
-/// budget admitted about 150 frames of a few bytes, which take longer than
-/// [`FRAME_LIFETIME`] to cross a slow network. The lifetime then dropped them
-/// from the count while they were still queued on the way, the budget let
-/// more in, and the queue grew: values of 8 bytes, 250 a second, on a
-/// network of 20 kB/s arrived 9 seconds late after half a minute.
-///
-/// The budget must also cross the network within [`FRAME_LIFETIME`] for the
-/// same reason. Two full frames with this overhead are about 2,300 bytes,
-/// which sets the slowest network the link keeps on time at about 15 kB/s
-/// for values flowing one way with no loss. With both sides sending and
-/// loss, small frames build a queue that lengthens the round trip until the
-/// lifetime runs out before acknowledgements return, and the floor rises
-/// with the delay: about 90 kB/s up to 20 ms each way (ADR 0040). Below it,
-/// values are as late as the network's own queue is deep.
+/// budget admitted about 150 frames of a few bytes, which took seconds to
+/// cross a slow network.
 const FRAME_OVERHEAD_BYTES: usize = 100;
 
-/// How long the channel holds a frame before dropping it, in milliseconds.
+/// How long a channel holds a frame before dropping it, in milliseconds, one
+/// channel for each, because a channel's lifetime is fixed when it is made.
 ///
-/// What the channel holds counts lost frames until it drops them, and the
-/// writes wait on that count. With a limit on resends instead of a lifetime,
-/// SCTP dropped a lost frame only when later traffic showed the gap or its
-/// own timer fired, after at least a second. Two lost frames of 1,024 bytes
-/// then stopped every write, so nothing showed the gap and the whole link
-/// waited the second. A lifetime drops them on time with no traffic at all.
+/// What a channel holds counts lost frames until it drops them, so a frame
+/// should not live longer than it must. It must outlive the round trip: once
+/// a frame expires before its acknowledgement returns, sctp-proto 0.10.8
+/// sends a FORWARD TSN for every late acknowledgement, the peer answers each
+/// at once, and the two feed each other. With 150 ms alone and 100 ms each
+/// way, values of 8 bytes, 60 a second, made over 10,000 packets a second.
 ///
-/// It must exceed the round trip of any network the link is used on, not
-/// only the one-way delay. A frame dropped too early is a latest value lost,
-/// or a reliable message this module sends again. Worse, once a frame expires
-/// before its acknowledgement can return, sctp-proto 0.10.8 sends a FORWARD
-/// TSN for every late acknowledgement, and the peer answers each with an
-/// immediate acknowledgement. The two feed each other: with 84 ms each way
-/// and no loss, values of 8 bytes, 60 a second both ways, made about 6,800
-/// packets a second per side, against 94 at 60 ms. The round trip that counts
-/// includes the queue the link builds on a slow network. The
-/// fix belongs in sctp-proto (repeat a FORWARD TSN for the same point only
-/// after a pause), and nothing above str0m can see those packets.
-const FRAME_LIFETIME_MS: u16 = 150;
-const FRAME_LIFETIME: Duration = Duration::from_millis(FRAME_LIFETIME_MS as u64);
+/// The longest stays well under a second. That is SCTP's own timer, and when
+/// it fires it shrinks its window to one packet. Heartbeats then wait behind
+/// what is held, and links ended as lost with both ends there.
+const LIFETIMES_MS: [u16; 4] = [150, 250, 400, 650];
 
 /// How many reliable messages may be unacknowledged on the network, and how
 /// far past the next expected one a receiver holds. The acknowledgement's
 /// bitmap has a bit for each but the first.
 const WINDOW: u32 = 64;
 
-/// The bounds on the wait before a resend, and the wait before the first
-/// round trip is measured.
-const RESEND_MIN: Duration = Duration::from_millis(20);
-const RESEND_MAX: Duration = Duration::from_millis(500);
-const RESEND_INITIAL: Duration = Duration::from_millis(100);
-
-/// The most times the wait before a resend doubles: 20 ms becomes 640 ms,
-/// past [`RESEND_MAX`].
-const MAX_DOUBLINGS: u32 = 5;
-
 /// How often ICE checks a working link. str0m's default is 3 seconds.
 const CHECK_EVERY: Duration = Duration::from_millis(500);
 
-/// A side that has written nothing for this long writes an acknowledgement,
-/// so its peer hears from it.
+/// A side that has written nothing for this long writes a frame with no
+/// parts, so its peer hears from it.
 const HEARTBEAT: Duration = Duration::from_millis(250);
 
 /// An open link that receives no frame from its peer this long ends as lost:
@@ -171,18 +167,27 @@ const HEARTBEAT: Duration = Duration::from_millis(250);
 /// and replayed keeps a dead link open without end.
 const PEER_SILENCE: Duration = Duration::from_secs(3);
 
-/// `FRAME_LATEST ‖ key(1) ‖ counter(4) ‖ value`. Integers are big endian.
-const FRAME_LATEST: u8 = 0;
-/// `FRAME_RELIABLE ‖ sequence(4) ‖ message`.
-const FRAME_RELIABLE: u8 = 1;
-/// `FRAME_ACK ‖ next expected sequence(4) ‖ bitmap(8)`. Bit `n` says the
-/// message `n + 1` past the expected one has arrived.
-const FRAME_ACK: u8 = 2;
-const LATEST_HEADER_BYTES: usize = 6;
+// A frame is `flags(1) ‖ stamp(2)`, then what the flags name in this order,
+// then parts to its end. Integers are big endian.
 
-/// The negotiated channel every frame runs on, unordered and dropped after
-/// [`FRAME_LIFETIME_MS`].
-const CHANNEL: u16 = 0;
+/// `echo(2)` follows: the last stamp received, plus the time held since.
+const FLAG_ECHO: u8 = 1;
+/// `expected(4) ‖ bitmap(8)` follows: the next reliable sequence expected,
+/// and bit `n` says the message `n + 1` past it has arrived.
+const FLAG_ACK: u8 = 2;
+/// A header with every field: flags, stamp, echo and acknowledgement.
+const HEADER_MAX_BYTES: usize = 17;
+
+/// `type(1) ‖ length(2)`, before each part's body.
+const PART_HEADER_BYTES: usize = 3;
+/// `key(1) ‖ counter(4) ‖ value`.
+const PART_LATEST: u8 = 0;
+/// `sequence(4) ‖ message`.
+const PART_RELIABLE: u8 = 1;
+
+/// The unit of a stamp. It wraps after 6.5 seconds, and an open link hears
+/// from its peer every 3.
+const TICK: Duration = Duration::from_micros(100);
 
 const UFRAG_CHARS: usize = 16;
 const PASSWORD_CHARS: usize = 32;
@@ -295,7 +300,7 @@ pub enum RealtimeError {
     /// The payload is empty or over its channel's limit.
     #[error("the payload is empty or too large")]
     Size,
-    /// [`MAX_RELIABLE_QUEUED_BYTES`] already wait.
+    /// [`MAX_RELIABLE_QUEUED_BYTES`] or [`MAX_RELIABLE_QUEUED`] already wait.
     #[error("the reliable queue is full, and the message is refused")]
     Overflow,
     /// The link has ended.
@@ -317,8 +322,9 @@ pub struct RealtimeLink {
     /// The socket's address as bound, with the IPv6 scope the description
     /// cannot carry.
     socket: SocketAddr,
-    /// Set once the peer's description is known.
-    channel: Option<ChannelId>,
+    /// One for each of [`LIFETIMES_MS`], made once the peer's description is
+    /// known.
+    channels: Vec<Channel>,
     deadline: Option<Instant>,
     rtc_timeout: Instant,
     open: bool,
@@ -334,31 +340,27 @@ pub struct RealtimeLink {
     reliable: VecDeque<Unacknowledged>,
     reliable_base: u32,
     reliable_queued: usize,
-    /// The smoothed round trip and how much it varies, from messages sent
-    /// once (RFC 6298).
-    round_trip: Option<Duration>,
-    variation: Duration,
-    /// How many times the wait before a resend has doubled since the last
-    /// round trip was measured. New messages wait that long too: without it,
-    /// a round trip that grew past the wait had every message sent twice, and
-    /// a message sent twice cannot measure the round trip that would end it.
-    backoff: u32,
     /// The next reliable message to deliver, and those that arrived ahead of
     /// it, by sequence.
     expected: u32,
     ahead: HashMap<u32, Vec<u8>>,
+    /// A reliable message arrived since the last acknowledgement.
     acknowledge: bool,
+    /// A frame is owed whether or not there is anything to say in it.
+    heartbeat: bool,
     /// Whether a latest value goes next when both kinds wait, so that neither
     /// can hold the other back.
     latest_turn: bool,
-    /// The size of each frame the channel may still hold, oldest first, and
-    /// their sum. See [`FRAME_OVERHEAD_BYTES`].
-    held: VecDeque<usize>,
-    held_bytes: usize,
-    /// The channel refused the last write because it was full.
+    pace: Pace,
+    /// Writes have waited for the budget since it last grew.
+    limited: bool,
+    /// When the stamps count from.
+    epoch: Instant,
+    /// The newest stamp the peer sent, and when it came.
+    heard: Option<(u16, Instant)>,
+    /// The last write found no room.
     full: bool,
-    /// When a frame was last written. Every frame written by then is
-    /// delivered or dropped [`FRAME_LIFETIME`] later.
+    /// When a frame was last written.
     wrote_at: Instant,
     /// When the link ends unless a frame from the peer arrives first.
     silent_at: Instant,
@@ -375,6 +377,21 @@ struct Unacknowledged {
     writes: u32,
     /// The peer holds it, behind one that is missing.
     held: bool,
+}
+
+/// One channel, and the frames it may still hold, oldest first.
+struct Channel {
+    id: ChannelId,
+    lifetime: Duration,
+    open: bool,
+    held: VecDeque<(usize, Instant)>,
+    held_bytes: usize,
+}
+
+/// What a frame being written carries, to be marked as sent once it is.
+enum Part {
+    Reliable(usize),
+    Latest(u8, u32),
 }
 
 /// The connection is over.
@@ -437,7 +454,7 @@ impl RealtimeLink {
             role,
             local: description,
             socket: local,
-            channel: None,
+            channels: Vec::new(),
             deadline: None,
             rtc_timeout: now,
             open: false,
@@ -449,15 +466,20 @@ impl RealtimeLink {
             reliable: VecDeque::new(),
             reliable_base: 0,
             reliable_queued: 0,
-            round_trip: None,
-            variation: Duration::ZERO,
-            backoff: 0,
             expected: 0,
             ahead: HashMap::new(),
             acknowledge: false,
             latest_turn: false,
-            held: VecDeque::new(),
-            held_bytes: 0,
+            heartbeat: false,
+            pace: Pace::new(
+                BUDGET_MIN_BYTES,
+                BUDGET_MAX_BYTES,
+                MAX_FRAME_BYTES + FRAME_OVERHEAD_BYTES,
+                now,
+            ),
+            limited: false,
+            epoch: now,
+            heard: None,
             full: false,
             wrote_at: now,
             silent_at: now,
@@ -486,7 +508,7 @@ impl RealtimeLink {
         if self.ended {
             return Err(RealtimeError::Ended);
         }
-        if self.channel.is_some() {
+        if !self.channels.is_empty() {
             return Err(RealtimeError::AlreadyConnecting);
         }
         peer.check()?;
@@ -507,15 +529,22 @@ impl RealtimeLink {
         });
         api.start_dtls(offers).map_err(|_| RealtimeError::Setup)?;
         api.start_sctp(offers);
-        self.channel = Some(api.create_data_channel(ChannelConfig {
-            label: String::new(),
-            ordered: false,
-            reliability: Reliability::MaxPacketLifetime {
-                lifetime: FRAME_LIFETIME_MS,
-            },
-            negotiated: Some(CHANNEL),
-            protocol: String::new(),
-        }));
+        for (id, lifetime) in (0..).zip(LIFETIMES_MS) {
+            let id = api.create_data_channel(ChannelConfig {
+                label: String::new(),
+                ordered: false,
+                reliability: Reliability::MaxPacketLifetime { lifetime },
+                negotiated: Some(id),
+                protocol: String::new(),
+            });
+            self.channels.push(Channel {
+                id,
+                lifetime: Duration::from_millis(lifetime.into()),
+                open: false,
+                held: VecDeque::new(),
+                held_bytes: 0,
+            });
+        }
         self.deadline = Some(now + OPEN_DEADLINE);
         self.handle_timeout(now);
         Ok(())
@@ -528,7 +557,7 @@ impl RealtimeLink {
     /// that belongs to another link is ignored. Give `source` as the socket
     /// reports it, with its IPv6 scope.
     pub fn handle_datagram(&mut self, now: Instant, source: SocketAddr, bytes: &[u8]) {
-        if self.ended || self.channel.is_none() {
+        if self.ended || self.channels.is_empty() {
             return;
         }
         // WebRTC answers a check from any address and adds it as a candidate,
@@ -551,7 +580,7 @@ impl RealtimeLink {
 
     /// Runs the link's timers. Call it at [`next_timeout`](Self::next_timeout).
     pub fn handle_timeout(&mut self, now: Instant) {
-        if self.ended || self.channel.is_none() {
+        if self.ended || self.channels.is_empty() {
             return;
         }
         let now = self.advance(now);
@@ -570,7 +599,7 @@ impl RealtimeLink {
     /// When to call [`handle_timeout`](Self::handle_timeout) next, or `None`
     /// while there is nothing to time.
     pub fn next_timeout(&self) -> Option<Instant> {
-        if self.ended || self.channel.is_none() {
+        if self.ended || self.channels.is_empty() {
             return None;
         }
         // A resend that is due while the channel is full waits for room. Its
@@ -581,8 +610,7 @@ impl RealtimeLink {
         let own = if !self.open {
             self.deadline
         } else if self.full {
-            let dropped = self.wrote_at + FRAME_LIFETIME + Duration::from_millis(1);
-            Some(dropped).filter(|at| *at > self.now)
+            self.next_expiry()
         } else {
             self.next_resend()
         };
@@ -648,7 +676,9 @@ impl RealtimeLink {
         if bytes.is_empty() || bytes.len() > MAX_RELIABLE_BYTES {
             return Err(RealtimeError::Size);
         }
-        if self.reliable_queued + bytes.len() > MAX_RELIABLE_QUEUED_BYTES {
+        if self.reliable.len() >= MAX_RELIABLE_QUEUED
+            || self.reliable_queued + bytes.len() > MAX_RELIABLE_QUEUED_BYTES
+        {
             return Err(RealtimeError::Overflow);
         }
         // The resend timer starts here. Stamped with the last datagram's
@@ -692,14 +722,14 @@ impl RealtimeLink {
     /// heartbeat written only by the timer, values flowing one way kept their
     /// receiver from ever writing, and the sender ended a working link.
     fn run(&mut self, mut fed: bool) {
-        if self.ended || self.channel.is_none() {
+        if self.ended || self.channels.is_empty() {
             return;
         }
         if self.open && self.now >= self.wrote_at + HEARTBEAT {
-            self.acknowledge = true;
+            self.heartbeat = true;
         }
         // WebRTC drops what outlived its lifetime only when told the time.
-        if fed && self.open && self.full && self.now > self.wrote_at + FRAME_LIFETIME {
+        if fed && self.open && self.full && self.holds_expired() {
             fed = self.rtc.handle_input(Input::Timeout(self.now)).is_ok();
         }
         if !fed || self.pump().is_err() || !self.rtc.is_alive() {
@@ -763,15 +793,20 @@ impl RealtimeLink {
 
     fn on_event(&mut self, event: Event) -> Result<(), End> {
         match event {
-            Event::ChannelOpen(id, _) if Some(id) == self.channel => {
-                self.open = true;
-                // The peer opens a moment later, and by its own deadline
-                // when the handshake loses packets. It cannot write before.
-                self.silent_at = self.now + OPEN_DEADLINE;
-                self.wrote_at = self.now;
-                self.events.push_back(RealtimeEvent::Open);
+            Event::ChannelOpen(id, _) => {
+                for channel in &mut self.channels {
+                    channel.open |= channel.id == id;
+                }
+                if !self.open && self.channels.iter().all(|channel| channel.open) {
+                    self.open = true;
+                    // The peer opens a moment later, and by its own deadline
+                    // when the handshake loses packets. It cannot write before.
+                    self.silent_at = self.now + OPEN_DEADLINE;
+                    self.wrote_at = self.now;
+                    self.events.push_back(RealtimeEvent::Open);
+                }
             }
-            Event::ChannelData(data) if Some(data.id) == self.channel => {
+            Event::ChannelData(data) => {
                 self.silent_at = self.now + PEER_SILENCE;
                 self.on_frame(&data.data);
             }
@@ -784,24 +819,101 @@ impl RealtimeLink {
         Ok(())
     }
 
-    /// A frame of a kind this version does not know is dropped, and so is one
-    /// over its payload's limit: a peer could otherwise have this device hold
-    /// a window of messages as large as SCTP will reassemble.
+    /// A frame with a flag this version does not know is dropped, because what
+    /// follows the header cannot then be found.
     fn on_frame(&mut self, frame: &[u8]) {
-        match frame {
-            [FRAME_LATEST, key, a, b, c, d, value @ ..] if value.len() <= MAX_LATEST_BYTES => {
-                self.on_latest(*key, u32::from_be_bytes([*a, *b, *c, *d]), value);
+        let Some((&[flags, a, b], mut rest)) = frame.split_first_chunk() else {
+            return;
+        };
+        if flags & !(FLAG_ECHO | FLAG_ACK) != 0 {
+            return;
+        }
+        let mut echo = None;
+        if flags & FLAG_ECHO != 0 {
+            let Some((bytes, after)) = rest.split_first_chunk() else {
+                return;
+            };
+            echo = Some(u16::from_be_bytes(*bytes));
+            rest = after;
+        }
+        let mut arrived = None;
+        if flags & FLAG_ACK != 0 {
+            let Some((expected, after)) = rest.split_first_chunk() else {
+                return;
+            };
+            let Some((bitmap, after)) = after.split_first_chunk() else {
+                return;
+            };
+            arrived = Some((u32::from_be_bytes(*expected), u64::from_be_bytes(*bitmap)));
+            rest = after;
+        }
+        let stamp = u16::from_be_bytes([a, b]);
+        // Only a stamp newer than any heard counts: as the time to echo back,
+        // and as a round trip. An overtaken frame carries the echo it was
+        // written with, so a frame SCTP sent again counts the time it took to
+        // recover as well: at 60 ms each way and 5% loss, one sample in 25
+        // read up to five times the round trip, and each looked like a queue
+        // that halved the budget. Frames written together share a stamp, so
+        // an equal one is no newer, and taking its arrival as the stamp's
+        // would make this side's echoes too short.
+        //
+        // A resent frame that nothing newer overtook still measures. Sparse
+        // traffic, such as reliable bursts with pauses between, can still
+        // give a long sample now and then.
+        let newest = self
+            .heard
+            .is_none_or(|(last, _)| (1..1 << 15).contains(&stamp.wrapping_sub(last)));
+        if newest {
+            self.heard = Some((stamp, self.now));
+            if let Some(echo) = echo {
+                self.on_echo(echo);
             }
-            [FRAME_RELIABLE, a, b, c, d, message @ ..] if message.len() <= MAX_RELIABLE_BYTES => {
-                self.on_reliable(u32::from_be_bytes([*a, *b, *c, *d]), message);
-            }
-            [FRAME_ACK, a, b, c, d, bitmap @ ..] => {
-                if let Ok(bitmap) = bitmap.try_into() {
-                    let expected = u32::from_be_bytes([*a, *b, *c, *d]);
-                    self.on_ack(expected, u64::from_be_bytes(bitmap));
+        }
+        if let Some((expected, bitmap)) = arrived {
+            self.on_ack(expected, bitmap);
+        }
+        self.on_parts(rest);
+    }
+
+    /// Takes each part. One of a kind this version does not know is passed
+    /// over, and so is one over its payload's limit: a peer could otherwise
+    /// have this device hold a window of messages as large as SCTP will
+    /// reassemble. One cut short ends the frame.
+    fn on_parts(&mut self, mut rest: &[u8]) {
+        while let Some((&[kind, a, b], after)) = rest.split_first_chunk() {
+            let Some((body, after)) = after.split_at_checked(u16::from_be_bytes([a, b]).into())
+            else {
+                return;
+            };
+            rest = after;
+            match (kind, body) {
+                (PART_LATEST, [key, a, b, c, d, value @ ..]) if value.len() <= MAX_LATEST_BYTES => {
+                    self.on_latest(*key, u32::from_be_bytes([*a, *b, *c, *d]), value);
                 }
+                (PART_RELIABLE, [a, b, c, d, message @ ..])
+                    if message.len() <= MAX_RELIABLE_BYTES =>
+                {
+                    self.on_reliable(u32::from_be_bytes([*a, *b, *c, *d]), message);
+                }
+                _ => {}
             }
-            _ => {}
+        }
+    }
+
+    /// Stamps count ticks and wrap.
+    fn ticks(&self, at: Instant) -> u16 {
+        (at.duration_since(self.epoch).as_micros() / TICK.as_micros()) as u16
+    }
+
+    /// The peer returned one of this side's stamps, moved on by how long it
+    /// held it, so what is left is the time on the way.
+    fn on_echo(&mut self, echo: u16) {
+        let ticks = self.ticks(self.now).wrapping_sub(echo);
+        // A peer's clock runs a tick ahead of ours now and then.
+        let ticks = if ticks >= 1 << 15 { 0 } else { ticks };
+        let round_trip = TICK * u32::from(ticks);
+        if self.pace.sample(self.now, round_trip, self.limited) {
+            self.limited = false;
         }
     }
 
@@ -857,7 +969,6 @@ impl RealtimeLink {
         for _ in 0..arrived {
             if let Some(message) = self.reliable.pop_front() {
                 self.reliable_queued -= message.bytes.len();
-                self.measure(&message);
             }
         }
         self.reliable_base = expected;
@@ -866,177 +977,230 @@ impl RealtimeLink {
         }
     }
 
-    /// Takes a round trip from a message written once. One written again
-    /// cannot say which copy was acknowledged.
-    fn measure(&mut self, message: &Unacknowledged) {
-        let (Some(sent), 1, false) = (message.sent, message.writes, message.held) else {
-            return;
-        };
-        let sample = self.now.duration_since(sent);
-        match self.round_trip {
-            Some(smoothed) => {
-                let error = smoothed.abs_diff(sample);
-                self.variation = (self.variation * 3 + error) / 4;
-                self.round_trip = Some((smoothed * 7 + sample) / 8);
-            }
-            None => {
-                self.variation = sample / 2;
-                self.round_trip = Some(sample);
-            }
-        }
-        self.backoff = 0;
-    }
-
-    /// How long an unacknowledged message waits before write `writes + 1`:
-    /// the smoothed round trip and four times its variation, doubled for each
-    /// earlier write of this message or for each resend since the round trip
-    /// was last measured, whichever is more.
-    fn resend_after(&self, writes: u32) -> Duration {
-        let base = self
-            .round_trip
-            .map_or(RESEND_INITIAL, |smoothed| smoothed + self.variation * 4)
-            .clamp(RESEND_MIN, RESEND_MAX);
-        let doublings = writes
-            .saturating_sub(1)
-            .max(self.backoff)
-            .min(MAX_DOUBLINGS);
-        (base * (1 << doublings)).min(RESEND_MAX)
-    }
-
     fn next_resend(&self) -> Option<Instant> {
         self.reliable
             .iter()
             .take(WINDOW as usize)
             .filter(|message| !message.held)
-            .filter_map(|message| Some(message.sent? + self.resend_after(message.writes)))
+            .filter_map(|message| Some(message.sent? + self.pace.resend_after(message.writes)))
             .min()
     }
 
-    /// Writes what the channel takes: the acknowledgement, then reliable
-    /// messages that are new or due again and latest values in turn. Returns
-    /// whether anything was written.
+    /// Writes frames while something waits and there is room. Returns whether
+    /// anything was written.
+    fn flush(&mut self) -> Result<bool, End> {
+        if !self.open {
+            return Ok(false);
+        }
+        let mut wrote = false;
+        loop {
+            let (body, parts, latest_turn) = self.compose();
+            if parts.is_empty() && !self.acknowledge && !self.heartbeat {
+                // Nothing waits, so nothing was refused: a full channel left
+                // from earlier must not hide the next resend.
+                self.full = false;
+                return Ok(wrote);
+            }
+            let Some(channel) = self.room(HEADER_MAX_BYTES + body.len()) else {
+                self.full = true;
+                self.limited = true;
+                return Ok(wrote);
+            };
+            self.full = false;
+            self.write(channel, &body)?;
+            self.latest_turn = latest_turn;
+            for part in parts {
+                match part {
+                    Part::Reliable(index) => {
+                        let message = &mut self.reliable[index];
+                        message.sent = Some(self.now);
+                        message.writes += 1;
+                    }
+                    Part::Latest(key, counter) => {
+                        self.latest.remove(&key);
+                        self.sent.insert(key, counter);
+                        self.last_key = key;
+                    }
+                }
+            }
+            wrote = true;
+        }
+    }
+
+    /// The parts of the next frame: reliable messages that are new or due
+    /// again and latest values, in turn, for as long as they fit one frame.
+    /// Nothing waits to be combined, so this delays nothing.
     ///
     /// The turns are the point. With every reliable message first, a backlog
     /// of them stopped latest values for as long as it took to drain, which
-    /// was seconds on a slow network.
-    fn flush(&mut self) -> Result<bool, End> {
-        let Some(id) = self.channel.filter(|_| self.open) else {
-            return Ok(false);
-        };
-        let mut wrote = false;
-        if self.acknowledge {
-            let expected = self.expected;
-            let bitmap = self.ahead.keys().fold(0u64, |bits, sequence| {
-                bits | 1 << (sequence.wrapping_sub(expected) - 1)
-            });
-            let mut framed = vec![FRAME_ACK];
-            framed.extend_from_slice(&expected.to_be_bytes());
-            framed.extend_from_slice(&bitmap.to_be_bytes());
-            if !self.write(id, &framed)? {
-                return Ok(false);
-            }
-            self.acknowledge = false;
-            wrote = true;
-        }
-        let mut resent = false;
+    /// was seconds on a slow network. Whose turn is next is returned rather
+    /// than kept, because a frame that finds no room was nobody's turn.
+    fn compose(&self) -> (Vec<u8>, Vec<Part>, bool) {
+        let mut body = Vec::new();
+        let mut parts = Vec::new();
+        let mut due_from = 0;
+        let mut last_key = self.last_key;
+        let mut keys = 0;
+        let mut latest_turn = self.latest_turn;
         loop {
-            let reliable = self.due_reliable();
-            let latest = self.next_latest_key();
+            let reliable = self.due_reliable(due_from);
+            let latest = (keys < self.latest.len())
+                .then(|| self.latest_key_after(last_key))
+                .flatten();
             let take_latest = match (reliable, latest) {
-                (None, None) => {
-                    // Nothing waits, so nothing was refused: a full channel
-                    // left from earlier must not hide the next resend.
-                    self.full = false;
-                    return Ok(wrote);
-                }
-                (Some(_), Some(_)) => self.latest_turn,
+                (None, None) => break,
+                (Some(_), Some(_)) => latest_turn,
                 (None, Some(_)) => true,
                 (Some(_), None) => false,
             };
-            if let (false, Some(index)) = (take_latest, reliable) {
-                let message = &self.reliable[index];
-                let again = message.writes > 0;
+            let mut part = Vec::new();
+            let taken = if let (false, Some(index)) = (take_latest, reliable) {
                 let sequence = self.reliable_base.wrapping_add(index as u32);
-                let mut framed = vec![FRAME_RELIABLE];
-                framed.extend_from_slice(&sequence.to_be_bytes());
-                framed.extend_from_slice(&message.bytes);
-                if !self.write(id, &framed)? {
-                    return Ok(wrote);
-                }
-                let message = &mut self.reliable[index];
-                message.sent = Some(self.now);
-                message.writes += 1;
-                // One doubling for each round of resends, not one per message
-                // resent in it.
-                if again && !resent {
-                    resent = true;
-                    self.backoff = (self.backoff + 1).min(MAX_DOUBLINGS);
-                }
+                part.extend_from_slice(&sequence.to_be_bytes());
+                part.extend_from_slice(&self.reliable[index].bytes);
+                Part::Reliable(index)
             } else if let Some(key) = latest {
                 let counter = self.sent.get(&key).map_or(0, |last| last.wrapping_add(1));
-                let mut framed = vec![FRAME_LATEST, key];
-                framed.extend_from_slice(&counter.to_be_bytes());
-                framed.extend_from_slice(&self.latest[&key]);
-                if !self.write(id, &framed)? {
-                    return Ok(wrote);
-                }
-                self.latest.remove(&key);
-                self.sent.insert(key, counter);
-                self.last_key = key;
+                part.push(key);
+                part.extend_from_slice(&counter.to_be_bytes());
+                part.extend_from_slice(&self.latest[&key]);
+                Part::Latest(key, counter)
+            } else {
+                break;
+            };
+            let room = MAX_FRAME_BYTES - HEADER_MAX_BYTES - body.len();
+            if PART_HEADER_BYTES + part.len() > room {
+                break;
             }
-            self.latest_turn = !take_latest;
-            wrote = true;
+            let kind = match taken {
+                Part::Reliable(index) => {
+                    due_from = index + 1;
+                    PART_RELIABLE
+                }
+                Part::Latest(key, _) => {
+                    last_key = key;
+                    keys += 1;
+                    PART_LATEST
+                }
+            };
+            body.push(kind);
+            body.extend_from_slice(&(part.len() as u16).to_be_bytes());
+            body.append(&mut part);
+            parts.push(taken);
+            latest_turn = !take_latest;
         }
+        (body, parts, latest_turn)
     }
 
-    /// The first reliable message in the window that is new or due again.
-    fn due_reliable(&self) -> Option<usize> {
-        self.reliable
-            .iter()
-            .take(WINDOW as usize)
-            .position(|message| {
-                !message.held
-                    && message
-                        .sent
-                        .is_none_or(|sent| self.now >= sent + self.resend_after(message.writes))
-            })
+    /// The first reliable message in the window, from `from` on, that is new
+    /// or due again.
+    fn due_reliable(&self, from: usize) -> Option<usize> {
+        let due = |message: &Unacknowledged| {
+            !message.held
+                && message
+                    .sent
+                    .is_none_or(|sent| self.now >= sent + self.pace.resend_after(message.writes))
+        };
+        let window = self.reliable.iter().take(WINDOW as usize);
+        let mut due_at = window.enumerate().skip(from).filter(|(_, m)| due(m));
+        due_at.next().map(|(index, _)| index)
     }
 
-    /// The key after the last one sent that has a value waiting, so a busy
-    /// key cannot starve the others.
-    fn next_latest_key(&self) -> Option<u8> {
+    /// The next key after `last` that has a value waiting, so a busy key
+    /// cannot starve the others.
+    fn latest_key_after(&self, last: u8) -> Option<u8> {
         self.latest
-            .range(self.last_key.wrapping_add(1)..)
+            .range(last.wrapping_add(1)..)
             .next()
             .or_else(|| self.latest.iter().next())
             .map(|(key, _)| *key)
     }
 
-    /// Writes one frame, or returns `false` when the channel is full.
+    /// The channel the next frame, of at most `size` bytes, goes on, or `None`
+    /// while there is no room for it.
     ///
-    /// Which frames the channel still holds is not reported, only their
-    /// bytes, so the oldest written are taken to have left first. A lost
-    /// frame that leaves after later ones is miscounted by its size until it
-    /// expires, which is at most [`FRAME_LIFETIME`].
-    fn write(&mut self, id: ChannelId, framed: &[u8]) -> Result<bool, End> {
-        let Some(mut channel) = self.rtc.channel(id) else {
-            return Ok(false);
-        };
-        let buffered = channel.buffered_amount();
-        while self.held_bytes > buffered {
-            match self.held.pop_front() {
-                Some(size) => self.held_bytes -= size,
-                None => self.held_bytes = 0,
+    /// Which frames a channel still holds is not reported, only their bytes,
+    /// so the oldest written are taken to have left first. A lost frame that
+    /// leaves after later ones is miscounted by its size until it expires.
+    fn room(&mut self, size: usize) -> Option<usize> {
+        let mut held = 0;
+        let mut frames = 0;
+        for channel in &mut self.channels {
+            let buffered = match self.rtc.channel(channel.id) {
+                Some(mut open) => open.buffered_amount(),
+                None => 0,
+            };
+            while channel.held_bytes > buffered {
+                match channel.held.pop_front() {
+                    Some((size, _)) => channel.held_bytes -= size,
+                    None => channel.held_bytes = 0,
+                }
             }
+            held += buffered;
+            frames += channel.held.len();
         }
-        let charged = buffered + self.held.len() * FRAME_OVERHEAD_BYTES;
-        self.full = charged >= HIGH_WATER_BYTES || !channel.write(true, framed).map_err(|_| End)?;
-        if !self.full {
-            self.wrote_at = self.now;
-            self.held.push_back(framed.len());
-            self.held_bytes += framed.len();
+        let charged = held + frames * FRAME_OVERHEAD_BYTES;
+        if charged >= self.pace.budget() || held + size > WINDOW_BYTES {
+            return None;
         }
-        Ok(!self.full)
+        // Before anything is measured the longest is the safe choice.
+        let longest = self.channels.len() - 1;
+        let needed = self.pace.lifetime().unwrap_or(Duration::MAX);
+        let fits = self.channels.iter().position(|c| c.lifetime >= needed);
+        Some(fits.unwrap_or(longest))
+    }
+
+    /// Writes one frame with `body` on the channel at `index`, and the
+    /// acknowledgement if one is owed.
+    fn write(&mut self, index: usize, body: &[u8]) -> Result<(), End> {
+        let mut flags = 0;
+        let mut frame = vec![0];
+        frame.extend_from_slice(&self.ticks(self.now).to_be_bytes());
+        if let Some((stamp, at)) = self.heard {
+            flags |= FLAG_ECHO;
+            let held = self.ticks(self.now).wrapping_sub(self.ticks(at));
+            frame.extend_from_slice(&stamp.wrapping_add(held).to_be_bytes());
+        }
+        if self.acknowledge {
+            flags |= FLAG_ACK;
+            let expected = self.expected;
+            let bitmap = self.ahead.keys().fold(0u64, |bits, sequence| {
+                bits | 1 << (sequence.wrapping_sub(expected) - 1)
+            });
+            frame.extend_from_slice(&expected.to_be_bytes());
+            frame.extend_from_slice(&bitmap.to_be_bytes());
+        }
+        frame[0] = flags;
+        frame.extend_from_slice(body);
+        let channel = &mut self.channels[index];
+        let mut open = self.rtc.channel(channel.id).ok_or(End)?;
+        // Refused only past str0m's limit of 128 KiB, eight times the most
+        // the budget allows.
+        if !open.write(true, &frame).map_err(|_| End)? {
+            return Err(End);
+        }
+        channel.held.push_back((frame.len(), self.now));
+        channel.held_bytes += frame.len();
+        self.wrote_at = self.now;
+        self.acknowledge = false;
+        self.heartbeat = false;
+        Ok(())
+    }
+
+    /// When each frame the channels may still hold expires.
+    fn expiries(&self) -> impl Iterator<Item = Instant> + '_ {
+        self.channels.iter().flat_map(|channel| {
+            let expires = channel.lifetime + Duration::from_millis(1);
+            channel.held.iter().map(move |(_, at)| *at + expires)
+        })
+    }
+
+    fn holds_expired(&self) -> bool {
+        self.expiries().any(|at| at <= self.now)
+    }
+
+    fn next_expiry(&self) -> Option<Instant> {
+        self.expiries().filter(|at| *at > self.now).min()
     }
 }
 
@@ -1067,10 +1231,13 @@ mod tests {
         RealtimeLink::new(local, RealtimeRole::Answerer, Instant::now()).unwrap()
     }
 
-    fn framed(kind: u8, len: usize) -> Vec<u8> {
-        let mut frame = vec![kind, 0, 0, 0, 0, 0];
-        frame.truncate(if kind == FRAME_LATEST { 6 } else { 5 });
-        frame.resize(frame.len() + len, 1);
+    fn framed(kind: u8, sequence: u32, payload: &[u8]) -> Vec<u8> {
+        let mut body = if kind == PART_LATEST { vec![0] } else { vec![] };
+        body.extend_from_slice(&sequence.to_be_bytes());
+        body.extend_from_slice(payload);
+        let mut frame = vec![0, 0, 0, kind];
+        frame.extend_from_slice(&(body.len() as u16).to_be_bytes());
+        frame.extend_from_slice(&body);
         frame
     }
 
@@ -1079,14 +1246,14 @@ mod tests {
     #[test]
     fn a_frame_over_its_limit_is_dropped() {
         for (kind, limit) in [
-            (FRAME_LATEST, MAX_LATEST_BYTES),
-            (FRAME_RELIABLE, MAX_RELIABLE_BYTES),
+            (PART_LATEST, MAX_LATEST_BYTES),
+            (PART_RELIABLE, MAX_RELIABLE_BYTES),
         ] {
             let mut link = link();
-            link.on_frame(&framed(kind, limit + 1));
+            link.on_frame(&framed(kind, 0, &vec![1; limit + 1]));
             assert_eq!(link.poll_event(), None);
             assert!(link.ahead.is_empty() && !link.acknowledge);
-            link.on_frame(&framed(kind, limit));
+            link.on_frame(&framed(kind, 0, &vec![1; limit]));
             assert!(link.poll_event().is_some());
         }
     }
@@ -1098,10 +1265,8 @@ mod tests {
         let mut link = link();
         link.expected = u32::MAX - 1;
         for sequence in [u32::MAX, 0, u32::MAX - 1] {
-            let mut frame = vec![FRAME_RELIABLE];
-            frame.extend_from_slice(&sequence.to_be_bytes());
-            frame.push(sequence.to_be_bytes()[3]);
-            link.on_frame(&frame);
+            let low = sequence.to_be_bytes()[3];
+            link.on_frame(&framed(PART_RELIABLE, sequence, &[low]));
         }
         let delivered: Vec<_> = core::iter::from_fn(|| link.poll_event()).collect();
         let expected: Vec<_> = [u32::MAX - 1, u32::MAX, 0]
@@ -1111,5 +1276,59 @@ mod tests {
             .to_vec();
         assert_eq!(delivered, expected);
         assert_eq!(link.expected, 1);
+    }
+
+    /// A frame SCTP sent again arrives after a newer one, or after one
+    /// written with it, with an echo as old as the frame. It must not count
+    /// as a round trip, nor move when this side heard the stamp.
+    #[test]
+    fn an_overtaken_frame_does_not_measure_the_round_trip() {
+        let mut link = link();
+        let echoed = |stamp: u16, echo: u16| {
+            let mut frame = vec![FLAG_ECHO];
+            frame.extend_from_slice(&stamp.to_be_bytes());
+            frame.extend_from_slice(&echo.to_be_bytes());
+            frame
+        };
+        let start = link.now;
+        link.now = start + TICK * 100;
+        link.on_frame(&echoed(10, 0));
+        let measured = link.pace.resend_after(1);
+        // The older frame, resent, arrives 500 ms later with its old echo.
+        link.now = start + Duration::from_millis(510);
+        link.on_frame(&echoed(9, 0));
+        assert_eq!(link.pace.resend_after(1), measured);
+        link.on_frame(&echoed(10, 0));
+        assert_eq!(link.pace.resend_after(1), measured);
+        assert_eq!(link.heard, Some((10, start + TICK * 100)));
+        // A newer one still measures.
+        link.on_frame(&echoed(11, link.ticks(link.now) - 100));
+        assert_ne!(link.pace.resend_after(1), measured);
+    }
+
+    /// What a later version adds is passed over where it can be, and nothing
+    /// a peer writes makes this device panic.
+    #[test]
+    fn unknown_and_broken_frames_are_passed_over() {
+        let mut link = link();
+        let known = framed(PART_RELIABLE, 0, b"a");
+        let mut unknown_part = vec![0, 0, 0, 9, 0, 2, 7, 7];
+        unknown_part.extend_from_slice(&known[3..]);
+        link.on_frame(&unknown_part);
+        assert!(link.poll_event().is_some());
+        let mut unknown_flag = framed(PART_RELIABLE, 1, b"b");
+        unknown_flag[0] = 0x80;
+        link.on_frame(&unknown_flag);
+        assert_eq!(link.poll_event(), None);
+
+        let mut full = vec![FLAG_ECHO | FLAG_ACK];
+        full.extend_from_slice(&[0; 16]);
+        full.extend_from_slice(&framed(PART_RELIABLE, 1, b"b")[3..]);
+        for cut in 0..full.len() {
+            link.on_frame(&full[..cut]);
+            assert_eq!(link.poll_event(), None, "cut at {cut}");
+        }
+        link.on_frame(&full);
+        assert!(link.poll_event().is_some());
     }
 }
