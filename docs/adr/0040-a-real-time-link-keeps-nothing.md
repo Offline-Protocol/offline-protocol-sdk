@@ -104,6 +104,11 @@ loss:
 | 60 a second | 200 ms | 6,694 | 93 |
 | 125 a second | 100 ms | 21,584 | under 280 |
 
+**Only a frame's newest stamp measures.** A frame SCTP sent again arrives
+with the echo it was written with, so it measures the resend as well as the
+round trip. At 60 ms each way and 5% loss, one sample in 25 was up to five
+times the round trip, and each halved the budget as if a queue had formed.
+
 **Two round trips, not one.** SCTP's own quick resend repairs most losses
 within them, so fewer frames are abandoned at all. At just over one, 250 values
 a second both ways made 4,900 packets a second at 100 ms each way and 5% loss.
@@ -144,7 +149,7 @@ way, with no limit on the network:
 | 8 bytes, 250 a second | 100 ms | 0% | 42% | 100% |
 | 400 bytes, 125 a second | 20 ms | 0% | 80% | 100% |
 | 400 bytes, 125 a second | 40 ms | 0% | 40% | 90% |
-| 1,024 bytes, 125 a second | 2 ms | 5% | 47% | 87% |
+| 1,024 bytes, 125 a second | 2 ms | 5% | 47% | 90% |
 | 1,024 bytes, 125 a second | 20 ms | 0% | 33% | 66% |
 | 1,024 bytes, 125 a second | 40 ms | 0% | 18% | 36% |
 
@@ -158,19 +163,22 @@ so an application should still keep latest values to a few hundred bytes.
 ## The slowest network
 
 With values of 8 bytes, 250 a second, both sides sending for 30 seconds, the
-values of the last 10 seconds arrived this late at worst:
+values of the last 10 seconds arrived this late at worst. Where losses fall
+decides the worst value, so the link as it is now ran 20 times with
+different losses, and the table gives the median run and the worst of the 20.
+The earlier figures are one run each, and seconds apart from the rest:
 
-| Network | Each way | Loss | 150 ms, fixed budget | Now |
-|---|---|---|---|---|
-| 45 kB/s | 2 ms | 5% | 9 ms | 10 ms |
-| 45 kB/s | 20 ms | 5% | 4,844 ms | 97 ms |
-| 45 kB/s | 40 ms | 5% | 4,455 ms | 201 ms |
-| 20 kB/s | 2 ms | 1% | 9,614 ms | 131 ms |
-| 20 kB/s | 40 ms | 1% | 9,769 ms | 147 ms |
-| 20 kB/s | 2 ms | 5% | 10,533 ms | 1,859 ms |
+| Network | Each way | Loss | 150 ms, fixed budget | Now, median | Now, worst run |
+|---|---|---|---|---|---|
+| 45 kB/s | 2 ms | 5% | 9 ms | 24 ms | 56 ms |
+| 45 kB/s | 20 ms | 5% | 4,844 ms | 131 ms | 231 ms |
+| 45 kB/s | 40 ms | 5% | 4,455 ms | 154 ms | 313 ms |
+| 20 kB/s | 2 ms | 1% | 9,614 ms | 151 ms | 185 ms |
+| 20 kB/s | 40 ms | 1% | 9,769 ms | 138 ms | 183 ms |
+| 20 kB/s | 2 ms | 5% | 10,533 ms | 262 ms | 2,305 ms |
 
-So the link keeps small values on time on **about 45 kB/s each way** (360
-kbit/s) up to 5% loss, and on 20 kB/s up to 1%. Values of 1,024 bytes on a slow
+So the link keeps small values within about 300 ms on **about 45 kB/s each
+way** (360 kbit/s) up to 5% loss, and on 20 kB/s up to 1%. Values of 1,024 bytes on a slow
 network that loses packets are worse than before at the edge: on 20 kB/s with
 5% loss and 2 ms each way, the 99th percentile over 40 runs went from 143 to 222 ms and the
 worst from 229 to 522. A working Wi-Fi network is far faster than either.
@@ -184,7 +192,12 @@ None is from a radio.
   network, or a fast link ([ADR 0038](0038-a-fast-link-is-offered-inside-the-session.md)).
   There is no relay and no Bluetooth fallback.
 - The round trip must stay under about 600 ms, or the SCTP crate floods the
-  network. One Wi-Fi network is a few milliseconds.
+  network. Loss lowers that limit, because a lost acknowledgement lets a frame
+  expire though it arrived: with values both ways up to 250 a second, it is
+  about 300 ms at 1% loss and 200 ms at 5%. Within those limits a lossy
+  network costs up to about four times the packets of a clean one. Past them
+  it costs thousands a second: 2,200 at 1% loss and 200 ms each way, 3,100 at
+  5% and 150 ms. One Wi-Fi network is a few milliseconds.
 - The platform owns the UDP socket and the clock, as for ADR 0039.
 - The cost grows with the group. When every member links to every other, *n*
   members hold *n(n - 1)/2* links, and each sends a copy of every value to

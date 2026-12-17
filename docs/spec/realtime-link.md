@@ -91,6 +91,12 @@ The receiver of an echo subtracts it from its own clock, and what is left is
 the round trip. Every frame gives one, so a side that only receives still
 tells the other its round trip, with its heartbeats.
 
+**A receiver MUST NOT measure the round trip from a frame whose stamp is not
+newer than the newest it has received**, where newer means a wrapping
+difference of 1 to 2¹⁵ − 1. Such a frame was overtaken, usually because SCTP
+sent it again, and its echo, written with it, then counts the time the resend
+took as well.
+
 **A side that has written no frame for 250 ms MUST write one**, with no parts
 if it has nothing to say.
 

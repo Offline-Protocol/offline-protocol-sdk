@@ -50,11 +50,12 @@
 //!
 //! These are conditions on the network, not promises this module keeps.
 //!
-//! - **The round trip must stay under about 600 ms**, the longest lifetime.
-//!   Past it the SCTP crate floods the network (ADR 0040).
+//! - **The round trip must stay under about 600 ms**, the longest lifetime,
+//!   and less when packets are lost: about 300 ms at 1% loss and 200 ms at
+//!   5%. Past it the SCTP crate floods the network (ADR 0040).
 //! - **The network must be fast enough.** With both sides sending small values
-//!   250 times a second, 45 kB/s each way stays on time up to 5% loss, and 20
-//!   kB/s up to 1%. Below that, values are late.
+//!   250 times a second, 45 kB/s each way keeps them within about 300 ms up to
+//!   5% loss, and 20 kB/s up to 1%. Below that, values are later.
 //! - **About four full frames cross per round trip**, however fast the
 //!   network. More than that is replaced, not queued: keep values small.
 
@@ -847,15 +848,19 @@ impl RealtimeLink {
             rest = after;
         }
         let stamp = u16::from_be_bytes([a, b]);
-        // A frame that was overtaken must not bring back an older stamp.
-        if self
+        // A frame that was overtaken must not bring back an older stamp, nor
+        // measure the round trip. Its echo was written with it, so a frame
+        // SCTP sent again carries the time it took to recover as well: at 60
+        // ms each way and 5% loss, one sample in 25 read up to five times the
+        // round trip, and each looked like a queue that halved the budget.
+        let newest = self
             .heard
-            .is_none_or(|(last, _)| stamp.wrapping_sub(last) < 1 << 15)
-        {
+            .is_none_or(|(last, _)| stamp.wrapping_sub(last) < 1 << 15);
+        if newest {
             self.heard = Some((stamp, self.now));
-        }
-        if let Some(echo) = echo {
-            self.on_echo(echo);
+            if let Some(echo) = echo {
+                self.on_echo(echo);
+            }
         }
         if let Some((expected, bitmap)) = arrived {
             self.on_ack(expected, bitmap);
@@ -1162,7 +1167,8 @@ impl RealtimeLink {
         frame.extend_from_slice(body);
         let channel = &mut self.channels[index];
         let mut open = self.rtc.channel(channel.id).ok_or(End)?;
-        // Refused only past a limit four times the budget's.
+        // Refused only past str0m's limit of 128 KiB, eight times the most
+        // the budget allows.
         if !open.write(true, &frame).map_err(|_| End)? {
             return Err(End);
         }
@@ -1267,6 +1273,30 @@ mod tests {
 
     /// What a later version adds is passed over where it can be, and nothing
     /// a peer writes makes this device panic.
+    /// A frame SCTP sent again arrives after a newer one, with an echo as old
+    /// as the frame. It must not count as a round trip.
+    #[test]
+    fn an_overtaken_frame_does_not_measure_the_round_trip() {
+        let mut link = link();
+        let echoed = |stamp: u16, echo: u16| {
+            let mut frame = vec![FLAG_ECHO];
+            frame.extend_from_slice(&stamp.to_be_bytes());
+            frame.extend_from_slice(&echo.to_be_bytes());
+            frame
+        };
+        let start = link.now;
+        link.now = start + TICK * 100;
+        link.on_frame(&echoed(10, 0));
+        let measured = link.pace.resend_after(1);
+        // The older frame, resent, arrives 500 ms later with its old echo.
+        link.now = start + Duration::from_millis(510);
+        link.on_frame(&echoed(9, 0));
+        assert_eq!(link.pace.resend_after(1), measured);
+        // A newer one still measures.
+        link.on_frame(&echoed(11, link.ticks(link.now) - 100));
+        assert_ne!(link.pace.resend_after(1), measured);
+    }
+
     #[test]
     fn unknown_and_broken_frames_are_passed_over() {
         let mut link = link();

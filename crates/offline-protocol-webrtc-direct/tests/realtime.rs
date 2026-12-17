@@ -1121,10 +1121,12 @@ fn a_reliable_backlog_never_stops_latest_values() {
 }
 
 /// Packets a second the first side sends over the last 5 of 20 seconds, with
-/// 8-byte values both ways and this much delay each way.
-fn packets_a_second_at(delay: Duration, hz: u32) -> usize {
+/// 8-byte values both ways, this much delay each way, and this loss.
+fn packets_a_second_at(delay: Duration, hz: u32, loss: u32, seed: u32) -> usize {
     let mut net = Net::opened();
     net.delay = delay;
+    net.loss = loss;
+    net.seed = seed;
     let mut counted = 0;
     for n in 0..hz * 20 {
         if n == hz * 15 {
@@ -1150,11 +1152,33 @@ fn packets_a_second_at(delay: Duration, hz: u32) -> usize {
 fn a_long_round_trip_does_not_flood_the_network() {
     for hz in [60, 125] {
         for each_way in [2, 60, 84, 100, 200, 300] {
-            let rate = packets_a_second_at(Duration::from_millis(each_way), hz);
+            let rate = packets_a_second_at(Duration::from_millis(each_way), hz, 0, 7);
             assert!(
                 rate < hz as usize * 2 + 30,
                 "{hz} values, {each_way} ms each way: {rate} packets a second"
             );
+        }
+    }
+}
+
+/// Loss brings the flood on sooner: a lost acknowledgement leaves a frame to
+/// expire though it arrived. At the limits ADR 0040 gives, a network that
+/// loses packets costs a few times the packets of one that does not. Past
+/// them it costs thousands a second: 8 at 1% loss and 200 ms each way, or 5%
+/// and 150 ms, made up to 2,200 and 3,100.
+#[test]
+fn a_lossy_network_within_its_limits_does_not_flood() {
+    for (each_way, loss) in [(150, 1), (100, 5)] {
+        for hz in [125, 250] {
+            for seed in 0..3 {
+                let delay = Duration::from_millis(each_way);
+                let rate = packets_a_second_at(delay, hz, loss, seed * 7919 + 1);
+                assert!(
+                    rate < hz as usize * 6 + 30,
+                    "{hz} values, {each_way} ms each way, {loss}%, seed {seed}: \
+                     {rate} packets a second"
+                );
+            }
         }
     }
 }
@@ -1237,6 +1261,9 @@ fn a_spike_in_delay_leaves_nothing_behind() {
 /// The budget follows the network. Two full frames a round trip let a third
 /// of these through at 20 ms each way with nothing lost, and 2 lost frames
 /// stopped the rest until they expired.
+///
+/// Over several loss patterns, because where the losses fall decides the
+/// worst value, and one pattern alone passed or failed by luck.
 #[test]
 fn large_values_use_a_network_that_has_room() {
     for (delay, loss, least) in [(20, 0, 60), (2, 5, 85), (5, 1, 95)] {
@@ -1248,19 +1275,22 @@ fn large_values_use_a_network_that_has_room() {
             rate: None,
             loss,
         };
-        let measured = cell.measure();
-        assert!(
-            measured.share >= least && measured.median == Duration::from_millis(delay),
-            "{delay} ms, {loss}%: {}% arrived, median {:?}",
-            measured.share,
-            measured.median
-        );
-        // What waits inside SCTP cannot be replaced, and comes late.
-        assert!(
-            measured.worst < Duration::from_millis(delay + 40),
-            "{delay} ms, {loss}%: worst {:?}",
-            measured.worst
-        );
+        for seed in 0..5 {
+            let measured = cell.measure_with_seed(seed * 7919 + 1);
+            let case = format!("{delay} ms, {loss}%, seed {seed}");
+            assert!(
+                measured.share >= least && measured.median == Duration::from_millis(delay),
+                "{case}: {}% arrived, median {:?}",
+                measured.share,
+                measured.median
+            );
+            // What waits inside SCTP cannot be replaced, and comes late.
+            assert!(
+                measured.worst < Duration::from_millis(delay + 40),
+                "{case}: worst {:?}",
+                measured.worst
+            );
+        }
     }
 }
 
@@ -1379,7 +1409,13 @@ impl Cell {
     /// Sends for 30 seconds and looks at the values of the last 10, by when
     /// a delay that grows has grown.
     fn measure(&self) -> Measured {
+        self.measure_with_seed(7)
+    }
+
+    /// The same, with the loss pattern `seed` gives.
+    fn measure_with_seed(&self, seed: u32) -> Measured {
         let mut net = Net::opened();
+        net.seed = seed;
         net.delay = Duration::from_millis(self.delay);
         net.rate = self.rate;
         net.loss = self.loss;
