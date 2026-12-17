@@ -4703,6 +4703,81 @@ export class OfflineProtocol {
     return await OfflineProtocolNativeModule.closeFastLink(peerId);
   }
 
+  // ─── Device linking (ADR 0041) ──────────────────────────────
+
+  /**
+   * Creates this device's personal space, or resolves with the one it has.
+   * A personal space is a group only this user's devices join, usable as a
+   * `DataStore` space id: documents in it reach every linked device. A device
+   * holds at most one. Abandons any link attempt this device is waiting on.
+   *
+   * Resolves with the space id.
+   */
+  async createPersonalSpace(): Promise<string> {
+    return await OfflineProtocolNativeModule.createPersonalSpace();
+  }
+
+  /** This device's personal space id, or null when it has none. */
+  async personalSpaceId(): Promise<string | null> {
+    const id = await OfflineProtocolNativeModule.personalSpaceId();
+    return typeof id === 'string' ? id : null;
+  }
+
+  /**
+   * Issues a one-time code another device of this user consumes with
+   * `linkDeviceWithCode` to join the personal space, creating the space first
+   * if needed. The code is `oplink1.<address>.<expiry>.<secret>`, about 86
+   * characters: show it as a QR code or text on this device only. Whoever
+   * presents it first is admitted, so treat it as a password for its
+   * lifetime.
+   *
+   * @param ttlSecs - Lifetime in seconds, 30 to 3600 (600 when omitted). A
+   *   code works once, and lives in memory only: restarting this device
+   *   revokes every code it issued.
+   */
+  async createDeviceLinkCode(ttlSecs?: number): Promise<string> {
+    if (ttlSecs !== undefined && !(Number.isInteger(ttlSecs) && ttlSecs >= 0)) {
+      throw new TypeError(`createDeviceLinkCode: ttlSecs must be a non-negative integer, got ${ttlSecs}`);
+    }
+    return await OfflineProtocolNativeModule.createDeviceLinkCode(
+      ttlSecs === undefined ? {} : { ttlSecs }
+    );
+  }
+
+  /**
+   * Consumes a code another device issued with `createDeviceLinkCode`, asking
+   * it to admit this device to its personal space. Resolves with the issuing
+   * device's address as soon as the request is queued; the outcome arrives as
+   * `device_linked` (this device joined) or `device_link_refused`. The issuer
+   * must be reachable over some transport while the code is live.
+   *
+   * Rejects when this device already has a personal space (two spaces cannot
+   * be merged: `unlinkDevice` this device's own address first), or when the
+   * code is malformed or expired.
+   */
+  async linkDeviceWithCode(code: string): Promise<string> {
+    return await OfflineProtocolNativeModule.linkDeviceWithCode(code);
+  }
+
+  /**
+   * Every device in the personal space, this one included, sorted. Empty when
+   * this device has none.
+   */
+  async listLinkedDevices(): Promise<string[]> {
+    return await OfflineProtocolNativeModule.listLinkedDevices();
+  }
+
+  /**
+   * Removes a device from the personal space; it stops receiving documents
+   * edited afterwards, and keeps the ones it already has. Naming this
+   * device's own address leaves the space. Any linked device may unlink any
+   * other. Emits `device_unlinked`.
+   */
+  async unlinkDevice(deviceAddress: string): Promise<void> {
+    warnPeerIdIfMisshapen(deviceAddress, 'unlinkDevice');
+    await OfflineProtocolNativeModule.unlinkDevice(deviceAddress);
+  }
+
   // ─── WebRTC Direct ──────────────────────────────────────────
 
   /**

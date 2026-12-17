@@ -113,12 +113,30 @@ internal object EngineMethodHandlers {
     }
 
     @JvmStatic
+    fun createDeviceLinkCode(
+        host: ProtocolEngineHost,
+        env: FlutterEngineChannel.Environment,
+        arguments: Any?,
+    ): Any? {
+        return com.offlineprotocol.ProtocolEngineHostBridge.createDeviceLinkCode(host, env.context, arguments)
+    }
+
+    @JvmStatic
     fun createInvite(
         host: ProtocolEngineHost,
         env: FlutterEngineChannel.Environment,
         arguments: Any?,
     ): Any? {
         return com.offlineprotocol.ProtocolEngineHostBridge.createInvite(host, env.context, arguments)
+    }
+
+    @JvmStatic
+    fun createPersonalSpace(
+        host: ProtocolEngineHost,
+        env: FlutterEngineChannel.Environment,
+        arguments: Any?,
+    ): Any? {
+        return com.offlineprotocol.ProtocolEngineHostBridge.createPersonalSpace(host, env.context, arguments)
     }
 
     @JvmStatic
@@ -943,6 +961,24 @@ internal object EngineMethodHandlers {
     }
 
     @JvmStatic
+    fun linkDeviceWithCode(
+        host: ProtocolEngineHost,
+        env: FlutterEngineChannel.Environment,
+        arguments: Any?,
+    ): Any? {
+        return com.offlineprotocol.ProtocolEngineHostBridge.linkDeviceWithCode(host, env.context, arguments)
+    }
+
+    @JvmStatic
+    fun listLinkedDevices(
+        host: ProtocolEngineHost,
+        env: FlutterEngineChannel.Environment,
+        arguments: Any?,
+    ): Any? {
+        return com.offlineprotocol.ProtocolEngineHostBridge.listLinkedDevices(host, env.context, arguments)
+    }
+
+    @JvmStatic
     fun localAddress(
         host: ProtocolEngineHost,
         env: FlutterEngineChannel.Environment,
@@ -1249,6 +1285,15 @@ internal object EngineMethodHandlers {
     ): Any? {
         host.pause()
         return null
+    }
+
+    @JvmStatic
+    fun personalSpaceId(
+        host: ProtocolEngineHost,
+        env: FlutterEngineChannel.Environment,
+        arguments: Any?,
+    ): Any? {
+        return com.offlineprotocol.ProtocolEngineHostBridge.personalSpaceId(host, env.context, arguments)
     }
 
     @JvmStatic
@@ -1649,6 +1694,15 @@ internal object EngineMethodHandlers {
         arguments: Any?,
     ): Any? {
         return com.offlineprotocol.ProtocolEngineHostBridge.unblockUser(host, env.context, arguments)
+    }
+
+    @JvmStatic
+    fun unlinkDevice(
+        host: ProtocolEngineHost,
+        env: FlutterEngineChannel.Environment,
+        arguments: Any?,
+    ): Any? {
+        return com.offlineprotocol.ProtocolEngineHostBridge.unlinkDevice(host, env.context, arguments)
     }
 
     @JvmStatic

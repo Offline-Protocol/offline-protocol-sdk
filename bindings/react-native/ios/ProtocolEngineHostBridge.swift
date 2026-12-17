@@ -130,6 +130,63 @@ enum ProtocolEngineHostBridge {
         return try host.requireProtocol().closeFastLink(peerId: try A.requireString(m, "peerId"))
     }
 
+    // MARK: Device linking (ADR 0041)
+
+    /// Creates this device's personal space, or returns the one it has.
+    static func createPersonalSpace(host: ProtocolEngineHost, env: EngineBridgeEnvironment, arguments: Any?) throws -> Any? {
+        try host.requireProtocol().createPersonalSpace()
+    }
+
+    /// This device's personal space id, or nil when it has none.
+    static func personalSpaceId(host: ProtocolEngineHost, env: EngineBridgeEnvironment, arguments: Any?) throws -> Any? {
+        try host.requireProtocol().personalSpaceId()
+    }
+
+    /// Issues a one-time device link code. `ttlSecs` is optional: Flutter
+    /// sends it beside the other arguments, React Native nests it in
+    /// `options`. Absent means the core's default lifetime.
+    static func createDeviceLinkCode(host: ProtocolEngineHost, env: EngineBridgeEnvironment, arguments: Any?) throws -> Any? {
+        // No arguments at all is the default lifetime: Flutter sends nil or
+        // NSNull for a call without a map.
+        let m = (arguments == nil || arguments is NSNull) ? [:] : try A.map(arguments, for: "createDeviceLinkCode")
+        return try host.requireProtocol().createDeviceLinkCode(ttlSecs: try deviceLinkTtl(m))
+    }
+
+    /// The optional link-code lifetime. A fraction, a negative or a value
+    /// past 32 bits is refused by name: narrowing it would hand the core a
+    /// lifetime the application never asked for.
+    static func deviceLinkTtl(_ m: [String: Any]) throws -> UInt32? {
+        let options = m["options"].flatMap { try? A.map($0) }
+        let present: (Any?) -> Any? = { value in value is NSNull ? nil : value }
+        guard let raw = present(m["ttlSecs"]) ?? present(options?["ttlSecs"]) else { return nil }
+        guard let number = raw as? NSNumber else {
+            throw HostError.invalidArgument("'ttlSecs' must be a number")
+        }
+        let value = number.doubleValue
+        guard value.rounded(.towardZero) == value else {
+            throw HostError.invalidArgument("'ttlSecs' must be a non-negative integer that fits in 32 bits")
+        }
+        return try ProtocolEngineHost.uint32(value, "ttlSecs")
+    }
+
+    /// Consumes a link code another device issued; returns the issuer's address.
+    static func linkDeviceWithCode(host: ProtocolEngineHost, env: EngineBridgeEnvironment, arguments: Any?) throws -> Any? {
+        let m = try A.map(arguments, for: "linkDeviceWithCode")
+        return try host.requireProtocol().linkDeviceWithCode(code: try A.requireString(m, "code"))
+    }
+
+    /// Every device in the personal space, this one included; empty without one.
+    static func listLinkedDevices(host: ProtocolEngineHost, env: EngineBridgeEnvironment, arguments: Any?) throws -> Any? {
+        try host.requireProtocol().listLinkedDevices()
+    }
+
+    /// Removes a device from the personal space; naming this device leaves it.
+    static func unlinkDevice(host: ProtocolEngineHost, env: EngineBridgeEnvironment, arguments: Any?) throws -> Any? {
+        let m = try A.map(arguments, for: "unlinkDevice")
+        try host.requireProtocol().unlinkDevice(deviceAddress: try A.requireString(m, "deviceAddress"))
+        return nil
+    }
+
     static func blockUser(host: ProtocolEngineHost, env: EngineBridgeEnvironment, arguments: Any?) throws -> Any? {
         let m = try A.map(arguments, for: "blockUser")
         try host.requireProtocol().blockUser(userId: try A.requireString(m, "userId"))

@@ -9,7 +9,9 @@ checkInternetPresence
 clearServiceTopic
 closeFastLink
 create
+createDeviceLinkCode
 createInvite
+createPersonalSpace
 dataAttachmentHash
 dataCounterIncrement
 dataCounterValue
@@ -94,6 +96,8 @@ isBluetoothEnabled
 isMlsInitialized
 isRelay
 isUserBlocked
+linkDeviceWithCode
+listLinkedDevices
 localAddress
 meshCreateGroup
 meshForwardMessageToGroup
@@ -126,6 +130,7 @@ mlsMarkKeyPackageSynced
 mlsProcessWelcome
 parseInvite
 pause
+personalSpaceId
 processFileChunk
 publishServiceUpdate
 receiveMessage
@@ -168,6 +173,7 @@ subscribeService
 telemetryInstallId
 telemetryStats
 unblockUser
+unlinkDevice
 unregisterService
 unsubscribeService
 updateAckConfig

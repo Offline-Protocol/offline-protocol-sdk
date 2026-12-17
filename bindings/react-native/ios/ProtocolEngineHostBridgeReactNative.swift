@@ -99,9 +99,21 @@ enum ProtocolEngineHostBridgeReactNative {
         }
     }
 
+    static func createDeviceLinkCode(_ module: OfflineProtocolModule, _ options: NSDictionary, resolver: @escaping RCTPromiseResolveBlock, rejecter: @escaping RCTPromiseRejectBlock) {
+        run(module, resolver: resolver, rejecter: rejecter, errorCode: "ERROR_DEVICE_LINK", errorMessage: "Failed to create a device link code", mapProtocolErrors: true) { host, env in
+            try ProtocolEngineHostBridge.createDeviceLinkCode(host: host, env: env, arguments: ["options": BridgeResults.argumentMap(from: options as? [String: Any])])
+        }
+    }
+
     static func createInvite(_ module: OfflineProtocolModule, _ petname: String?, sign signed: NSNumber, resolver: @escaping RCTPromiseResolveBlock, rejecter: @escaping RCTPromiseRejectBlock) {
         run(module, resolver: resolver, rejecter: rejecter, errorCode: "ERROR_NOT_INITIALIZED", errorMessage: "Protocol not initialized") { host, env in
             try ProtocolEngineHostBridge.createInvite(host: host, env: env, arguments: ["petname": petname, "signed": signed])
+        }
+    }
+
+    static func createPersonalSpace(_ module: OfflineProtocolModule, resolver: @escaping RCTPromiseResolveBlock, rejecter: @escaping RCTPromiseRejectBlock) {
+        run(module, resolver: resolver, rejecter: rejecter, errorCode: "ERROR_DEVICE_LINK", errorMessage: "Failed to create the personal space", mapProtocolErrors: true) { host, env in
+            try ProtocolEngineHostBridge.createPersonalSpace(host: host, env: env, arguments: nil)
         }
     }
 
@@ -387,6 +399,18 @@ enum ProtocolEngineHostBridgeReactNative {
         }
     }
 
+    static func linkDeviceWithCode(_ module: OfflineProtocolModule, _ code: String, resolver: @escaping RCTPromiseResolveBlock, rejecter: @escaping RCTPromiseRejectBlock) {
+        run(module, resolver: resolver, rejecter: rejecter, errorCode: "ERROR_DEVICE_LINK", errorMessage: "Failed to link this device", mapProtocolErrors: true) { host, env in
+            try ProtocolEngineHostBridge.linkDeviceWithCode(host: host, env: env, arguments: ["code": code])
+        }
+    }
+
+    static func listLinkedDevices(_ module: OfflineProtocolModule, resolver: @escaping RCTPromiseResolveBlock, rejecter: @escaping RCTPromiseRejectBlock) {
+        run(module, resolver: resolver, rejecter: rejecter, errorCode: "ERROR_DEVICE_LINK", errorMessage: "Failed to list linked devices", mapProtocolErrors: true) { host, env in
+            try ProtocolEngineHostBridge.listLinkedDevices(host: host, env: env, arguments: nil)
+        }
+    }
+
     static func mlsCreateSession(_ module: OfflineProtocolModule, _ otherUserId: String, resolver: @escaping RCTPromiseResolveBlock, rejecter: @escaping RCTPromiseRejectBlock) {
         run(module, resolver: resolver, rejecter: rejecter, errorCode: "ERROR_MLS", errorMessage: "Protocol not initialized") { host, env in
             try ProtocolEngineHostBridge.mlsCreateSession(host: host, env: env, arguments: ["otherUserId": otherUserId])
@@ -474,6 +498,12 @@ enum ProtocolEngineHostBridgeReactNative {
     static func parseInvite(_ module: OfflineProtocolModule, _ blob: String, resolver: @escaping RCTPromiseResolveBlock, rejecter: @escaping RCTPromiseRejectBlock) {
         run(module, resolver: resolver, rejecter: rejecter, errorCode: "ERROR_INVALID_INVITE", errorMessage: "Invite did not verify") { host, env in
             try ProtocolEngineHostBridge.parseInvite(host: host, env: env, arguments: ["blob": blob])
+        }
+    }
+
+    static func personalSpaceId(_ module: OfflineProtocolModule, resolver: @escaping RCTPromiseResolveBlock, rejecter: @escaping RCTPromiseRejectBlock) {
+        run(module, resolver: resolver, rejecter: rejecter, errorCode: "ERROR_DEVICE_LINK", errorMessage: "Failed to read the personal space") { host, env in
+            try ProtocolEngineHostBridge.personalSpaceId(host: host, env: env, arguments: nil)
         }
     }
 
@@ -672,6 +702,12 @@ enum ProtocolEngineHostBridgeReactNative {
     static func unblockUser(_ module: OfflineProtocolModule, _ userId: String, resolver: @escaping RCTPromiseResolveBlock, rejecter: @escaping RCTPromiseRejectBlock) {
         run(module, resolver: resolver, rejecter: rejecter, errorCode: "ERROR_UNBLOCK_USER", errorMessage: "Failed to unblock user") { host, env in
             try ProtocolEngineHostBridge.unblockUser(host: host, env: env, arguments: ["userId": userId])
+        }
+    }
+
+    static func unlinkDevice(_ module: OfflineProtocolModule, _ deviceAddress: String, resolver: @escaping RCTPromiseResolveBlock, rejecter: @escaping RCTPromiseRejectBlock) {
+        run(module, resolver: resolver, rejecter: rejecter, errorCode: "ERROR_DEVICE_LINK", errorMessage: "Failed to unlink the device", mapProtocolErrors: true) { host, env in
+            try ProtocolEngineHostBridge.unlinkDevice(host: host, env: env, arguments: ["deviceAddress": deviceAddress])
         }
     }
 

@@ -1610,6 +1610,38 @@ class OfflineProtocolModule(reactContext: ReactApplicationContext) :
         ProtocolEngineHostBridgeReactNative.closeFastLink(this, peerId, promise)
     }
 
+    // Device linking (ADR 0041)
+
+    @ReactMethod
+    fun createPersonalSpace(promise: Promise) {
+        ProtocolEngineHostBridgeReactNative.createPersonalSpace(this, promise)
+    }
+
+    @ReactMethod
+    fun personalSpaceId(promise: Promise) {
+        ProtocolEngineHostBridgeReactNative.personalSpaceId(this, promise)
+    }
+
+    @ReactMethod
+    fun createDeviceLinkCode(options: ReadableMap, promise: Promise) {
+        ProtocolEngineHostBridgeReactNative.createDeviceLinkCode(this, options, promise)
+    }
+
+    @ReactMethod
+    fun linkDeviceWithCode(code: String, promise: Promise) {
+        ProtocolEngineHostBridgeReactNative.linkDeviceWithCode(this, code, promise)
+    }
+
+    @ReactMethod
+    fun listLinkedDevices(promise: Promise) {
+        ProtocolEngineHostBridgeReactNative.listLinkedDevices(this, promise)
+    }
+
+    @ReactMethod
+    fun unlinkDevice(deviceAddress: String, promise: Promise) {
+        ProtocolEngineHostBridgeReactNative.unlinkDevice(this, deviceAddress, promise)
+    }
+
     // WebRTC Direct (ADR 0039). The listener belongs to the Wi-Fi Direct
     // transport's stream table, not to the engine, so these go to the manager
     // rather than through the shared engine bridge. The code's fragment

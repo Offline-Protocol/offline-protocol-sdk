@@ -20292,6 +20292,14 @@ mod tests {
             "subscribeService",
             "unsubscribeService",
             "requestFastLink",
+            // Device linking (ADR 0041): new surface, typed from the start so
+            // an app can tell a send that failed (`SendFailed`, retryable)
+            // from a state that forbids the call (`InvalidState`).
+            "createDeviceLinkCode",
+            "createPersonalSpace",
+            "linkDeviceWithCode",
+            "listLinkedDevices",
+            "unlinkDevice",
         ];
         let mut expected: Vec<&str> = MAPPED_BEFORE_THE_SHARED_BRIDGE
             .iter()

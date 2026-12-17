@@ -104,9 +104,21 @@ fun closeFastLink(module: OfflineProtocolModule, peerId: String, promise: Promis
     }
 }
 
+fun createDeviceLinkCode(module: OfflineProtocolModule, options: ReadableMap, promise: Promise) {
+    run(module, promise, "ERROR_DEVICE_LINK", "Failed to create a device link code", mapProtocolErrors = true) { host, context ->
+        ProtocolEngineHostBridge.createDeviceLinkCode(host, context, mapOf("options" to BridgeResults.readableMapToArgumentMap(options)))
+    }
+}
+
 fun createInvite(module: OfflineProtocolModule, petname: String?, signed: Boolean, promise: Promise) {
     run(module, promise, "ERROR_NOT_INITIALIZED", "Protocol not initialized") { host, context ->
         ProtocolEngineHostBridge.createInvite(host, context, mapOf("petname" to petname, "signed" to signed))
+    }
+}
+
+fun createPersonalSpace(module: OfflineProtocolModule, promise: Promise) {
+    run(module, promise, "ERROR_DEVICE_LINK", "Failed to create the personal space", mapProtocolErrors = true) { host, context ->
+        ProtocolEngineHostBridge.createPersonalSpace(host, context, null)
     }
 }
 
@@ -392,6 +404,18 @@ fun isUserBlocked(module: OfflineProtocolModule, userId: String, promise: Promis
     }
 }
 
+fun linkDeviceWithCode(module: OfflineProtocolModule, code: String, promise: Promise) {
+    run(module, promise, "ERROR_DEVICE_LINK", "Failed to link this device", mapProtocolErrors = true) { host, context ->
+        ProtocolEngineHostBridge.linkDeviceWithCode(host, context, mapOf("code" to code))
+    }
+}
+
+fun listLinkedDevices(module: OfflineProtocolModule, promise: Promise) {
+    run(module, promise, "ERROR_DEVICE_LINK", "Failed to list linked devices", mapProtocolErrors = true) { host, context ->
+        ProtocolEngineHostBridge.listLinkedDevices(host, context, null)
+    }
+}
+
 fun mlsCreateSession(module: OfflineProtocolModule, otherUserId: String, promise: Promise) {
     run(module, promise, "ERROR_MLS", "Protocol not initialized") { host, context ->
         ProtocolEngineHostBridge.mlsCreateSession(host, context, mapOf("otherUserId" to otherUserId))
@@ -479,6 +503,12 @@ fun mlsProcessWelcome(module: OfflineProtocolModule, welcomeJson: String, promis
 fun parseInvite(module: OfflineProtocolModule, blob: String, promise: Promise) {
     run(module, promise, "ERROR_INVALID_INVITE", "Invite did not verify") { host, context ->
         ProtocolEngineHostBridge.parseInvite(host, context, mapOf("blob" to blob))
+    }
+}
+
+fun personalSpaceId(module: OfflineProtocolModule, promise: Promise) {
+    run(module, promise, "ERROR_DEVICE_LINK", "Failed to read the personal space") { host, context ->
+        ProtocolEngineHostBridge.personalSpaceId(host, context, null)
     }
 }
 
@@ -677,6 +707,12 @@ fun subscribeService(module: OfflineProtocolModule, provider: String, serviceId:
 fun unblockUser(module: OfflineProtocolModule, userId: String, promise: Promise) {
     run(module, promise, "ERROR_UNBLOCK_USER", "Failed to unblock user") { host, context ->
         ProtocolEngineHostBridge.unblockUser(host, context, mapOf("userId" to userId))
+    }
+}
+
+fun unlinkDevice(module: OfflineProtocolModule, deviceAddress: String, promise: Promise) {
+    run(module, promise, "ERROR_DEVICE_LINK", "Failed to unlink the device", mapProtocolErrors = true) { host, context ->
+        ProtocolEngineHostBridge.unlinkDevice(host, context, mapOf("deviceAddress" to deviceAddress))
     }
 }
 

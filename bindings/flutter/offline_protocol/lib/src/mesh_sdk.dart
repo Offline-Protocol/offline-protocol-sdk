@@ -52,9 +52,17 @@ static Future<dynamic> clearServiceTopic([Map<String, dynamic>? args]) =>
 static Future<dynamic> closeFastLink([Map<String, dynamic>? args]) =>
     _invoke<dynamic>('closeFastLink', args);
 
+/// Native `createDeviceLinkCode` (see React Native `OfflineProtocolNativeModule.createDeviceLinkCode`).
+static Future<dynamic> createDeviceLinkCode([Map<String, dynamic>? args]) =>
+    _invoke<dynamic>('createDeviceLinkCode', args);
+
 /// Native `createInvite` (see React Native `OfflineProtocolNativeModule.createInvite`).
 static Future<dynamic> createInvite([Map<String, dynamic>? args]) =>
     _invoke<dynamic>('createInvite', args);
+
+/// Native `createPersonalSpace` (see React Native `OfflineProtocolNativeModule.createPersonalSpace`).
+static Future<dynamic> createPersonalSpace([Map<String, dynamic>? args]) =>
+    _invoke<dynamic>('createPersonalSpace', args);
 
 /// Native `dataAttachmentHash` (see React Native `OfflineProtocolNativeModule.dataAttachmentHash`).
 static Future<dynamic> dataAttachmentHash([Map<String, dynamic>? args]) =>
@@ -380,6 +388,14 @@ static Future<dynamic> isRelay([Map<String, dynamic>? args]) =>
 static Future<dynamic> isUserBlocked([Map<String, dynamic>? args]) =>
     _invoke<dynamic>('isUserBlocked', args);
 
+/// Native `linkDeviceWithCode` (see React Native `OfflineProtocolNativeModule.linkDeviceWithCode`).
+static Future<dynamic> linkDeviceWithCode([Map<String, dynamic>? args]) =>
+    _invoke<dynamic>('linkDeviceWithCode', args);
+
+/// Native `listLinkedDevices` (see React Native `OfflineProtocolNativeModule.listLinkedDevices`).
+static Future<dynamic> listLinkedDevices([Map<String, dynamic>? args]) =>
+    _invoke<dynamic>('listLinkedDevices', args);
+
 /// Native `meshCreateGroup` (see React Native `OfflineProtocolNativeModule.meshCreateGroup`).
 static Future<dynamic> meshCreateGroup([Map<String, dynamic>? args]) =>
     _invoke<dynamic>('meshCreateGroup', args);
@@ -503,6 +519,10 @@ static Future<dynamic> parseInvite([Map<String, dynamic>? args]) =>
 /// Native `pause` (see React Native `OfflineProtocolNativeModule.pause`).
 static Future<dynamic> pause([Map<String, dynamic>? args]) =>
     _invoke<dynamic>('pause', args);
+
+/// Native `personalSpaceId` (see React Native `OfflineProtocolNativeModule.personalSpaceId`).
+static Future<dynamic> personalSpaceId([Map<String, dynamic>? args]) =>
+    _invoke<dynamic>('personalSpaceId', args);
 
 /// Native `processFileChunk` (see React Native `OfflineProtocolNativeModule.processFileChunk`).
 static Future<dynamic> processFileChunk([Map<String, dynamic>? args]) =>
@@ -655,6 +675,10 @@ static Future<dynamic> telemetryStats([Map<String, dynamic>? args]) =>
 /// Native `unblockUser` (see React Native `OfflineProtocolNativeModule.unblockUser`).
 static Future<dynamic> unblockUser([Map<String, dynamic>? args]) =>
     _invoke<dynamic>('unblockUser', args);
+
+/// Native `unlinkDevice` (see React Native `OfflineProtocolNativeModule.unlinkDevice`).
+static Future<dynamic> unlinkDevice([Map<String, dynamic>? args]) =>
+    _invoke<dynamic>('unlinkDevice', args);
 
 /// Native `unregisterService` (see React Native `OfflineProtocolNativeModule.unregisterService`).
 static Future<dynamic> unregisterService([Map<String, dynamic>? args]) =>
