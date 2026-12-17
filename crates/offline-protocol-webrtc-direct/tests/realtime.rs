@@ -31,6 +31,8 @@ struct Net {
     drop_next: u32,
     /// Packets the first side has sent.
     sent: u32,
+    /// The size of each of them.
+    sizes: Vec<usize>,
     /// Up to this much more delay per packet, which reorders them.
     jitter: Duration,
     /// Bytes a second each way; `None` is unlimited.
@@ -40,11 +42,14 @@ struct Net {
 
 impl Net {
     fn new() -> Self {
-        let now = Instant::now();
-        let addresses = [
+        Self::at([
             "192.168.1.10:40000".parse().unwrap(),
             "192.168.1.11:41000".parse().unwrap(),
-        ];
+        ])
+    }
+
+    fn at(addresses: [SocketAddr; 2]) -> Self {
+        let now = Instant::now();
         let ends = [
             RealtimeLink::new(addresses[0], RealtimeRole::Offerer, now).unwrap(),
             RealtimeLink::new(addresses[1], RealtimeRole::Answerer, now).unwrap(),
@@ -59,6 +64,7 @@ impl Net {
             loss: 0,
             drop_next: 0,
             sent: 0,
+            sizes: Vec::new(),
             jitter: Duration::ZERO,
             seed: 7,
             rate: None,
@@ -93,6 +99,7 @@ impl Net {
             while let Some(out) = self.ends[side].poll_transmit() {
                 if side == 0 {
                     self.sent += 1;
+                    self.sizes.push(out.bytes.len());
                     if self.drop_next > 0 {
                         self.drop_next -= 1;
                         continue;
@@ -170,6 +177,20 @@ impl Net {
                 _ => None,
             });
         values.collect()
+    }
+
+    fn reliable_count(&self, side: usize) -> usize {
+        let events = self.events[side].iter();
+        events
+            .filter(|(_, event)| matches!(event, RealtimeEvent::Reliable { .. }))
+            .count()
+    }
+
+    /// Packets the first side sent that were larger than `bytes`. Checks,
+    /// acknowledgements and SCTP's own chunks are all far smaller than the
+    /// payloads the tests count this way.
+    fn sent_larger_than(&self, bytes: usize) -> usize {
+        self.sizes.iter().filter(|size| **size > bytes).count()
     }
 
     fn reliable(&self, side: usize) -> Vec<u32> {
@@ -404,15 +425,20 @@ fn only_the_missing_message_of_a_burst_is_sent_again() {
     let payload = [7u8; MAX_RELIABLE_BYTES];
     net.run(Duration::from_secs(1));
     net.drop_next = 1;
-    let before = net.sent;
+    let before = net.sent_larger_than(MAX_RELIABLE_BYTES);
     let now = net.now;
     for _ in 0..20 {
         net.ends[0].send_reliable(now, &payload).unwrap();
     }
     net.run(Duration::from_millis(400));
     assert_eq!(net.reliable(1).len(), 20);
-    let sent = net.sent - before;
-    assert!(sent < 35, "{sent} packets for 20 messages and one loss");
+    // The one resend, and SCTP's own copy of the lost frame if later
+    // traffic showed it the gap before the frame's lifetime ran out.
+    let sent = net.sent_larger_than(MAX_RELIABLE_BYTES) - before;
+    assert!(
+        sent <= 22,
+        "{sent} full packets for 20 messages and one loss"
+    );
 }
 
 /// Resends come due while a slow network keeps the channel full. The link
@@ -558,13 +584,35 @@ fn a_close_reaches_the_peer_at_once_and_ends_each_side_once() {
     );
 }
 
+/// An application that forwards keys holds them down until the link ends,
+/// so a peer that has gone must end it within seconds. ICE alone took 22.
 #[test]
-fn a_peer_that_vanishes_ends_the_link() {
+fn a_peer_that_vanishes_ends_the_link_within_seconds() {
     let mut net = Net::opened();
+    let gone = net.now;
     net.loss = 100;
     net.run(Duration::from_secs(60));
-    assert_eq!(net.ended(0), vec![RealtimeEnd::Lost]);
-    assert_eq!(net.ended(1), vec![RealtimeEnd::Lost]);
+    for side in 0..2 {
+        assert_eq!(net.ended(side), vec![RealtimeEnd::Lost]);
+        let (at, _) = net.events[side].last().unwrap();
+        let after = at.duration_since(gone);
+        assert!(after <= Duration::from_secs(3), "ended {after:?} later");
+    }
+}
+
+/// The other side of the same rule: a gap in the network shorter than the
+/// silence it allows ends nothing.
+#[test]
+fn a_short_outage_does_not_end_the_link() {
+    let mut net = Net::opened();
+    net.loss = 100;
+    net.run(Duration::from_secs(2));
+    net.loss = 0;
+    net.run(Duration::from_secs(10));
+    for side in 0..2 {
+        assert!(net.ends[side].is_open());
+        assert!(net.ended(side).is_empty());
+    }
 }
 
 #[test]
@@ -768,4 +816,127 @@ fn a_member_that_vanishes_never_delays_or_ends_the_others() {
     let arrivals = room.events[1][0].iter().skip(1).map(|(at, _)| *at);
     let worst = arrivals.zip(&sent).map(|(at, sent)| at - *sent).max();
     assert_eq!(worst, Some(Duration::from_millis(2)));
+}
+
+/// Values of the largest size, with packets lost. SCTP counts a lost frame as
+/// held until it drops it, and writes wait on that count: before a lifetime
+/// dropped them, two lost frames stopped the link for SCTP's one-second timer,
+/// and the reliable messages with it.
+#[test]
+fn a_lost_full_size_value_holds_the_link_for_at_most_its_lifetime() {
+    for loss in [1, 5] {
+        let mut net = Net::opened();
+        net.loss = loss;
+        let mut sent = Vec::new();
+        let mut value = vec![0u8; MAX_LATEST_BYTES];
+        for n in 0..3000u32 {
+            value[..4].copy_from_slice(&n.to_be_bytes());
+            let now = net.now;
+            net.ends[0].send_latest(now, 0, &value).unwrap();
+            if n % 12 == 0 {
+                sent.push(now);
+                let count = (sent.len() - 1) as u32;
+                net.ends[0]
+                    .send_reliable(now, &count.to_be_bytes())
+                    .unwrap();
+            }
+            net.run(Duration::from_millis(8));
+        }
+        net.run(Duration::from_secs(2));
+        let values = net.latest(1, 0);
+        let gap = values.windows(2).map(|w| w[1].0 - w[0].0).max().unwrap();
+        assert!(
+            gap < Duration::from_millis(250),
+            "{loss}%: values stopped for {gap:?}"
+        );
+        let arrivals = net.events[1].iter().filter_map(|(at, event)| match event {
+            RealtimeEvent::Reliable { bytes } => {
+                let n = u32::from_be_bytes(bytes[..4].try_into().unwrap());
+                Some(at.duration_since(sent[n as usize]))
+            }
+            _ => None,
+        });
+        let worst = arrivals.max().unwrap();
+        assert_eq!(net.reliable(1).len(), sent.len());
+        assert!(
+            worst < Duration::from_millis(400),
+            "{loss}%: a message took {worst:?}"
+        );
+    }
+}
+
+/// The round trip grows from 4 to 90 ms after the link has measured it.
+/// Without a resend wait that stays doubled until a message sent once is
+/// acknowledged, every message went twice or three times, and none could
+/// measure the new round trip.
+#[test]
+fn a_round_trip_that_grows_is_learned_and_messages_go_once() {
+    let mut net = Net::opened();
+    let message = [5u8; 400];
+    for _ in 0..50 {
+        let now = net.now;
+        net.ends[0].send_reliable(now, &message).unwrap();
+        net.run(Duration::from_millis(50));
+    }
+    net.delay = Duration::from_millis(45);
+    let before = net.sent_larger_than(message.len());
+    for _ in 0..400 {
+        let now = net.now;
+        net.ends[0].send_reliable(now, &message).unwrap();
+        net.run(Duration::from_millis(50));
+    }
+    net.run(Duration::from_secs(2));
+    assert_eq!(net.reliable_count(1), 450);
+    let writes = net.sent_larger_than(message.len()) - before;
+    assert!(writes <= 420, "{writes} writes for 400 messages");
+}
+
+/// A backlog of reliable messages on a slow network. Latest values take turns
+/// with them, where before they waited until the backlog had drained.
+#[test]
+fn a_reliable_backlog_never_stops_latest_values() {
+    let mut net = Net::opened();
+    net.rate = Some(100_000);
+    let now = net.now;
+    for _ in 0..1000 {
+        net.ends[0]
+            .send_reliable(now, &[1; MAX_RELIABLE_BYTES])
+            .unwrap();
+    }
+    let start = net.now;
+    for n in 0..500u32 {
+        let now = net.now;
+        net.ends[0].send_latest(now, 0, &n.to_be_bytes()).unwrap();
+        net.run(Duration::from_millis(8));
+    }
+    let values = net.latest(1, 0);
+    let first = values[0].0.duration_since(start);
+    let gap = values.windows(2).map(|w| w[1].0 - w[0].0).max().unwrap();
+    assert!(
+        first < Duration::from_millis(100),
+        "the first value took {first:?}"
+    );
+    assert!(
+        gap < Duration::from_millis(100),
+        "values stopped for {gap:?}"
+    );
+    assert!(net.reliable_count(1) > 0, "the backlog did not move");
+}
+
+/// Link-local IPv6, as the platform reports it: with the interface's scope on
+/// the bound address and on every source. A description has no scope, so the
+/// link takes the peer's from its own socket.
+#[test]
+fn a_scoped_link_local_link_opens() {
+    let mut net = Net::at([
+        "[fe80::1%5]:40000".parse().unwrap(),
+        "[fe80::2%5]:41000".parse().unwrap(),
+    ]);
+    net.connect();
+    net.run(Duration::from_secs(3));
+    assert!(net.ends.iter().all(RealtimeLink::is_open));
+    let now = net.now;
+    net.ends[0].send_reliable(now, &7u32.to_be_bytes()).unwrap();
+    net.run(Duration::from_millis(50));
+    assert_eq!(net.reliable(1), vec![7]);
 }

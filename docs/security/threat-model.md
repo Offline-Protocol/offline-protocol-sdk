@@ -1601,7 +1601,16 @@ about what is typed. An application that forwards typing should say so.
 
 **What a session peer can do:** make this device send connection checks to a
 private address and port of its choosing, for at most 10 seconds and only if
-the application accepts the link. The address cannot be public.
+the application accepts the link. The address cannot be public. A frame over
+its size limit is dropped, so a peer cannot make this device hold more than
+63 messages of 1,024 bytes ahead of a gap.
+
+**What a device on the same network can do:** end a link that is still
+opening, by sending one DTLS alert from the peer's address. Nothing is
+authenticated before the handshake ends, and str0m takes any DTLS record
+from a candidate address. It cannot open a link or read one, and an open
+link ignores it. The application can offer the link again. Blocking traffic
+for 3 seconds ends an open link too, as it would end any connection.
 
 **Forward secrecy:** each link has its own certificate and key exchange, and
 nothing about it is stored. Removing or blocking a peer does not reach into a

@@ -39,7 +39,9 @@ into a growing delay.
 5. **This crate resends reliable messages, not WebRTC.** See below.
 6. **Every payload fits one datagram** (1,024 bytes). Losing one packet then
    loses one value, and nothing is reassembled.
-7. **A link has two ends, and a device holds one per peer.** A group is a set
+7. **A frame lives 150 ms.** See below. When reliable messages and latest
+   values both wait, they take turns, so neither kind can stop the other.
+8. **A link has two ends, and a device holds one per peer.** A group is a set
    of links, and sending to all of them belongs to the layer above. The trust,
    the resends and "the newest wins" are all per receiver, so one member on a
    bad network never delays another.
@@ -57,15 +59,40 @@ the pointer moving:
 | Loss | Resent by | Median | 99% | Worst |
 |---|---|---|---|---|
 | 1% | WebRTC | 2 ms | 30 ms | 1,014 ms |
-| 1% | this crate | 2 ms | 2 ms | 62 ms |
+| 1% | this crate | 2 ms | 22 ms | 22 ms |
 | 5% | WebRTC | 2 ms | 1,334 ms | 2,966 ms |
-| 5% | this crate | 2 ms | 22 ms | 62 ms |
+| 5% | this crate | 2 ms | 22 ms | 46 ms |
 
 Over real UDP sockets on one Mac, with no radio, 125 latest values and 10
-reliable messages a second arrived in 0.1 ms at the median and 0.4 ms at
-worst in one run, and 0.4 ms and 2.3 ms in another. The figures are from `measure_reliable_delay_under_loss` and the
-`realtime_delay` example. Wi-Fi adds its own delay, which is not measured
-here.
+reliable messages a second arrived in 0.4 ms at the median in two runs, and
+in 4.7 ms and 3.3 ms at worst. The figures are from
+`measure_reliable_delay_under_loss` and the `realtime_delay` example. Wi-Fi
+adds its own delay, which is not measured here.
+
+## Why a frame has a lifetime
+
+Writes wait while the channel holds two frames of the largest size, so a slow
+network makes values fewer rather than late. What the channel holds counts a
+lost frame until SCTP drops it. The first version allowed no resend, and SCTP
+drops such a frame only when it would have resent it: when later traffic
+shows the gap, or when its own timer fires, after at least a second. Two lost frames of 1,024 bytes
+stopped every write, nothing then showed the gap, and the whole link waited
+for the timer, reliable messages included. The table above used 4-byte
+values and did not show it.
+
+A lifetime drops a lost frame on time with no traffic behind it. With 1,024-byte
+values, 125 a second, a reliable message every twelfth value and 2 ms each way:
+
+| Loss | Frames dropped | Longest gap in values | Worst reliable message |
+|---|---|---|---|
+| 1% | at its first resend | 2,988 ms | 1,938 ms |
+| 1% | after 150 ms | 167 ms | 153 ms |
+| 5% | at its first resend | 2,192 ms | 1,178 ms |
+| 5% | after 150 ms | 167 ms | 282 ms |
+
+The lifetime also bounds how late a frame can arrive, so it must exceed the
+one-way delay of the network. 150 ms is far more than a frame usually takes
+across one network, and short enough that a lost value is soon replaced.
 
 ## Consequences
 
@@ -80,6 +107,11 @@ here.
   chooses.
 - A device's links may share one UDP socket. The platform gives each datagram
   to every link on it, and a link ignores what is not its own.
+- A link that hears nothing from its peer for 3 seconds ends. ICE alone took
+  22 seconds to notice a peer that had gone, and keeps a pair for 15 seconds
+  after the peer's last check whatever it is told. A network that drops
+  everything for longer than 3 seconds ends the link too, and the application
+  offers a new one.
 - The application decides what to do when a link ends. One that forwards keys
   must release every key it was holding down.
 - The link is compiled with the `webrtc-direct` feature and adds no
@@ -91,6 +123,10 @@ here.
   one-second timer can be changed first. The table is what comes back.
 - **Queueing latest values.** A network slower than the sender then builds a
   delay that never drains.
+- **Dropping frames after a number of resends rather than a lifetime.** The
+  second table is what comes back.
+- **Writing every waiting reliable message before any latest value.** A
+  backlog of them then stops the values for as long as it takes to drain.
 - **One set of keys or one resend queue for a whole group.** The slowest
   member then sets the pace for all of them.
 - **Turning certificate verification off**, as ADR 0039's listener must. There

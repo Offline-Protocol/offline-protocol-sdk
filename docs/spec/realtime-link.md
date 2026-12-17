@@ -18,6 +18,10 @@ A receiver MUST refuse a description whose address is not private or
 link-local, whose port is 0, or whose credentials are not of that shape. It
 would otherwise send connection checks wherever a peer named.
 
+A description carries no IPv6 scope, because the peer's interface numbers
+mean nothing to the receiver. A receiver reaches a link-local IPv6 peer
+through the interface of its own socket.
+
 ## Connection
 
 | | Offerer | Answerer |
@@ -30,12 +34,17 @@ Both sides are full ICE agents with one host candidate each. **Each MUST refuse
 a certificate whose hash is not the described one.** A link that has not opened
 10 seconds after both descriptions are known ends.
 
-There is one data channel, negotiated with stream id 0, unordered, with zero
-retransmissions.
+Once open, each side checks the pair every 500 ms. A side that receives
+nothing from its peer for 3 seconds ends the link as lost.
+
+There is one data channel, negotiated with stream id 0, unordered, with a
+packet lifetime of 150 ms. A sender drops a frame it has held that long, and
+writes nothing more while the frames it holds come to two of the largest.
 
 ## Frames
 
-Each channel message is one frame. Integers are big endian.
+Each channel message is one frame. Integers are big endian. A receiver MUST
+drop a frame whose payload is larger than its type allows.
 
 | Type | Layout |
 |---|---|
@@ -52,7 +61,8 @@ of 1 to 2³¹ − 1. A sender holds at most one unsent value per key.
 
 **Reliable.** `sequence` starts at 0 and rises by one per message, wrapping. A
 sender has at most 64 messages past the oldest unacknowledged one on the
-network. A receiver delivers in order, holds messages up to 63 past the next
+network. When reliable messages and latest values both wait, a sender writes
+them in turn. A receiver delivers in order, holds messages up to 63 past the next
 expected one, and MUST answer every reliable frame with an acknowledgement,
 including a repeated one: the repeat means the last acknowledgement was lost.
 
@@ -60,6 +70,10 @@ including a repeated one: the repeat means the last acknowledgement was lost.
 received. Bit *n* of `bitmap`, from the least significant, says that
 `expected + 1 + n` has arrived.
 
-A sender writes an unacknowledged message again after twice the smoothed round
-trip, between 20 and 500 ms, doubling with each further write up to 500 ms.
-Only a message written once gives a round trip.
+A sender writes an unacknowledged message again after the smoothed round trip
+and four times its variation (RFC 6298), between 20 and 500 ms. The wait
+doubles with each further write of the message, up to 500 ms. Each round of
+resends also doubles the wait for every message, new ones included, until a
+message written once is acknowledged. Only such a message gives a round trip.
+Without the shared doubling, a round trip that grew past the wait had every
+message written twice, and none could measure it.
