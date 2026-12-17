@@ -104,10 +104,12 @@ loss:
 | 60 a second | 200 ms | 6,694 | 93 |
 | 125 a second | 100 ms | 21,584 | under 280 |
 
-**Only a frame's newest stamp measures.** A frame SCTP sent again arrives
-with the echo it was written with, so it measures the resend as well as the
-round trip. At 60 ms each way and 5% loss, one sample in 25 was up to five
-times the round trip, and each halved the budget as if a queue had formed.
+**A frame overtaken by a newer stamp does not measure.** A frame SCTP sent
+again arrives with the echo it was written with, so it measures the resend as
+well as the round trip. At 60 ms each way and 5% loss, one sample in 25 was up
+to five times the round trip, and each halved the budget as if a queue had
+formed. A resent frame that nothing newer overtook cannot be told apart, so
+sparse traffic still gives a long sample now and then.
 
 **Two round trips, not one.** SCTP's own quick resend repairs most losses
 within them, so fewer frames are abandoned at all. At just over one, 250 values
@@ -194,10 +196,12 @@ None is from a radio.
 - The round trip must stay under about 600 ms, or the SCTP crate floods the
   network. Loss lowers that limit, because a lost acknowledgement lets a frame
   expire though it arrived: with values both ways up to 250 a second, it is
-  about 300 ms at 1% loss and 200 ms at 5%. Within those limits a lossy
-  network costs up to about four times the packets of a clean one. Past them
-  it costs thousands a second: 2,200 at 1% loss and 200 ms each way, 3,100 at
-  5% and 150 ms. One Wi-Fi network is a few milliseconds.
+  about 300 ms at 1% loss and 100 ms at 5%. Within those limits a lossy
+  network costs up to about four times the packets of a clean one, over 20
+  runs with different losses. Past them the cost grows fast and unevenly: at
+  5% loss, 75 ms each way made up to 2,273 packets a second and 125 ms up to
+  3,456. Fewer values go further: at 125 a second and 5% loss, a 200 ms round
+  trip stayed under 420. One Wi-Fi network is a few milliseconds.
 - The platform owns the UDP socket and the clock, as for ADR 0039.
 - The cost grows with the group. When every member links to every other, *n*
   members hold *n(n - 1)/2* links, and each sends a copy of every value to

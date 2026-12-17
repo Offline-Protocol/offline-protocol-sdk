@@ -1163,14 +1163,16 @@ fn a_long_round_trip_does_not_flood_the_network() {
 
 /// Loss brings the flood on sooner: a lost acknowledgement leaves a frame to
 /// expire though it arrived. At the limits ADR 0040 gives, a network that
-/// loses packets costs a few times the packets of one that does not. Past
-/// them it costs thousands a second: 8 at 1% loss and 200 ms each way, or 5%
-/// and 150 ms, made up to 2,200 and 3,100.
+/// loses packets costs a few times the packets of one that does not: over 20
+/// loss patterns, at most 3.5 times. Past them the cost grows fast, and does
+/// not grow evenly with the delay: at 5% loss, 75 ms each way made up to 2,273
+/// packets a second and 125 ms up to 3,456. So the cells are the limits
+/// themselves, over several patterns.
 #[test]
 fn a_lossy_network_within_its_limits_does_not_flood() {
-    for (each_way, loss) in [(150, 1), (100, 5)] {
+    for (each_way, loss) in [(150, 1), (50, 5)] {
         for hz in [125, 250] {
-            for seed in 0..3 {
+            for seed in 0..5 {
                 let delay = Duration::from_millis(each_way);
                 let rate = packets_a_second_at(delay, hz, loss, seed * 7919 + 1);
                 assert!(

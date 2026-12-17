@@ -1613,7 +1613,7 @@ link ignores it. The application can offer the link again. Blocking traffic
 for 3 seconds ends an open link too, as it would end any connection. One
 that can delay packets, as a router under its control can, makes both ends
 send a thousand or more small packets a second for as long as it lasts: past
-about 300 ms each way with nothing lost, and past about 100 ms each way when
+about 300 ms each way with nothing lost, and past about 50 ms each way when
 it also drops one packet in twenty. Frames expire before their
 acknowledgement returns, and the SCTP crate answers each late acknowledgement
 with another FORWARD TSN (ADR 0040). That costs battery and airtime, not secrecy, and ends

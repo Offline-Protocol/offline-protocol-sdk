@@ -51,7 +51,7 @@
 //! These are conditions on the network, not promises this module keeps.
 //!
 //! - **The round trip must stay under about 600 ms**, the longest lifetime,
-//!   and less when packets are lost: about 300 ms at 1% loss and 200 ms at
+//!   and less when packets are lost: about 300 ms at 1% loss and 100 ms at
 //!   5%. Past it the SCTP crate floods the network (ADR 0040).
 //! - **The network must be fast enough.** With both sides sending small values
 //!   250 times a second, 45 kB/s each way keeps them within about 300 ms up to
@@ -848,14 +848,21 @@ impl RealtimeLink {
             rest = after;
         }
         let stamp = u16::from_be_bytes([a, b]);
-        // A frame that was overtaken must not bring back an older stamp, nor
-        // measure the round trip. Its echo was written with it, so a frame
-        // SCTP sent again carries the time it took to recover as well: at 60
-        // ms each way and 5% loss, one sample in 25 read up to five times the
-        // round trip, and each looked like a queue that halved the budget.
+        // Only a stamp newer than any heard counts: as the time to echo back,
+        // and as a round trip. An overtaken frame carries the echo it was
+        // written with, so a frame SCTP sent again counts the time it took to
+        // recover as well: at 60 ms each way and 5% loss, one sample in 25
+        // read up to five times the round trip, and each looked like a queue
+        // that halved the budget. Frames written together share a stamp, so
+        // an equal one is no newer, and taking its arrival as the stamp's
+        // would make this side's echoes too short.
+        //
+        // A resent frame that nothing newer overtook still measures. Sparse
+        // traffic, such as reliable bursts with pauses between, can still
+        // give a long sample now and then.
         let newest = self
             .heard
-            .is_none_or(|(last, _)| stamp.wrapping_sub(last) < 1 << 15);
+            .is_none_or(|(last, _)| (1..1 << 15).contains(&stamp.wrapping_sub(last)));
         if newest {
             self.heard = Some((stamp, self.now));
             if let Some(echo) = echo {
@@ -1271,10 +1278,9 @@ mod tests {
         assert_eq!(link.expected, 1);
     }
 
-    /// What a later version adds is passed over where it can be, and nothing
-    /// a peer writes makes this device panic.
-    /// A frame SCTP sent again arrives after a newer one, with an echo as old
-    /// as the frame. It must not count as a round trip.
+    /// A frame SCTP sent again arrives after a newer one, or after one
+    /// written with it, with an echo as old as the frame. It must not count
+    /// as a round trip, nor move when this side heard the stamp.
     #[test]
     fn an_overtaken_frame_does_not_measure_the_round_trip() {
         let mut link = link();
@@ -1292,11 +1298,16 @@ mod tests {
         link.now = start + Duration::from_millis(510);
         link.on_frame(&echoed(9, 0));
         assert_eq!(link.pace.resend_after(1), measured);
+        link.on_frame(&echoed(10, 0));
+        assert_eq!(link.pace.resend_after(1), measured);
+        assert_eq!(link.heard, Some((10, start + TICK * 100)));
         // A newer one still measures.
         link.on_frame(&echoed(11, link.ticks(link.now) - 100));
         assert_ne!(link.pace.resend_after(1), measured);
     }
 
+    /// What a later version adds is passed over where it can be, and nothing
+    /// a peer writes makes this device panic.
     #[test]
     fn unknown_and_broken_frames_are_passed_over() {
         let mut link = link();
