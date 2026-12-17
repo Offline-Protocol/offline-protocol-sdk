@@ -9,6 +9,9 @@
 //! accept, so it travels only sealed in the confirmed 1:1 session
 //! (ADR 0040).
 //!
+//! A link has two ends. A device that talks to several peers holds one link
+//! for each, and sending to all of them is the caller's loop.
+//!
 //! # Invariants
 //!
 //! - **The certificate is the identity.** Each side accepts exactly the
@@ -392,6 +395,9 @@ impl RealtimeLink {
 
     /// One datagram the socket received from `source`. Ignored before
     /// [`connect`](Self::connect): nothing can authenticate it yet.
+    ///
+    /// Links may share a socket. Give each datagram to every link on it: one
+    /// that belongs to another link is ignored.
     pub fn handle_datagram(&mut self, now: Instant, source: SocketAddr, bytes: &[u8]) {
         if self.ended || self.channel.is_none() {
             return;

@@ -39,6 +39,10 @@ into a growing delay.
 5. **This crate resends reliable messages, not WebRTC.** See below.
 6. **Every payload fits one datagram** (1,024 bytes). Losing one packet then
    loses one value, and nothing is reassembled.
+7. **A link has two ends, and a device holds one per peer.** A group is a set
+   of links, and sending to all of them belongs to the layer above. The trust,
+   the resends and "the newest wins" are all per receiver, so one member on a
+   bad network never delays another.
 
 ## Why WebRTC's own reliable channel is not used
 
@@ -69,6 +73,13 @@ here.
   network, or a fast link ([ADR 0038](0038-a-fast-link-is-offered-inside-the-session.md)).
   There is no relay and no Bluetooth fallback.
 - The platform owns the UDP socket and the clock, as for ADR 0039.
+- The cost grows with the group. When every member links to every other, *n*
+  members hold *n(n - 1)/2* links, and each sends a copy of every value to
+  each peer. One member that links to all and passes values on needs only
+  *n - 1*, for one more hop and a group that depends on it. The application
+  chooses.
+- A device's links may share one UDP socket. The platform gives each datagram
+  to every link on it, and a link ignores what is not its own.
 - The application decides what to do when a link ends. One that forwards keys
   must release every key it was holding down.
 - The link is compiled with the `webrtc-direct` feature and adds no
@@ -80,5 +91,7 @@ here.
   one-second timer can be changed first. The table is what comes back.
 - **Queueing latest values.** A network slower than the sender then builds a
   delay that never drains.
+- **One set of keys or one resend queue for a whole group.** The slowest
+  member then sets the pace for all of them.
 - **Turning certificate verification off**, as ADR 0039's listener must. There
   it is safe because a preamble follows. Here nothing follows.

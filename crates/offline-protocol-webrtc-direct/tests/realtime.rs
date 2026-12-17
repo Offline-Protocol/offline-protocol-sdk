@@ -594,3 +594,178 @@ fn a_description_never_prints_its_password() {
     assert!(!printed.contains(&described.password));
     assert!(!printed.contains(&described.ufrag));
 }
+
+const DEVICES: usize = 3;
+
+/// Three devices, each with one socket and a link to each of the others on
+/// it. A device gives every datagram to both its links, as a host that shares
+/// a socket does, and only the links can tell whose it is.
+struct Room {
+    /// `links[a][b]` is the link device `a` holds to device `b`.
+    links: Vec<Vec<Option<RealtimeLink>>>,
+    addresses: Vec<SocketAddr>,
+    now: Instant,
+    air: Vec<(Instant, usize, usize, Vec<u8>)>,
+    /// `events[a][b]` is what `links[a][b]` told device `a`.
+    events: Vec<Vec<Vec<(Instant, RealtimeEvent)>>>,
+    /// A device whose packets, both ways, are all lost.
+    gone: Option<usize>,
+}
+
+impl Room {
+    fn opened() -> Self {
+        let now = Instant::now();
+        let addresses: Vec<SocketAddr> = (0..DEVICES)
+            .map(|n| format!("192.168.1.{}:40000", 10 + n).parse().unwrap())
+            .collect();
+        let link = |a: usize, b: usize| {
+            let role = if a < b {
+                RealtimeRole::Offerer
+            } else {
+                RealtimeRole::Answerer
+            };
+            (a != b).then(|| RealtimeLink::new(addresses[a], role, now).unwrap())
+        };
+        let mut links: Vec<Vec<_>> = (0..DEVICES)
+            .map(|a| (0..DEVICES).map(|b| link(a, b)).collect())
+            .collect();
+        for (a, b) in pairs() {
+            let described = links[b][a].as_ref().unwrap().description().clone();
+            let link = links[a][b].as_mut().unwrap();
+            link.connect(&described, now).unwrap();
+        }
+        let mut room = Self {
+            links,
+            addresses,
+            now,
+            air: Vec::new(),
+            events: vec![vec![Vec::new(); DEVICES]; DEVICES],
+            gone: None,
+        };
+        room.run(Duration::from_secs(3));
+        for (a, b) in pairs() {
+            assert!(room.link(a, b).is_open(), "{a} to {b} did not open");
+        }
+        room
+    }
+
+    fn link(&mut self, from: usize, to: usize) -> &mut RealtimeLink {
+        self.links[from][to].as_mut().unwrap()
+    }
+
+    fn collect(&mut self) {
+        for (a, b) in pairs() {
+            let link = self.links[a][b].as_mut().unwrap();
+            while let Some(out) = link.poll_transmit() {
+                let to = self.addresses.iter().position(|at| *at == out.destination);
+                let to = to.expect("a packet left for nobody in the room");
+                if self.gone != Some(a) && self.gone != Some(to) {
+                    let at = self.now + Duration::from_millis(2);
+                    self.air.push((at, a, to, out.bytes));
+                }
+            }
+            while let Some(event) = link.poll_event() {
+                self.events[a][b].push((self.now, event));
+            }
+        }
+    }
+
+    fn run(&mut self, span: Duration) {
+        let until = self.now + span;
+        loop {
+            self.collect();
+            let links = self.links.iter().flatten().flatten();
+            let timers = links.filter_map(RealtimeLink::next_timeout);
+            let next = self.air.iter().map(|(at, ..)| *at).chain(timers).min();
+            let Some(next) = next.filter(|at| *at < until) else {
+                self.now = until;
+                return;
+            };
+            self.now = self.now.max(next);
+            let now = self.now;
+            let (due, later) = self.air.drain(..).partition(|(at, ..)| *at <= now);
+            self.air = later;
+            let due: Vec<_> = due;
+            for (_, from, to, bytes) in due {
+                for link in self.links[to].iter_mut().flatten() {
+                    link.handle_datagram(now, self.addresses[from], &bytes);
+                }
+            }
+            for link in self.links.iter_mut().flatten().flatten() {
+                if link.next_timeout().is_some_and(|at| at <= now) {
+                    link.handle_timeout(now);
+                }
+            }
+        }
+    }
+
+    /// What arrived at `at` on its link to `from`, since the link opened.
+    fn arrived(&self, at: usize, from: usize) -> Vec<RealtimeEvent> {
+        let events = self.events[at][from].iter().map(|(_, event)| event);
+        events
+            .filter(|event| **event != RealtimeEvent::Open)
+            .cloned()
+            .collect()
+    }
+}
+
+/// Every ordered pair of different devices.
+fn pairs() -> impl Iterator<Item = (usize, usize)> {
+    (0..DEVICES).flat_map(|a| (0..DEVICES).filter_map(move |b| (a != b).then_some((a, b))))
+}
+
+/// A group is a set of links (ADR 0040). Everything arrives on the link it
+/// was sent on and on no other, though each device has one socket.
+#[test]
+fn three_devices_hold_a_link_to_each_other_on_one_socket_each() {
+    let mut room = Room::opened();
+    for (a, b) in pairs() {
+        let now = room.now;
+        let name = [a as u8, b as u8];
+        room.link(a, b).send_latest(now, 0, &name).unwrap();
+        room.link(a, b).send_reliable(now, &name).unwrap();
+    }
+    room.run(Duration::from_millis(50));
+    for (a, b) in pairs() {
+        let bytes = vec![b as u8, a as u8];
+        let arrived = room.arrived(a, b);
+        assert_eq!(arrived.len(), 2, "{b} to {a}: {arrived:?}");
+        assert!(arrived.contains(&RealtimeEvent::Reliable {
+            bytes: bytes.clone()
+        }));
+        assert!(arrived.contains(&RealtimeEvent::Latest { key: 0, bytes }));
+    }
+}
+
+/// One member that vanishes ends its own links. The other two carry on, and
+/// nothing between them is late while its messages go unanswered.
+#[test]
+fn a_member_that_vanishes_never_delays_or_ends_the_others() {
+    let mut room = Room::opened();
+    room.gone = Some(2);
+    let mut sent = Vec::new();
+    for n in 0..600u32 {
+        let now = room.now;
+        sent.push(now);
+        for to in [1, 2] {
+            // The link to the one that left ends on the way.
+            let sending = room.link(0, to).send_reliable(now, &n.to_be_bytes());
+            assert!(to == 2 || sending.is_ok());
+        }
+        room.run(Duration::from_millis(100));
+    }
+    for (a, b) in [(0, 2), (1, 2)] {
+        let ended = RealtimeEvent::Ended(RealtimeEnd::Lost);
+        assert_eq!(room.arrived(a, b).last(), Some(&ended));
+    }
+    assert!(room.link(0, 1).is_open() && room.link(1, 0).is_open());
+    let expected: Vec<_> = (0..600u32)
+        .map(|n| RealtimeEvent::Reliable {
+            bytes: n.to_be_bytes().to_vec(),
+        })
+        .collect();
+    assert_eq!(room.arrived(1, 0), expected);
+    let arrivals = room.events[1][0].iter().skip(1).map(|(at, _)| *at);
+    let worst = arrivals.zip(&sent).map(|(at, sent)| at - *sent).max();
+    assert_eq!(worst, Some(Duration::from_millis(2)));
+}
