@@ -46,6 +46,11 @@ Questions about a release, or about upgrading to one? Ask in the
   ratchet is still saved for every message before the frame is sent or the
   text is delivered. The wire format, the stored records and the API are
   unchanged.
+- **An encrypted message reads two MLS records from storage, not thirteen.**
+  The other eleven change only with a group's members or keys, so they are
+  kept in memory while storage still agrees with them
+  ([ADR 0041](docs/adr/0041-a-groups-records-are-kept-while-storage-agrees.md)).
+  The ratchet is still read and saved for every message.
 
 ## [0.35.1] — 2026-12-11
 

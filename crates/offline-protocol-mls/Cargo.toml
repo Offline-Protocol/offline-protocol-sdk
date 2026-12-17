@@ -56,6 +56,9 @@ sha2 = "0.10"
 # Ed25519 for signature verification
 ed25519-dalek = { version = "3.0", features = ["digest"] }
 
+# Wipes the group records kept in memory when they are dropped
+zeroize = { workspace = true }
+
 # UUID for group IDs
 uuid = { workspace = true }
 

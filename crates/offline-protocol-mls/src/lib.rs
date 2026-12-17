@@ -36,6 +36,7 @@
 pub mod discovery;
 pub mod error;
 pub mod group;
+mod group_cache;
 pub mod identity_assertion;
 pub mod invite;
 pub mod manager;

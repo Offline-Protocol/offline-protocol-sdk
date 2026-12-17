@@ -296,15 +296,13 @@ impl GroupManager {
     pub fn load_group(&self, group_id: &GroupId) -> Result<Option<MlsGroup>> {
         let key_type = StorageKeyType::GroupState.as_str();
         let data = self.storage.load(key_type, group_id.as_str())?;
+        // MlsGroup in OpenMLS 0.7 uses the storage provider pattern
+        let mls_group_id = openmls::group::GroupId::from_slice(group_id.as_str().as_bytes());
 
         match data {
-            Some(_bytes) => {
-                // MlsGroup in OpenMLS 0.7 uses the storage provider pattern
-                let mls_group_id =
-                    openmls::group::GroupId::from_slice(group_id.as_str().as_bytes());
-
+            Some(marker) => {
                 // Try to load from the provider's storage
-                match MlsGroup::load(self.provider.storage(), &mls_group_id) {
+                match self.provider.storage().load_group(&mls_group_id, &marker) {
                     Ok(Some(group)) => Ok(Some(group)),
                     Ok(None) => {
                         debug!(group_id = %group_id, "Group not found in crypto storage");
@@ -316,7 +314,10 @@ impl GroupManager {
                     ))),
                 }
             }
-            None => Ok(None),
+            None => {
+                self.provider.storage().forget_group(&mls_group_id)?;
+                Ok(None)
+            }
         }
     }
 
@@ -364,6 +365,10 @@ impl GroupManager {
         self.written_markers().remove(group_id.as_str());
 
         let mls_group_id = openmls::group::GroupId::from_slice(group_id.as_str().as_bytes());
+
+        // Nothing kept in memory may outlive the group, whatever fails below.
+        // It also makes the load that follows read storage itself.
+        self.provider.storage().forget_group(&mls_group_id)?;
 
         match MlsGroup::load(self.provider.storage(), &mls_group_id) {
             Ok(Some(mut group)) => {

@@ -3601,6 +3601,7 @@ mod tests {
     struct WatchedStorage {
         inner: InMemoryStorage,
         writes: std::sync::Mutex<Vec<(String, String)>>,
+        reads: std::sync::Mutex<Vec<String>>,
         refuse: std::sync::Mutex<Option<&'static str>>,
         unlisted: std::sync::Mutex<std::collections::HashSet<(String, String)>>,
     }
@@ -3612,6 +3613,13 @@ mod tests {
         }
         fn forget(&self) {
             self.writes.lock().unwrap().clear();
+            self.reads.lock().unwrap().clear();
+        }
+        /// The categories read since the last `forget`, sorted.
+        fn reads(&self) -> Vec<String> {
+            let mut reads = self.reads.lock().unwrap().clone();
+            reads.sort();
+            reads
         }
         fn refuse(&self, key_type: Option<&'static str>) {
             *self.refuse.lock().unwrap() = key_type;
@@ -3633,6 +3641,7 @@ mod tests {
             self.inner.store(key_type, key_id, data)
         }
         fn load(&self, key_type: &str, key_id: &str) -> StorageResult<Option<Vec<u8>>> {
+            self.reads.lock().unwrap().push(key_type.to_string());
             self.inner.load(key_type, key_id)
         }
         fn delete(&self, key_type: &str, key_id: &str) -> StorageResult<()> {
@@ -3703,6 +3712,221 @@ mod tests {
                     assert_eq!(store.count(MARKER), 0, "grouped: {grouped}");
                 }
             }
+        }
+    }
+
+    /// Once a group is in memory, a message reads the two records that say it
+    /// is still current, and nothing else.
+    #[test]
+    fn a_message_reads_the_marker_and_the_ratchet_only() {
+        let ((alice, sent), (bob, received)) = (watched("alice"), watched("bob"));
+        open_session(&alice, &bob);
+        let group = open_group(&alice, &bob);
+        for n in 0..5u8 {
+            for store in [&sent, &received] {
+                store.forget();
+            }
+            let direct = alice
+                .encrypt_for_existing_session(&addr("bob"), &[n])
+                .unwrap();
+            bob.decrypt_from_user(&direct, &addr("alice")).unwrap();
+            if n > 0 {
+                assert_eq!(sent.reads(), [MARKER, RATCHET]);
+                assert_eq!(received.reads(), [MARKER, RATCHET]);
+            }
+            sent.forget();
+            let grouped = alice.encrypt_for_group(&group, &[n]).unwrap();
+            bob.decrypt_from_group(&grouped, &addr("alice")).unwrap();
+            let reads = sent.reads();
+            let kept = ["tree", "group_context", "group_epoch_secrets"];
+            assert_eq!(
+                n > 0,
+                !reads.iter().any(|r| kept.contains(&r.as_str())),
+                "message {n} read {reads:?}"
+            );
+        }
+    }
+
+    /// Two managers take turns on one store, as an application and its iOS
+    /// extension can. What one keeps in memory must never hide what the other
+    /// wrote: a remembered ratchet would seal two messages under one key, and
+    /// the receiver would refuse the second.
+    #[test]
+    fn a_second_holder_of_the_store_is_always_seen() {
+        let ((app, store), (bob, _)) = (watched("alice"), watched("bob"));
+        open_session(&app, &bob);
+        let group = open_group(&app, &bob);
+        let extension = launch("alice", &store);
+
+        for n in 0..30u8 {
+            // Uneven turns, so each holder is at times one and at times
+            // several messages behind.
+            let holder = if n % 3 == 0 { &extension } else { &app };
+            let direct = holder.encrypt_for_user(&addr("bob"), &[n]).unwrap();
+            let opened = bob.decrypt_from_user(&direct, &addr("alice")).unwrap();
+            assert_eq!(opened, Some(vec![n]));
+
+            if n % 5 == 4 {
+                let commit = holder.update_keys(&group).unwrap();
+                bob.decrypt_from_group(&commit, &addr("alice")).unwrap();
+            }
+            let other = if n % 3 == 0 { &app } else { &extension };
+            let grouped = other.encrypt_for_group(&group, &[n]).unwrap();
+            let opened = bob.decrypt_from_group(&grouped, &addr("alice")).unwrap();
+            assert_eq!(opened, Some(vec![n]));
+
+            let reply = bob.encrypt_for_user(&addr("alice"), &[n]).unwrap();
+            let opened = other.decrypt_from_user(&reply, &addr("bob")).unwrap();
+            assert_eq!(opened, Some(vec![n]));
+        }
+
+        extension.delete_session(&addr("bob")).unwrap();
+        assert!(app
+            .encrypt_for_existing_session(&addr("bob"), b"gone")
+            .is_err());
+        assert!(!app.has_session(&addr("bob")).unwrap());
+    }
+
+    /// Another holder deletes a session and makes a new one in its place. The
+    /// marker comes back with the epoch it had, so only the ratchet says that
+    /// this is another group.
+    #[test]
+    fn a_session_another_holder_made_again_is_the_new_one() {
+        let ((app, store), (bob, _)) = (watched("alice"), watched("bob"));
+        open_session(&app, &bob);
+        app.encrypt_for_user(&addr("bob"), b"old").unwrap();
+        let before = store.marker(&slot("alice", "bob"));
+
+        let extension = launch("alice", &store);
+        extension.delete_session(&addr("bob")).unwrap();
+        bob.delete_session(&addr("alice")).unwrap();
+        open_session(&extension, &bob);
+        assert_eq!(store.marker(&slot("alice", "bob")), before);
+
+        let frame = app.encrypt_for_user(&addr("bob"), b"new").unwrap();
+        let opened = bob.decrypt_from_user(&frame, &addr("alice")).unwrap();
+        assert_eq!(opened, Some(b"new".to_vec()));
+    }
+
+    /// What is kept includes the epoch's secrets, so it goes when the group
+    /// does, however it goes, and no ratchet stays behind a load.
+    #[test]
+    fn a_group_that_is_gone_leaves_nothing_in_memory() {
+        let ((alice, store), (bob, _)) = (watched("alice"), watched("bob"));
+        let id = openmls::group::GroupId::from_slice(slot("alice", "bob").as_str().as_bytes());
+        let kept = || alice.provider.storage().kept(&id);
+        open_session(&alice, &bob);
+        alice.encrypt_for_user(&addr("bob"), b"hi").unwrap();
+        assert_eq!(kept(), (true, false));
+
+        // Wiped underneath the manager, as a logout does.
+        store
+            .inner
+            .delete(MARKER, slot("alice", "bob").as_str())
+            .unwrap();
+        assert!(!alice.has_session(&addr("bob")).unwrap());
+        assert_eq!(kept(), (false, false));
+
+        bob.delete_session(&addr("alice")).unwrap();
+        open_session(&alice, &bob);
+        alice.encrypt_for_user(&addr("bob"), b"hi").unwrap();
+        assert_eq!(kept(), (true, false));
+        alice.delete_session(&addr("bob")).unwrap();
+        assert_eq!(kept(), (false, false));
+
+        // A record that will not decode stops the load before the ratchet is
+        // taken.
+        bob.delete_session(&addr("alice")).unwrap();
+        open_session(&alice, &bob);
+        for key in store.inner.list_keys("tree").unwrap() {
+            store.inner.store("tree", &key, b"damaged").unwrap();
+        }
+        let again = launch("alice", &store);
+        assert!(again.encrypt_for_user(&addr("bob"), b"hi").is_err());
+        assert_eq!(again.provider.storage().kept(&id), (true, false));
+    }
+
+    /// A commit writes the marker last. A holder that loads the group while
+    /// another is partway through one sees the new ratchet beside old
+    /// records, and must not go on using those once the commit is complete.
+    #[test]
+    fn records_read_during_another_holders_commit_are_dropped() {
+        let ((alice, _), (app, store)) = (watched("alice"), watched("bob"));
+        let group = open_group(&alice, &app);
+        let before = store.inner.load(MARKER, group.as_str()).unwrap().unwrap();
+        let old: Vec<_> = ["tree", "group_context", "group_epoch_secrets"]
+            .into_iter()
+            .flat_map(|kind| {
+                let keys = store.inner.list_keys(kind).unwrap();
+                keys.into_iter().map(move |key| (kind, key))
+            })
+            .map(|(kind, key)| {
+                let bytes = store.inner.load(kind, &key).unwrap().unwrap();
+                (kind, key, bytes)
+            })
+            .collect();
+
+        let extension = launch("bob", &store);
+        let commit = alice.update_keys(&group).unwrap();
+        extension
+            .decrypt_from_group(&commit, &addr("alice"))
+            .unwrap();
+
+        // Put back what a half-written commit would still show, and load.
+        let mut new = vec![];
+        for (kind, key, bytes) in &old {
+            new.push(store.inner.load(kind, key).unwrap().unwrap());
+            store.inner.store(kind, key, bytes).unwrap();
+        }
+        let after = store.inner.load(MARKER, group.as_str()).unwrap().unwrap();
+        store.inner.store(MARKER, group.as_str(), &before).unwrap();
+        assert!(app.group_manager.load_group(&group).unwrap().is_some());
+
+        // The other holder finishes.
+        for ((kind, key, _), bytes) in old.iter().zip(&new) {
+            store.inner.store(kind, key, bytes).unwrap();
+        }
+        store.inner.store(MARKER, group.as_str(), &after).unwrap();
+
+        let frame = alice.encrypt_for_group(&group, b"after").unwrap();
+        let opened = app.decrypt_from_group(&frame, &addr("alice")).unwrap();
+        assert_eq!(opened, Some(b"after".to_vec()));
+    }
+
+    /// Every write a commit makes is refused in turn. Whatever was kept for
+    /// the group must then match storage: the manager that met the failure
+    /// behaves exactly as one launched afresh over the same store.
+    #[test]
+    fn a_refused_write_leaves_memory_and_storage_agreeing() {
+        for refused in [
+            "tree",
+            "group_context",
+            "group_epoch_secrets",
+            "interim_transcript_hash",
+            "confirmation_tag",
+            "openmls_group_state",
+            "resumption_psk_store",
+            RATCHET,
+            MARKER,
+        ] {
+            let ((alice, store), (bob, _)) = (watched("alice"), watched("bob"));
+            let group = open_group(&alice, &bob);
+            alice.encrypt_for_group(&group, b"warm").unwrap();
+
+            store.refuse(Some(refused));
+            assert!(alice.update_keys(&group).is_err(), "{refused} was written");
+            store.refuse(None);
+
+            let kept = alice.group_manager.load_group(&group).unwrap();
+            let fresh = launch("alice", &store)
+                .group_manager
+                .load_group(&group)
+                .unwrap();
+            assert_eq!(
+                format!("{:?}", kept.map(|g| (g.epoch(), g.export_ratchet_tree()))),
+                format!("{:?}", fresh.map(|g| (g.epoch(), g.export_ratchet_tree()))),
+                "after {refused} was refused"
+            );
         }
     }
 
