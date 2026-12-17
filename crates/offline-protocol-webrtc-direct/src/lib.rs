@@ -46,6 +46,9 @@
 //! run through the one `PeerStreamReader` and `frame` in
 //! `offline-protocol-transport`; this crate has no codec of its own.
 //!
+//! [`realtime`] is a second use of the same parts, between two devices that
+//! already share a session (ADR 0040).
+//!
 //! WebRTC comes from str0m. On Apple platforms it uses Apple's crypto,
 //! elsewhere aws-lc-rs.
 
@@ -55,6 +58,7 @@
 pub mod dial_code;
 mod listener;
 mod nomination;
+pub mod realtime;
 mod stun;
 
 pub use dial_code::{DialCode, DialCodeError};

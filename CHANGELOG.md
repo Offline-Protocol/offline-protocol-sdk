@@ -16,6 +16,17 @@ Questions about a release, or about upgrading to one? Ask in the
 
 ## [Unreleased]
 
+### Added
+
+- **A real-time link between two devices on one network**, for pointers,
+  game input and other traffic that is worthless late
+  ([ADR 0040](docs/adr/0040-a-real-time-link-keeps-nothing.md)). It is a Rust
+  API in `offline-protocol-webrtc-direct` for now: no binding exposes it yet.
+  It is for networks whose round trip stays well under 150 ms: past that,
+  the SCTP library it uses floods the network until it stops answering
+  every late acknowledgement with a FORWARD TSN. ADR 0040 gives the speed a
+  network needs for its delay.
+
 ### Changed
 
 - **An encrypted message writes one MLS record on each device, not two.**

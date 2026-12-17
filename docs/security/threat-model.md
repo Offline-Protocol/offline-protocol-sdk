@@ -1588,6 +1588,47 @@ every use of the code. An application should open the listener when a
 person asks to link a page and close it once that page is linked. A page
 should remove the code from its address bar once it has read it.
 
+### R36. A real-time link trusts the session, and its timing is visible
+
+A real-time link ([ADR 0040](../adr/0040-a-real-time-link-keeps-nothing.md))
+accepts exactly the certificate the peer described inside the confirmed 1:1
+session, so it opens to nobody the session does not already reach.
+
+**What an observer on the network sees:** that two addresses have a link, and
+the size and time of each packet. Content is encrypted. Timing is not hidden,
+and for key presses sent as they happen, timing is known to leak something
+about what is typed. An application that forwards typing should say so.
+
+**What a session peer can do:** make this device send connection checks to a
+private address and port of its choosing, for at most 10 seconds and only if
+the application accepts the link. The address cannot be public. A frame over
+its size limit is dropped, so a peer cannot make this device hold more than
+63 messages of 1,024 bytes ahead of a gap.
+
+**What a device on the same network can do:** end a link that is still
+opening, by sending one DTLS alert from the peer's address. Nothing is
+authenticated before the handshake ends, and str0m takes any DTLS record
+from a candidate address. It cannot open a link or read one, and an open
+link ignores it. The application can offer the link again. Blocking traffic
+for 3 seconds ends an open link too, as it would end any connection. One
+that can delay packets by more than about 75 ms each way, as a router under
+its control can, or drop about one packet in twenty on a slow network,
+makes both ends send hundreds to thousands of small packets a second for as
+long as it lasts, and on a slow network after it: frames
+expire before their acknowledgement returns, and the SCTP crate answers each
+late acknowledgement with another FORWARD TSN (ADR 0040). That costs
+battery and airtime, not secrecy, and ends with the link. It
+cannot keep a link open once the peer has gone: only an encrypted frame
+counts as hearing from the peer, and DTLS refuses one that is forged or
+replayed.
+
+**Forward secrecy:** each link has its own certificate and key exchange, and
+nothing about it is stored. Removing or blocking a peer does not reach into a
+link that is already open, so whoever holds the link must close it then.
+
+**Why it stands:** hiding the timing means delaying or padding traffic whose
+whole purpose is to be on time.
+
 ## Network egress
 
 Until 0.26 the Rust crates opened no socket: every byte that left a device
