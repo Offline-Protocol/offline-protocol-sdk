@@ -92,6 +92,16 @@ values, 125 a second, a reliable message every twelfth value and 2 ms each way:
 
 A gap past 150 ms is a second loss straight after the first.
 
+Two lost frames of the largest size still fill the channel until they expire,
+so large values also become fewer. At the same rate, the share that arrives is:
+
+| Loss | 64 bytes | 400 bytes | 1,024 bytes |
+|---|---|---|---|
+| 1% | 99% | 99% | 85% |
+| 5% | 95% | 95% | 51% |
+
+An application should keep latest values to a few hundred bytes.
+
 The lifetime also bounds how late a frame can arrive, so it must exceed the
 one-way delay of the network. 150 ms is far more than a frame usually takes
 across one network, and short enough that a lost value is soon replaced.
@@ -116,6 +126,12 @@ across one network, and short enough that a lost value is soon replaced.
   packets a second. A network that drops
   everything for longer than 3 seconds ends the link too, and the application
   offers a new one.
+- A link opens in about 20 ms, but slowly when the handshake loses a packet,
+  because WebRTC waits a second or more to resend one. On the same simulated
+  network, one link in a hundred took over 3 seconds at 1% loss and over 9 at
+  5%. Of 1,000 links, 5 missed the 10-second deadline at 5% loss and 30 at
+  10%. An application should show that it is connecting, and offer the link
+  again when it fails.
 - The application decides what to do when a link ends. One that forwards keys
   must release every key it was holding down.
 - The link is compiled with the `webrtc-direct` feature and adds no
