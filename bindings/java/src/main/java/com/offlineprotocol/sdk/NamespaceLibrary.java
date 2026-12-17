@@ -823,10 +823,10 @@ final class NamespaceLibrary {
         if (UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_eventcallback_on_event() != ((short) 15485)) {
             throw new RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project");
         }
-        if (UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_mlsstorageprovider_store() != ((short) 9534)) {
+        if (UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_mlsstorageprovider_store() != ((short) 3293)) {
             throw new RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project");
         }
-        if (UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_mlsstorageprovider_load() != ((short) 33472)) {
+        if (UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_mlsstorageprovider_load() != ((short) 37992)) {
             throw new RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project");
         }
         if (UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_mlsstorageprovider_delete() != ((short) 40050)) {

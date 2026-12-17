@@ -7,6 +7,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from conftest import InMemoryStorage
+from offline_protocol_sdk import ProtocolManager
 from offline_protocol_sdk.offline_protocol import (
     OverflowPolicy,
     ProtocolConfig,
@@ -680,3 +682,27 @@ class TestProtocolManagerTelemetry:
             assert pm.telemetry_install_id() == install_id
         finally:
             await pm.stop()
+
+
+def test_a_key_store_that_still_returns_lists_keeps_working(tmp_path) -> None:
+    """Stores written for 0.35.1 and earlier return a list of integers."""
+
+    class ListStorage(InMemoryStorage):
+        def load(self, key_type: str, key_id: str):
+            data = super().load(key_type, key_id)
+            return None if data is None else list(data)
+
+    async def address() -> str:
+        manager = ProtocolManager(
+            _make_config(), storage=storage, state_storage=InMemoryStorage()
+        )
+        await manager.start()
+        try:
+            return manager.local_address
+        finally:
+            await manager.stop()
+
+    storage = ListStorage()
+    first = asyncio.run(address())
+    assert first.startswith("off1")
+    assert asyncio.run(address()) == first

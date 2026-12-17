@@ -89,10 +89,10 @@ it the built-in file stores:
 engine.initialize_mls_with_file_stores(mls_dir, state_dir, store_key_32_bytes)
 ```
 
-or write two providers and pass them to `initialize_mls`. They carry bytes
-differently (R5 in the contract), and a provider you write should pass
+or write two providers and pass them to `initialize_mls`. Both carry
+bytes as a binary `String` (R5 in the contract), and a provider you write should pass
 `OfflineProtocol.run_storage_conformance`. [`test/memory_storage.rb`](test/memory_storage.rb)
-is a complete in-memory pair.
+is a complete in-memory one that serves as either.
 
 ## Tests
 

@@ -97,7 +97,7 @@ class TestSecureStorage:
     @patch("offline_protocol_sdk.secure_storage.keyring")
     def test_store_and_load(self, mock_kr: MagicMock) -> None:
         store = SecureStorage(service="test-svc")
-        data = [72, 101, 108, 108, 111]  # "Hello"
+        data = b"Hello"
 
         # index_get reads the index entry first; return None (empty index)
         mock_kr.get_password.return_value = None
@@ -151,7 +151,7 @@ class TestSecureStorage:
         store = SecureStorage(service="test-svc", namespace=ALICE)
         mock_kr.get_password.return_value = None
 
-        store.store("identity", "key-1", [1])
+        store.store("identity", "key-1", b"\x01")
 
         assert mock_kr.set_password.call_args_list[0].args[0] == f"test-svc:{ALICE}"
 
@@ -180,7 +180,7 @@ class TestLegacyStoreAdoption:
 
         store = SecureStorage(namespace=ALICE)
 
-        assert store.load("identity", "key_pair") == list(b"old-key")
+        assert store.load("identity", "key_pair") == b"old-key"
         assert store.legacy_adoption.kind == "adopt"
 
     def test_inherited_entries_are_promoted_into_the_namespaced_store(
@@ -210,7 +210,7 @@ class TestLegacyStoreAdoption:
         second = SecureStorage(namespace=ALICE)
 
         assert second.legacy_adoption.kind == "resume"
-        assert second.load("identity", "key_pair") == list(b"old-key")
+        assert second.load("identity", "key_pair") == b"old-key"
 
     def test_a_second_account_cannot_inherit_the_same_identity(
         self, fake_keyring: FakeKeyring
@@ -265,7 +265,7 @@ class TestLegacyStoreAdoption:
         assert alice.legacy_adoption.kind == "claim_unverified"
         assert bob.legacy_adoption.kind == "adopt"
         assert alice.load("identity", "key_pair") is None
-        assert bob.load("identity", "key_pair") == list(b"old-key")
+        assert bob.load("identity", "key_pair") == b"old-key"
 
     def test_a_claim_taken_between_our_read_and_write_is_a_conflict(
         self, fake_keyring: FakeKeyring
@@ -304,7 +304,7 @@ class TestLegacyStoreAdoption:
             secure_storage_module._LEGACY_SERVICE, "key_package", "peer-1", b"pkg"
         )
         store = SecureStorage(namespace=ALICE)
-        assert store.load("key_package", "peer-1") == list(b"pkg")
+        assert store.load("key_package", "peer-1") == b"pkg"
 
         store.delete("key_package", "peer-1")
 
@@ -321,7 +321,7 @@ class TestLegacyStoreAdoption:
             secure_storage_module._LEGACY_SERVICE, "key_package", "peer-1", b"pkg"
         )
         store = SecureStorage(namespace=ALICE)
-        assert store.load("key_package", "peer-1") == list(b"pkg")
+        assert store.load("key_package", "peer-1") == b"pkg"
         fake_keyring.refuse_deletes_to = secure_storage_module._LEGACY_SERVICE
 
         store.delete("key_package", "peer-1")
@@ -343,7 +343,7 @@ class TestLegacyStoreAdoption:
             secure_storage_module._LEGACY_SERVICE, "key_package", "peer-1", b"pkg"
         )
         store = SecureStorage(namespace=ALICE)
-        store.store("key_package", "peer-2", [2])
+        store.store("key_package", "peer-2", b"\x02")
         fake_keyring.refuse_deletes_to = secure_storage_module._LEGACY_SERVICE
 
         store.delete("key_package", "peer-1")
@@ -363,9 +363,9 @@ class TestLegacyStoreAdoption:
         fake_keyring.refuse_deletes_to = secure_storage_module._LEGACY_SERVICE
         store.delete("key_package", "peer-1")
 
-        store.store("key_package", "peer-1", [9, 9])
+        store.store("key_package", "peer-1", b"\x09\x09")
 
-        assert store.load("key_package", "peer-1") == [9, 9]
+        assert store.load("key_package", "peer-1") == b"\x09\x09"
         assert store.list_keys("key_package") == ["peer-1"]
 
     def test_a_tombstone_is_retired_once_the_legacy_copy_goes(
@@ -422,7 +422,7 @@ class TestLegacyStoreAdoption:
         # And once the tombstone is readable again, the key it never tombstoned
         # is inheritable exactly as before — the suppression was recoverable.
         fake_keyring.refuse_reads_with_prefix = None
-        assert store.load("key_package", "peer-1") == list(b"pkg")
+        assert store.load("key_package", "peer-1") == b"pkg"
 
     def test_a_delete_that_can_neither_remove_nor_tombstone_is_reported(
         self, fake_keyring: FakeKeyring
@@ -471,7 +471,7 @@ class TestLegacyStoreAdoption:
             secure_storage_module._LEGACY_SERVICE, "key_package", "peer-1", b"pkg"
         )
         store = SecureStorage(namespace=ALICE)
-        store.store("key_package", "peer-2", [2])
+        store.store("key_package", "peer-2", b"\x02")
 
         assert sorted(store.list_keys("key_package")) == ["peer-1", "peer-2"]
 
@@ -653,7 +653,7 @@ class TestLegacyStoreAdoption:
 
         # And only the winner reads through to the legacy key material.
         winner = stores[adopted[0]]
-        assert winner.load("identity", "key_pair") == list(b"old-key")
+        assert winner.load("identity", "key_pair") == b"old-key"
         assert loser.load("identity", "key_pair") is None
 
         # No interleaving: one account's whole probe/write/read-back sequence

@@ -238,7 +238,7 @@ reference to it first.
 |---|---|---|
 | Holds | MLS identity, sessions, groups, peer trust records, install secrets, the record-sealing key | Outbox, pending messages, session/Welcome lifecycles, peer snapshots, media descriptors, block list, Lamport clock |
 | Back it with | Keychain | `Application Support`, with `isExcludedFromBackup = true` — **must** be removed when the app is deleted |
-| Value type | `[UInt8]` (`sequence<u8>`) | `Data` (`bytes`) |
+| Value type | `Data` | `Data` |
 
 The Keychain can outlive an app container, which is why delivery state must not
 live in it: deleting the app would otherwise leave queued message plaintext and

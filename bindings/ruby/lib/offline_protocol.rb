@@ -14351,7 +14351,7 @@ module UniffiCallbackInterfaceMlsStorageProvider
       uniffi_obj.store(
         key_type.consume_into_string,
         key_id.consume_into_string,
-        data.consume_into_Sequenceu8
+        data.consume_into_bytes
       )
     end
     # No return value, so do nothing
@@ -14374,7 +14374,7 @@ module UniffiCallbackInterfaceMlsStorageProvider
       )
     end
     write_return_value = Proc.new do |v|
-      lowered = RustBuffer.alloc_from_OptionalSequenceu8(v)
+      lowered = RustBuffer.alloc_from_Optionalbytes(v)
       # Write a RustBuffer struct into the out pointer
       out_buf = RustBuffer.new uniffi_out_return
       out_buf[:capacity] = lowered[:capacity]

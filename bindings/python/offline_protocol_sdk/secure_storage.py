@@ -153,11 +153,11 @@ class SecureStorage(MlsStorageProvider):
 
     # -- MlsStorageProvider interface ----------------------------------------
 
-    def store(self, key_type: str, key_id: str, data: list[int]) -> None:
+    def store(self, key_type: str, key_id: str, data: bytes) -> None:
         with self._lock:
-            self._store(self._service, key_type, key_id, bytes(data))
+            self._store(self._service, key_type, key_id, data)
 
-    def load(self, key_type: str, key_id: str) -> list[int] | None:
+    def load(self, key_type: str, key_id: str) -> bytes | None:
         """Load one entry, falling through to the adopted legacy store on a miss.
 
         Each primitive below takes ``self._lock``, but this *compound*
@@ -185,7 +185,7 @@ class SecureStorage(MlsStorageProvider):
 
         current = self._read(self._service, key_type, key_id)
         if current is not None:
-            return list(current)
+            return current
 
         legacy = self._read_through_service(key_type)
         if legacy is None:
@@ -212,7 +212,7 @@ class SecureStorage(MlsStorageProvider):
                 logger.warning(
                     "failed to promote inherited entry for %s", key_type, exc_info=True
                 )
-        return list(inherited)
+        return inherited
 
     def delete(self, key_type: str, key_id: str) -> None:
         """Delete one entry from the namespaced store and the legacy one.

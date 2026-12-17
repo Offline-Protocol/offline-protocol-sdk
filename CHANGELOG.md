@@ -51,6 +51,17 @@ Questions about a release, or about upgrading to one? Ask in the
   kept in memory while storage still agrees with them
   ([ADR 0041](docs/adr/0041-a-groups-records-are-kept-while-storage-agrees.md)).
   The ratchet is still read and saved for every message.
+- **Breaking for an application with its own `MlsStorageProvider`: key
+  material crosses as raw bytes.** `store` receives and `load` returns
+  `ByteArray` in Kotlin, `Data` in Swift, `byte[]` in Java, `bytes` in Python
+  and a binary `String` in Ruby, as `ProtocolStateStorageProvider` already
+  does. Before, they were a list with an element for each byte. Swift, Kotlin
+  and Java refuse to compile until the two signatures change. Python's
+  `ProtocolManager` still takes a `load` that returns a list. Ruby, and Python
+  code that calls `initialize_mls` itself, do not check, and a list fails
+  inside the engine, so change `load` before you upgrade. The C callbacks, C#, React Native,
+  Flutter and the built-in stores need no change, and what is stored is the
+  same.
 
 ## [0.35.1] — 2026-12-11
 

@@ -191,7 +191,7 @@ enum LegacyStoreAdoption {
         /// Kotlin and Python providers already did: an account facing an
         /// unreadable claim starts fresh and says so, rather than inheriting an
         /// identity whose owner it could not establish.
-        static func of(bytes: [UInt8]) -> LegacyClaim {
+        static func of(bytes: Data) -> LegacyClaim {
             of(String(decoding: bytes, as: UTF8.self))
         }
     }

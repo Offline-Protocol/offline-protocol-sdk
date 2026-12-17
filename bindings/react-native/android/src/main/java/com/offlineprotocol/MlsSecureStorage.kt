@@ -269,9 +269,9 @@ class MlsSecureStorage internal constructor(
     /**
      * Stores data securely in the namespaced store.
      */
-    override fun store(keyType: String, keyId: String, data: List<UByte>) {
+    override fun store(keyType: String, keyId: String, data: ByteArray) {
         synchronized(LOCK) {
-            store(sharedPreferences, keyType, keyId, data.map { it.toByte() }.toByteArray())
+            store(sharedPreferences, keyType, keyId, data)
         }
     }
 
@@ -304,14 +304,14 @@ class MlsSecureStorage internal constructor(
      * all: its copy there outlived a delete, and promoting it would resurrect
      * key material the caller was told was gone.
      */
-    override fun load(keyType: String, keyId: String): List<UByte>? {
+    override fun load(keyType: String, keyId: String): ByteArray? {
         if (LegacyStoreAdoption.isReservedEntry(keyType)) {
             return null
         }
 
         // No lock needed for simple reads of the namespaced store; the
         // promotion below takes it.
-        read(sharedPreferences, keyType, keyId)?.let { return it.map { byte -> byte.toUByte() } }
+        read(sharedPreferences, keyType, keyId)?.let { return it }
 
         val legacy = readThroughStore(keyType) ?: return null
         val tombstone = tombstoneState(keyType, keyId)
@@ -335,7 +335,7 @@ class MlsSecureStorage internal constructor(
                 Log.w(TAG, "Failed to promote inherited entry for $keyType", error)
             }
         }
-        return inherited.map { it.toUByte() }
+        return inherited
     }
 
     /**

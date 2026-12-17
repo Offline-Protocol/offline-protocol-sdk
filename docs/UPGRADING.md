@@ -741,9 +741,10 @@ returns:
 | Swift | `Data` |
 | Python | `bytes` |
 
-`MlsStorageProvider` is **unchanged** — still `sequence<u8>` (`List<UByte>` /
-`[UInt8]` / `list[int]`). It carries key material a few hundred bytes at a time,
-where representation does not matter. Protocol-state records reach megabytes,
+`MlsStorageProvider` did not change in this release: it stayed `sequence<u8>`
+(`List<UByte>` / `[UInt8]` / `list[int]`). It takes `bytes` as well after
+`v0.35.1`, so when you move to a later version, change both
+([CHANGELOG](../CHANGELOG.md)). Protocol-state records reach megabytes,
 and `List<UByte>` boxes every element with no `valueOf` cache — on the order of
 two million short-lived objects per call for a 2 MiB record, inbound *and*
 outbound.

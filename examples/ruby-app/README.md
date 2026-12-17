@@ -78,9 +78,9 @@ starts Ruby, because the loader reads it only at launch
 
 ## Where to go next
 
-- Callbacks and storage providers run inside the engine, and the two storage
-  interfaces carry bytes differently:
-  [R5](../../docs/bridges/ruby.md#r5-callbacks-are-duck-typed-and-the-two-storage-providers-take-different-bytes).
+- Callbacks and storage providers run inside the engine, and storage carries
+  bytes as binary strings:
+  [R5](../../docs/bridges/ruby.md#r5-callbacks-are-duck-typed-and-storage-providers-carry-binary-strings).
 - Keep the engine reachable for the life of the process:
   [R3](../../docs/bridges/ruby.md#r3-an-engine-that-is-collected-while-it-holds-a-callback-leaks-the-callback).
 - The host fills the telemetry platform:

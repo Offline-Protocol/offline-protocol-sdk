@@ -57,14 +57,13 @@ class MemoryStore(MlsStorageProvider):
         self._data: dict[tuple[str, str], bytes] = {}
         self._lock = threading.Lock()
 
-    def store(self, key_type: str, key_id: str, data: list[int]) -> None:
+    def store(self, key_type: str, key_id: str, data: bytes) -> None:
         with self._lock:
-            self._data[(key_type, key_id)] = bytes(data)
+            self._data[(key_type, key_id)] = data
 
-    def load(self, key_type: str, key_id: str) -> list[int] | None:
+    def load(self, key_type: str, key_id: str) -> bytes | None:
         with self._lock:
-            raw = self._data.get((key_type, key_id))
-            return None if raw is None else list(raw)
+            return self._data.get((key_type, key_id))
 
     def delete(self, key_type: str, key_id: str) -> None:
         with self._lock:

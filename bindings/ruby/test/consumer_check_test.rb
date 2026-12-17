@@ -90,38 +90,36 @@ class ConsumerCheckTest < Minitest::Test
   end
 
   def test_a_ruby_storage_provider_passes_the_conformance_suite
-    report = Sdk.run_storage_conformance(MemoryStorage.new.state)
+    report = Sdk.run_storage_conformance(MemoryStorage.new)
     assert_includes report, '"failures":[]'
   end
 
   def test_two_ruby_providers_give_the_engine_an_address
     store = MemoryStorage.new
     e = engine
-    e.initialize_mls(store.mls, store.state)
+    e.initialize_mls(store, store)
     assert e.local_address.start_with?("off1")
     assert_operator store.size, :>, 0, "nothing reached the providers"
     e.start
     e.stop
   end
 
-  # The key material provider's store receives signed values (R8) and keeps
-  # them through pack("C*"), which wraps them back to bytes. Only a reload of
-  # sealed state proves that: the record key that seals it is random bytes and
-  # goes through the signed read, where the identity key pair is stored as text
-  # and never does. A store that kept the wrong bytes reopens a flushed document
-  # as absent, without an error, and passes every other test here.
+  # Only a reload of sealed state proves that a provider keeps key material
+  # whole: the record key that seals it is random bytes, where the identity key
+  # pair is stored as text. A store that kept the wrong bytes reopens a flushed
+  # document as absent, without an error, and passes every other test here.
   def test_a_document_sealed_through_ruby_providers_survives_a_reload
     store = MemoryStorage.new
     title = '{"kind":"text","value":"hello"}'
     first = engine
-    first.initialize_mls(store.mls, store.state)
+    first.initialize_mls(store, store)
     docs = Sdk::DataStore.new(first)
     docs.create_doc("notes", "n1")
     docs.map_set("notes", "n1", "fields", "title", title)
     docs.flush("notes", "n1")
 
     second = engine
-    second.initialize_mls(store.mls, store.state)
+    second.initialize_mls(store, store)
     assert_equal first.local_address, second.local_address, "the identity did not survive a reload"
     assert_equal title, Sdk::DataStore.new(second).map_get_json("notes", "n1", "fields", "title"),
                  "a sealed document did not survive a reload through the Ruby providers"

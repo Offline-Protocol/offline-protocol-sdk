@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .offline_protocol import (
+    MlsStorageProvider,
     BleTransportCallback,
     EventCallback,
     MessagePriority,
@@ -359,6 +360,31 @@ class _FileStores:
         self._store_key = None
 
 
+class _KeyMaterial(MlsStorageProvider):
+    """The application's key store, with ``load`` returning ``bytes``.
+
+    ``MlsStorageProvider`` carried lists of integers up to 0.35.1. A store
+    written for that still returns one, which the generated code passes to the
+    library unchecked, and the engine is unusable from then on.
+    """
+
+    def __init__(self, inner: Any) -> None:
+        self._inner = inner
+
+    def store(self, key_type: str, key_id: str, data: bytes) -> None:
+        self._inner.store(key_type, key_id, data)
+
+    def load(self, key_type: str, key_id: str) -> bytes | None:
+        data = self._inner.load(key_type, key_id)
+        return data if data is None or isinstance(data, bytes) else bytes(data)
+
+    def delete(self, key_type: str, key_id: str) -> None:
+        self._inner.delete(key_type, key_id)
+
+    def list_keys(self, key_type: str) -> list[str]:
+        return self._inner.list_keys(key_type)
+
+
 class ProtocolManager:
     """Manages the full protocol lifecycle for desktop platforms.
 
@@ -626,7 +652,9 @@ class ProtocolManager:
                 raise
         else:
             try:
-                self._protocol.initialize_mls(self._storage, self._state_storage)
+                self._protocol.initialize_mls(
+                    _KeyMaterial(self._storage), self._state_storage
+                )
             except Exception as exc:
                 logger.warning("MLS initialisation failed (non-fatal): %s", exc)
 

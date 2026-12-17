@@ -190,7 +190,7 @@ Dir.mktmpdir("offline-protocol-ruby-example") do |root|
 
     # send_file chunks and encrypts the bytes; file_received carries the
     # reassembled data as base64 for the host to save or display. File data
-    # crosses as an array of byte values (docs/bridges/ruby.md, R5).
+    # crosses as an array of byte values (docs/bridges/ruby.md, R8).
     attachment = "Offline Protocol Ruby attachment\n"
     file_id = alice.engine.send_file(bob.address, attachment.bytes, "note.txt")
     until_done(devices, "bob received the original file bytes") do

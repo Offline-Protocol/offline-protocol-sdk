@@ -141,7 +141,7 @@ final class LegacyStoreAdoptionTests: XCTestCase {
     /// refuses the wipe, and adoption conflicts rather than inheriting an
     /// identity whose owner it could not establish.
     func testNonUtf8ClaimIsOwnedNotAbsent() {
-        let garbage: [UInt8] = [0xFF, 0xFE, 0xFD]
+        let garbage = Data([0xFF, 0xFE, 0xFD])
         let claim = LegacyStoreAdoption.LegacyClaim.of(bytes: garbage)
 
         XCTAssertNotEqual(claim, .absent)
@@ -161,13 +161,13 @@ final class LegacyStoreAdoptionTests: XCTestCase {
     /// through either one cannot change who may destroy the store.
     func testByteAndStringClaimsAgree() {
         XCTAssertEqual(
-            LegacyStoreAdoption.LegacyClaim.of(bytes: Array(namespace.utf8)),
+            LegacyStoreAdoption.LegacyClaim.of(bytes: Data(namespace.utf8)),
             .owned(by: namespace)
         )
-        XCTAssertEqual(LegacyStoreAdoption.LegacyClaim.of(bytes: []), .absent)
+        XCTAssertEqual(LegacyStoreAdoption.LegacyClaim.of(bytes: Data()), .absent)
         XCTAssertTrue(
             LegacyStoreAdoption.shouldWipeLegacy(
-                .of(bytes: Array(namespace.utf8)),
+                .of(bytes: Data(namespace.utf8)),
                 namespace: namespace
             )
         )

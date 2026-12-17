@@ -2903,10 +2903,10 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_offline_protocol_uniffi_checksum_method_eventcallback_on_event() and 0xFFFF) != 15485) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_offline_protocol_uniffi_checksum_method_mlsstorageprovider_store() and 0xFFFF) != 9534) {
+    if ((lib.uniffi_offline_protocol_uniffi_checksum_method_mlsstorageprovider_store() and 0xFFFF) != 3293) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_offline_protocol_uniffi_checksum_method_mlsstorageprovider_load() and 0xFFFF) != 33472) {
+    if ((lib.uniffi_offline_protocol_uniffi_checksum_method_mlsstorageprovider_load() and 0xFFFF) != 37992) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_offline_protocol_uniffi_checksum_method_mlsstorageprovider_delete() and 0xFFFF) != 40050) {
@@ -12880,9 +12880,9 @@ public object FfiConverterTypeEventCallback: FfiConverterCallbackInterface<Event
 
 public interface MlsStorageProvider {
     
-    fun `store`(`keyType`: kotlin.String, `keyId`: kotlin.String, `data`: List<kotlin.UByte>)
+    fun `store`(`keyType`: kotlin.String, `keyId`: kotlin.String, `data`: kotlin.ByteArray)
     
-    fun `load`(`keyType`: kotlin.String, `keyId`: kotlin.String): List<kotlin.UByte>?
+    fun `load`(`keyType`: kotlin.String, `keyId`: kotlin.String): kotlin.ByteArray?
     
     fun `delete`(`keyType`: kotlin.String, `keyId`: kotlin.String)
     
@@ -12902,7 +12902,7 @@ internal object uniffiCallbackInterfaceMlsStorageProvider {
                 uniffiObj.`store`(
                     FfiConverterString.lift(`keyType`),
                     FfiConverterString.lift(`keyId`),
-                    FfiConverterSequenceUByte.lift(`data`),
+                    FfiConverterByteArray.lift(`data`),
                 )
             }
             val writeReturn = { _: Unit -> Unit }
@@ -12923,7 +12923,7 @@ internal object uniffiCallbackInterfaceMlsStorageProvider {
                     FfiConverterString.lift(`keyId`),
                 )
             }
-            val writeReturn = { value: List<kotlin.UByte>? -> uniffiOutReturn.setValue(FfiConverterOptionalSequenceUByte.lower(value)) }
+            val writeReturn = { value: kotlin.ByteArray? -> uniffiOutReturn.setValue(FfiConverterOptionalByteArray.lower(value)) }
             uniffiTraitInterfaceCallWithError(
                 uniffiCallStatus,
                 makeCall,
