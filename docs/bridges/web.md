@@ -1284,9 +1284,11 @@ app from the code it shows (W16).
   of the [two-device checklist](web-devices.md), not run yet (W15).
 - **Documents between a browser and a native device, run.** The page and the
   phone run one engine and one value codec (W17), so they agree by
-  construction, but the tests replicate between two browser engines only,
-  and no device run has synced a document between a page and a phone. A
-  group space and `fetchAttachmentFrom` are not exercised from a page either.
+  construction, but the tests replicate between two browser engines only.
+  By hand, Chromium has synced a document in a personal space with two
+  phones ([device runs](web-devices.md#device-linking)). No run has synced
+  a page and a phone in an ordinary group space or a 1:1 space, and
+  `fetchAttachmentFrom` is not exercised from a page.
 - **Device linking between a page and a phone in CI.** The page runs the
   engine's own ceremony (W18), and Chromium has linked to two phones by hand
   ([device runs](web-devices.md#device-linking)), but CI links two browser

@@ -383,8 +383,13 @@ export class OfflineNode extends EventTarget {
   /// A one-time code another of this user's devices passes to
   /// linkDeviceWithCode. Whoever presents it first is admitted; ending this
   /// node's worker (a reload, a closed tab) revokes it.
-  createDeviceLinkCode({ ttlSecs } = {}) {
-    return this.#call("createDeviceLinkCode", { ttlSecs });
+  createDeviceLinkCode(options = {}) {
+    // A bare number, the React Native shape, would destructure to no
+    // lifetime and issue the 600 s default: a longer exposure than asked.
+    if (options === null || Object.getPrototypeOf(options) !== Object.prototype) {
+      return Promise.reject(new TypeError("createDeviceLinkCode takes { ttlSecs }, not a bare lifetime"));
+    }
+    return this.#call("createDeviceLinkCode", { ttlSecs: options.ttlSecs });
   }
 
   /// Asks the device that issued `code` to admit this one. Resolves with its

@@ -50,6 +50,8 @@ run(async (step) => {
   await refused("a fractional lifetime", () => a.createDeviceLinkCode({ ttlSecs: 600.5 }));
   await refused("a negative lifetime", () => a.createDeviceLinkCode({ ttlSecs: -1 }));
   await refused("a lifetime below the engine's minimum", () => a.createDeviceLinkCode({ ttlSecs: 5 }));
+  // React Native's shape: read as no options, it would issue the default.
+  await refused("a bare lifetime", () => a.createDeviceLinkCode(120));
   const code = await a.createDeviceLinkCode({ ttlSecs: 120 });
   if (!code.startsWith("oplink1.")) throw new Error(`code ${code}`);
   const space = await a.personalSpaceId();
