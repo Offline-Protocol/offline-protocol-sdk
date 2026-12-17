@@ -1610,7 +1610,10 @@ opening, by sending one DTLS alert from the peer's address. Nothing is
 authenticated before the handshake ends, and str0m takes any DTLS record
 from a candidate address. It cannot open a link or read one, and an open
 link ignores it. The application can offer the link again. Blocking traffic
-for 3 seconds ends an open link too, as it would end any connection.
+for 3 seconds ends an open link too, as it would end any connection. It
+cannot keep a link open once the peer has gone: only an encrypted frame
+counts as hearing from the peer, and DTLS refuses one that is forged or
+replayed.
 
 **Forward secrecy:** each link has its own certificate and key exchange, and
 nothing about it is stored. Removing or blocking a peer does not reach into a

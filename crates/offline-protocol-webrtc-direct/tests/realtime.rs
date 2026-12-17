@@ -600,6 +600,81 @@ fn a_peer_that_vanishes_ends_the_link_within_seconds() {
     }
 }
 
+/// Only the peer itself keeps a link up. Its address is no proof of it, and
+/// neither is a packet it did send, recorded and sent again: a replayed
+/// connection check kept a dead link open without end.
+#[test]
+fn forged_and_replayed_packets_do_not_keep_a_dead_link_open() {
+    let mut net = Net::opened();
+    // Everything the peer sends in a second, idle and not: connection checks,
+    // their answers, and encrypted frames.
+    let mut replayed = vec![vec![23, 254, 253, 0, 1, 0, 0, 0, 0, 0, 9, 0, 1, 0]];
+    for n in 0..1000u32 {
+        if n == 500 {
+            let now = net.now;
+            net.ends[0].send_reliable(now, b"key").unwrap();
+        }
+        // Half the delay, so no packet crosses unseen between two looks.
+        net.run(net.delay / 2);
+        for packet in net.air.iter().filter(|p| p.from == 0) {
+            if !replayed.contains(&packet.bytes) {
+                replayed.push(packet.bytes.clone());
+            }
+        }
+    }
+    let checks = replayed.iter().filter(|p| p[..2] == [0, 1]).count();
+    let records = replayed.iter().filter(|p| p[0] >= 20).count();
+    assert!(
+        checks > 0 && records > 2,
+        "{checks} checks, {records} records"
+    );
+    let gone = net.now;
+    net.loss = 100;
+    for _ in 0..100 {
+        for packet in &replayed {
+            let (now, source) = (net.now, net.addresses[0]);
+            net.ends[1].handle_datagram(now, source, packet);
+        }
+        net.run(Duration::from_millis(100));
+    }
+    assert_eq!(net.ended(1), vec![RealtimeEnd::Lost]);
+    let after = net.events[1].last().unwrap().0.duration_since(gone);
+    assert!(after <= Duration::from_secs(3), "ended {after:?} later");
+}
+
+/// A peer that restarts and links again from the same port. Its new link's
+/// packets come from the old one's address, and the old link, which nothing
+/// answers any more, must not take them for its own.
+#[test]
+fn a_new_link_from_the_same_port_does_not_keep_the_old_one_open() {
+    let mut old = Net::opened();
+    let mut new = Net::new();
+    let gone = old.now;
+    new.now = gone;
+    // The old link's other end is gone, and every packet that reaches this
+    // device's port reaches both links on it.
+    new.connect();
+    while new.now < gone + Duration::from_secs(10) {
+        // Half the delay, so no packet crosses unseen between two looks.
+        new.run(new.delay / 2);
+        for packet in new.air.iter().filter(|p| p.from == 1) {
+            old.ends[0].handle_datagram(new.now, old.addresses[1], &packet.bytes);
+        }
+        if old.ends[0].next_timeout().is_some_and(|at| at <= new.now) {
+            old.ends[0].handle_timeout(new.now);
+        }
+        old.now = new.now;
+        while old.ends[0].poll_transmit().is_some() {}
+        while let Some(event) = old.ends[0].poll_event() {
+            old.events[0].push((old.now, event));
+        }
+    }
+    assert!(new.ends.iter().all(RealtimeLink::is_open));
+    assert_eq!(old.ended(0), vec![RealtimeEnd::Lost]);
+    let after = old.events[0].last().unwrap().0.duration_since(gone);
+    assert!(after <= Duration::from_secs(3), "ended {after:?} later");
+}
+
 /// The other side of the same rule: a gap in the network shorter than the
 /// silence it allows ends nothing.
 #[test]
@@ -612,6 +687,18 @@ fn a_short_outage_does_not_end_the_link() {
     for side in 0..2 {
         assert!(net.ends[side].is_open());
         assert!(net.ended(side).is_empty());
+    }
+}
+
+/// With nothing to send, heartbeats are all that shows a peer is there.
+#[test]
+fn an_idle_link_survives_a_network_that_loses_a_fifth_of_everything() {
+    for seed in 0..10 {
+        let mut net = Net::opened();
+        net.seed = seed * 104_729 + 3;
+        net.loss = 20;
+        net.run(Duration::from_secs(600));
+        assert!(net.ends.iter().all(RealtimeLink::is_open), "seed {seed}");
     }
 }
 

@@ -34,8 +34,14 @@ Both sides are full ICE agents with one host candidate each. **Each MUST refuse
 a certificate whose hash is not the described one.** A link that has not opened
 10 seconds after both descriptions are known ends.
 
-Once open, each side checks the pair every 500 ms. A side that receives
-nothing from its peer for 3 seconds ends the link as lost.
+Once open, each side checks the pair every 500 ms, and a side that has written
+no frame for 250 ms MUST write an acknowledgement. A side that receives no
+frame from its peer for 3 seconds ends the link as lost. Until the peer's first
+frame it waits 10 seconds instead, because the peer may open later.
+
+**Only a frame on the channel counts as hearing the peer.** A packet's source
+address does not, because another link from the same port has the same one.
+Neither does a signed connection check, because it can be replayed.
 
 There is one data channel, negotiated with stream id 0, unordered, with a
 packet lifetime of 150 ms. A sender drops a frame it has held that long, and

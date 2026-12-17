@@ -59,13 +59,13 @@ the pointer moving:
 | Loss | Resent by | Median | 99% | Worst |
 |---|---|---|---|---|
 | 1% | WebRTC | 2 ms | 30 ms | 1,014 ms |
-| 1% | this crate | 2 ms | 22 ms | 22 ms |
+| 1% | this crate | 2 ms | 2 ms | 22 ms |
 | 5% | WebRTC | 2 ms | 1,334 ms | 2,966 ms |
 | 5% | this crate | 2 ms | 22 ms | 46 ms |
 
 Over real UDP sockets on one Mac, with no radio, 125 latest values and 10
 reliable messages a second arrived in 0.4 ms at the median in two runs, and
-in 4.7 ms and 3.3 ms at worst. The figures are from
+in 3.0 ms and 3.4 ms at worst. The figures are from
 `measure_reliable_delay_under_loss` and the `realtime_delay` example. Wi-Fi
 adds its own delay, which is not measured here.
 
@@ -88,7 +88,9 @@ values, 125 a second, a reliable message every twelfth value and 2 ms each way:
 | 1% | at its first resend | 2,988 ms | 1,938 ms |
 | 1% | after 150 ms | 167 ms | 153 ms |
 | 5% | at its first resend | 2,192 ms | 1,178 ms |
-| 5% | after 150 ms | 167 ms | 282 ms |
+| 5% | after 150 ms | 303 ms | 305 ms |
+
+A gap past 150 ms is a second loss straight after the first.
 
 The lifetime also bounds how late a frame can arrive, so it must exceed the
 one-way delay of the network. 150 ms is far more than a frame usually takes
@@ -107,9 +109,11 @@ across one network, and short enough that a lost value is soon replaced.
   chooses.
 - A device's links may share one UDP socket. The platform gives each datagram
   to every link on it, and a link ignores what is not its own.
-- A link that hears nothing from its peer for 3 seconds ends. ICE alone took
+- A link that receives no frame from its peer for 3 seconds ends. ICE alone took
   22 seconds to notice a peer that had gone, and keeps a pair for 15 seconds
-  after the peer's last check whatever it is told. A network that drops
+  after the peer's last check whatever it is told. An idle side therefore
+  sends a frame every 250 ms, which with ICE's own checks is about 12 small
+  packets a second. A network that drops
   everything for longer than 3 seconds ends the link too, and the application
   offers a new one.
 - The application decides what to do when a link ends. One that forwards keys
@@ -125,6 +129,10 @@ across one network, and short enough that a lost value is soon replaced.
   delay that never drains.
 - **Dropping frames after a number of resends rather than a lifetime.** The
   second table is what comes back.
+- **Counting anything but an encrypted frame as a sign of the peer.** With any
+  packet from its address, a peer that restarted and linked again from the
+  same port held its old link open for 15 seconds. With ICE's signed checks,
+  one that is recorded and replayed holds a dead link open without end.
 - **Writing every waiting reliable message before any latest value.** A
   backlog of them then stops the values for as long as it takes to drain.
 - **One set of keys or one resend queue for a whole group.** The slowest

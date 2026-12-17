@@ -38,6 +38,8 @@
 //!   with them.
 //! - **A peer that goes silent ends the link within 3 seconds.** An
 //!   application that forwards keys holds them down until the link ends.
+//!   Only a frame on the encrypted channel shows the peer is there, so an
+//!   idle side sends one every 250 ms. A packet's address shows nothing.
 //! - **Nothing here is stored.** What has not arrived when the link ends is
 //!   gone. A message that must survive that is an ordinary message.
 
@@ -105,17 +107,23 @@ const RESEND_INITIAL: Duration = Duration::from_millis(100);
 /// past [`RESEND_MAX`].
 const MAX_DOUBLINGS: u32 = 5;
 
-/// How often ICE checks a working link, which also sets how often each side
-/// hears from the other when nothing else is sent. str0m's default is 3
-/// seconds.
+/// How often ICE checks a working link. str0m's default is 3 seconds.
 const CHECK_EVERY: Duration = Duration::from_millis(500);
 
-/// An open link that hears nothing from its peer this long ends as lost. ICE
-/// alone keeps a link it has checked for 15 seconds after the peer's last
-/// check, and str0m has no setting for that: a peer that had gone took 22
-/// seconds to notice, and an application that forwards keys holds them down
-/// until then. Checks arrive about four times a second, so this is a dozen
-/// lost in a row.
+/// A side that has written nothing for this long writes an acknowledgement,
+/// so its peer hears from it.
+const HEARTBEAT: Duration = Duration::from_millis(250);
+
+/// An open link that receives no frame from its peer this long ends as lost:
+/// a dozen heartbeats in a row. ICE alone took 22 seconds to notice a peer
+/// that had gone, and an application that forwards keys holds them down until
+/// then.
+///
+/// Only a frame counts, because only the peer can make one. Any packet from
+/// the peer's address used to, and a peer that restarted and linked again
+/// from the same port held its old link open for 15 seconds. A connection
+/// check signed with the link's password is no better: one that is recorded
+/// and replayed keeps a dead link open without end.
 const PEER_SILENCE: Duration = Duration::from_secs(3);
 
 /// `FRAME_LATEST ‖ key(1) ‖ counter(4) ‖ value`. Integers are big endian.
@@ -303,8 +311,8 @@ pub struct RealtimeLink {
     /// When a frame was last written. Every frame written by then is
     /// delivered or dropped [`FRAME_LIFETIME`] later.
     wrote_at: Instant,
-    /// When a datagram from the peer last arrived.
-    heard_at: Instant,
+    /// When the link ends unless a frame from the peer arrives first.
+    silent_at: Instant,
     transmits: VecDeque<Transmit>,
     events: VecDeque<RealtimeEvent>,
     now: Instant,
@@ -401,7 +409,7 @@ impl RealtimeLink {
             latest_turn: false,
             full: false,
             wrote_at: now,
-            heard_at: now,
+            silent_at: now,
             transmits: VecDeque::new(),
             events: VecDeque::new(),
             now,
@@ -480,7 +488,6 @@ impl RealtimeLink {
         if !self.rtc.accepts(&input) {
             return;
         }
-        self.heard_at = now;
         let fed = self.rtc.handle_input(input).is_ok();
         self.run(fed);
     }
@@ -495,9 +502,12 @@ impl RealtimeLink {
             self.end(RealtimeEnd::Failed);
             return;
         }
-        if self.open && now >= self.heard_at + PEER_SILENCE {
+        if self.open && now >= self.silent_at {
             self.end(RealtimeEnd::Lost);
             return;
+        }
+        if self.open && now >= self.wrote_at + HEARTBEAT {
+            self.acknowledge = true;
         }
         let fed = self.rtc.handle_input(Input::Timeout(now)).is_ok();
         self.run(fed);
@@ -522,12 +532,15 @@ impl RealtimeLink {
         } else {
             self.next_resend()
         };
-        let silent = self.open.then(|| self.heard_at + PEER_SILENCE);
-        let own = match (own, silent) {
-            (Some(own), Some(silent)) => Some(own.min(silent)),
-            (own, silent) => own.or(silent),
-        };
-        Some(own.map_or(self.rtc_timeout, |at| at.min(self.rtc_timeout)))
+        // A heartbeat that is due and found the channel full waits for room
+        // in the same way.
+        let heartbeat = Some(self.wrote_at + HEARTBEAT).filter(|at| self.open && *at > self.now);
+        let silent = self.open.then_some(self.silent_at);
+        [own, heartbeat, silent]
+            .into_iter()
+            .flatten()
+            .chain([self.rtc_timeout])
+            .min()
     }
 
     /// The next datagram to send.
@@ -685,10 +698,16 @@ impl RealtimeLink {
         match event {
             Event::ChannelOpen(id, _) if Some(id) == self.channel => {
                 self.open = true;
-                self.heard_at = self.now;
+                // The peer opens a moment later, and by its own deadline
+                // when the handshake loses packets. It cannot write before.
+                self.silent_at = self.now + OPEN_DEADLINE;
+                self.wrote_at = self.now;
                 self.events.push_back(RealtimeEvent::Open);
             }
-            Event::ChannelData(data) if Some(data.id) == self.channel => self.on_frame(&data.data),
+            Event::ChannelData(data) if Some(data.id) == self.channel => {
+                self.silent_at = self.now + PEER_SILENCE;
+                self.on_frame(&data.data);
+            }
             Event::ChannelClose(_)
             | Event::IceConnectionStateChange(IceConnectionState::Disconnected) => {
                 return Err(End);
