@@ -22,10 +22,9 @@ Questions about a release, or about upgrading to one? Ask in the
   game input and other traffic that is worthless late
   ([ADR 0040](docs/adr/0040-a-real-time-link-keeps-nothing.md)). It is a Rust
   API in `offline-protocol-webrtc-direct` for now: no binding exposes it yet.
-  It is for networks whose round trip stays well under 150 ms: past that,
-  the SCTP library it uses floods the network until it stops answering
-  every late acknowledgement with a FORWARD TSN. ADR 0040 gives the speed a
-  network needs for its delay.
+  It measures its network and follows it, so that values become fewer on a
+  slow or lossy one and not late. ADR 0040 gives what it measured and the
+  slowest network it is for.
 
 ### Changed
 

@@ -39,12 +39,15 @@ into a growing delay.
 5. **This crate resends reliable messages, not WebRTC.** See below.
 6. **Every payload fits one datagram** (1,024 bytes). Losing one packet then
    loses one value, and nothing is reassembled.
-7. **A frame lives 150 ms.** See below. When reliable messages and latest
-   values both wait, they take turns, so neither kind can stop the other.
+7. **A frame outlives the round trip, and not by much.** See below. When
+   reliable messages and latest values both wait, they take turns, so neither
+   kind can stop the other.
 8. **A link has two ends, and a device holds one per peer.** A group is a set
    of links, and sending to all of them belongs to the layer above. The trust,
    the resends and "the newest wins" are all per receiver, so one member on a
    bad network never delays another.
+9. **Every frame measures the round trip.** It carries a stamp and returns the
+   peer's. The resend wait, the lifetime and the budget all follow from it.
 
 ## Why WebRTC's own reliable channel is not used
 
@@ -61,7 +64,7 @@ the pointer moving:
 | 1% | WebRTC | 2 ms | 30 ms | 1,014 ms |
 | 1% | this crate | 2 ms | 2 ms | 22 ms |
 | 5% | WebRTC | 2 ms | 1,334 ms | 2,966 ms |
-| 5% | this crate | 2 ms | 22 ms | 46 ms |
+| 5% | this crate | 2 ms | 22 ms | 62 ms |
 
 Over real UDP sockets on one Mac, with no radio, 125 latest values and 10
 reliable messages a second arrived in 0.4 ms at the median in two runs, and
@@ -69,155 +72,119 @@ in 3.0 ms and 3.4 ms at worst. The figures are from
 `measure_reliable_delay_under_loss` and the `realtime_delay` example. Wi-Fi
 adds its own delay, which is not measured here.
 
-## Why a frame has a lifetime
+## Why a frame has a lifetime, and why it follows the round trip
 
-Writes wait while the channel holds two frames of the largest size, so a slow
-network makes values fewer rather than late. What the channel holds counts a
-lost frame until SCTP drops it. The first version allowed no resend, and SCTP
-drops such a frame only when it would have resent it: when later traffic
-shows the gap, or when its own timer fires, after at least a second. Two lost frames of 1,024 bytes
-stopped every write, nothing then showed the gap, and the whole link waited
-for the timer, reliable messages included. The table above used 4-byte
-values and did not show it.
+Writes wait while the channels hold a budget of frames, so a slow network
+makes values fewer rather than late. What a channel holds counts a lost frame
+until SCTP drops it. The first version allowed no resend, and SCTP drops such a
+frame only when later traffic shows the gap, or when its own timer fires after
+at least a second. Two lost frames of 1,024 bytes stopped every write, nothing
+then showed the gap, and the whole link waited for the timer: 2,988 ms at 1%
+loss. A lifetime drops a lost frame on time with no traffic behind it.
 
-A lifetime drops a lost frame on time with no traffic behind it. With 1,024-byte
-values, 125 a second, a reliable message every twelfth value and 2 ms each way:
-
-| Loss | Frames dropped | Longest gap in values | Worst reliable message |
-|---|---|---|---|
-| 1% | at its first resend | 2,988 ms | 1,938 ms |
-| 1% | after 150 ms | 167 ms | 153 ms |
-| 5% | at its first resend | 2,192 ms | 1,178 ms |
-| 5% | after 150 ms | 303 ms | 305 ms |
-
-A gap past 150 ms is a second loss straight after the first.
-
-Two lost frames of the largest size still fill the channel until they expire,
-so large values also become fewer. At the same rate, the share that arrives is:
-
-| Loss | 64 bytes | 400 bytes | 1,024 bytes |
-|---|---|---|---|
-| 1% | 99% | 99% | 85% |
-| 5% | 95% | 95% | 51% |
-
-An application should keep latest values to a few hundred bytes.
-
-The lifetime also bounds how late a frame can arrive, so it must exceed the
-**round trip** of the network, not only the one-way delay. A frame that
-expires before its acknowledgement can come back sets off a loop in the SCTP
-crate that str0m uses (sctp-proto 0.10.8). The sender sends a FORWARD TSN for
+**The lifetime must exceed the round trip.** A frame that expires before its
+acknowledgement can come back sets off a loop in the SCTP crate that str0m uses
+(sctp-proto 0.10.8; 0.11.0 has it too). The sender sends a FORWARD TSN for
 every acknowledgement that arrives behind the point it abandoned, and the
-receiver answers each stale one with an immediate acknowledgement, as RFC
-3758 asks. Each answer brings another FORWARD TSN. With values of 8 bytes, 60
-a second both ways and no loss, one side sent this many packets a second over
-the last 5 of 20 seconds:
+receiver answers each stale one with an immediate acknowledgement, as RFC 3758
+asks. Each answer brings another FORWARD TSN. Nothing above str0m can see these
+packets, which travel encrypted.
 
-| Each way | Packets a second |
-|---|---|
-| 2 ms | 94 |
-| 60 ms | 94 |
-| 76 ms | 267 |
-| 80 ms | 368 |
-| 84 ms | 6,812 |
-| 100 ms | 10,548 |
+The second version gave every frame 150 ms, and the loop started on any network
+with a longer round trip, or on a slow one whose own queue made it longer. str0m
+fixes a channel's lifetime when the channel is made, so the link now has four
+channels and writes each frame on the shortest that lives two expected round
+trips. Packets a second from each side, with values of 8 bytes both ways and no
+loss:
 
-The round trip that counts includes the queue the link builds on the way.
-On a slow network that loses packets, that queue alone is enough, with a
-base delay of 10 ms each way (see "Why a frame is counted with its
-overhead").
+| Values | Each way | 150 ms alone | Follows the round trip |
+|---|---|---|---|
+| 60 a second | 40 ms | 93 | 93 |
+| 60 a second | 100 ms | 12,617 | 94 |
+| 60 a second | 200 ms | 6,694 | 93 |
+| 125 a second | 100 ms | 21,584 | under 280 |
 
-On a slow network a short rise in delay is enough: at 60 kB/s, three seconds
-at 100 ms each way left values 2.5 seconds late long after the delay fell
-back. Nothing above str0m can see these packets, which travel encrypted, so
-the fix belongs in sctp-proto: repeat a FORWARD TSN for the same point only
-after a pause. Patched that way, every case above stays under 500 packets
-a second. Until that ships, the link is for networks whose round trip,
-queue included, stays well under 150 ms. One Wi-Fi network is a few
-milliseconds.
+**Two round trips, not one.** SCTP's own quick resend repairs most losses
+within them, so fewer frames are abandoned at all. At just over one, 250 values
+a second both ways made 4,900 packets a second at 100 ms each way and 5% loss.
 
-150 ms is far more than a frame usually takes across one network, and short
-enough that a lost value is soon replaced. A longer lifetime was tried: 400
-ms ended every case above, but the loop came back at a round trip of 400 ms,
-and a lost value held the link back longer.
+**Never as long as a second.** That is SCTP's own timer. When it fires, SCTP
+shrinks its window to one packet, and heartbeats wait behind what it holds.
+With lifetimes up to 2 seconds, 10 of 40 links at 20% loss ended as lost with
+both ends there. With 650 ms as the longest, none did.
 
 ## Why a frame is counted with its overhead
 
-The channel's count holds only a frame's own bytes. A frame of a few bytes
-costs about 100 more on the network, in DTLS, SCTP, UDP and IP headers.
-Counted by its own bytes, the budget of two full frames admitted about 150
-small ones, and on a slow network they took longer than their 150 ms
-lifetime to cross. The lifetime then dropped them from the count while they
-were still queued on the way, so the budget let in more, and the queue grew.
-With a router that queues without limit and 2 ms each way, the values of
-the last 5 seconds of a 30-second run arrived this late at the median:
+A channel's count holds only a frame's own bytes. A frame of a few bytes costs
+about 100 more on the network, in DTLS, SCTP, UDP and IP headers. Counted by
+its own bytes, the budget admitted about 150 small ones, and the queue on a
+slow network grew without end: values of 8 bytes, 250 a second, on 20 kB/s were
+9.1 seconds late after half a minute.
 
-| Values | Network | Counted alone | Counted with overhead |
-|---|---|---|---|
-| 8 bytes, 250 a second | 20 kB/s | 9.1 s | 70 ms |
-| 8 bytes, 1,000 a second | 20 kB/s | 15.4 s | 71 ms |
-| 8 bytes, 1,000 a second | 60 kB/s | 3.2 s | 21 ms |
-| 64 bytes, 1,000 a second | 20 kB/s | 5.4 s | 83 ms |
+The same cost is why what waits together shares a frame. SCTP puts small
+frames in one packet anyway, but each still spent its 100 bytes of the budget.
+With 20 keys that change 60 times a second, both ways, the share that arrived
+was:
 
-The same rule sets the slowest network the link keeps on time: the budget
-must cross it within the lifetime. Two full frames with their overhead are
-about 2,300 bytes, so for values flowing one way with no loss that is about
-15 kB/s each way (120 kbit/s). Over 20 seconds of 1,024-byte values, the
-worst delay was 133 ms at 15 kB/s and 2.2 s at 12.5 kB/s.
+| Network | One value a frame | Shared frames |
+|---|---|---|
+| 20 ms each way, 1% loss | 60% | 93% |
+| 45 kB/s, 5 ms each way, 1% loss | 14% | 77% |
 
-When both sides send and packets are lost, the floor is higher, and it
-rises with the delay. Many small frames, their acknowledgements and the
-frames SCTP abandons build a queue on a slow network, and that queue adds
-to the round trip until frames expire before their acknowledgement returns.
-The loop above then starts with no long delay at all. With values of 8
-bytes, 250 a second, both sides sending for 30 seconds and 5% loss, the
-values of the last 5 seconds arrived this late at worst:
+## Why the budget follows the network
 
-| Each way | 45 kB/s | 90 kB/s | 150 kB/s |
-|---|---|---|---|
-| 2 ms | 9 ms | 3 ms | 2 ms |
-| 10 ms | 3,252 ms | 11 ms | 10 ms |
-| 20 ms | 4,673 ms | 21 ms | 20 ms |
-| 40 ms | 4,305 ms | 191 ms | 45 ms |
+A fixed budget of two full frames let about 2,300 bytes through per round trip,
+however fast the network was, and two lost frames stopped every write until
+they expired. The budget now grows while writes wait and the round trip shows
+no queue, and halves when it shows one. The share of values that arrived, one
+way, with no limit on the network:
 
-The late cells sent about 800 packets a second, the loop of the previous
-section. With 1% loss, 45 kB/s stayed on time up to 40 ms each way, and at
-30 kB/s even 2 ms each way left values seconds late. Values of 400 and 1,024
-bytes, 125 a second, stayed under 180 ms in every cell, because they make
-far fewer frames.
+| Values | Each way | Loss | Fixed | Follows the network |
+|---|---|---|---|---|
+| 8 bytes, 250 a second | 100 ms | 0% | 42% | 100% |
+| 400 bytes, 125 a second | 20 ms | 0% | 80% | 100% |
+| 400 bytes, 125 a second | 40 ms | 0% | 40% | 90% |
+| 1,024 bytes, 125 a second | 2 ms | 5% | 47% | 87% |
+| 1,024 bytes, 125 a second | 20 ms | 0% | 33% | 66% |
+| 1,024 bytes, 125 a second | 40 ms | 0% | 18% | 36% |
 
-So the link keeps values on time on **about 90 kB/s each way** (720 kbit/s)
-for a delay up to 20 ms each way, and about 150 kB/s up to 40 ms. Below it,
-values are as late as the network's own queue is deep. A working Wi-Fi
-network is far faster than either.
+**It stops at four full frames of payload.** SCTP keeps a window of at least
+four packets after it repairs a loss, and what is written past the window waits
+inside SCTP, where a newer value cannot replace it. Allowed 32 kB, the link
+delivered every 1,024-byte value at 40 ms each way with no loss, and values up
+to 112 ms late at 2 ms each way with 5%. On time matters more than all of them,
+so an application should still keep latest values to a few hundred bytes.
 
-## Why a long round trip carries fewer values
+## The slowest network
 
-The channel counts a frame until it is acknowledged, not only until it
-leaves. The budget of two full frames therefore lets about 2,300 bytes
-through per round trip, however fast the network is, and values past that
-are replaced. With no loss, no limit on the network and both sides sending,
-the share of values that arrived was:
+With values of 8 bytes, 250 a second, both sides sending for 30 seconds, the
+values of the last 10 seconds arrived this late at worst:
 
-| Each way | 8 bytes, 250 a second | 400 bytes, 125 a second | 1,024 bytes, 125 a second |
-|---|---|---|---|
-| 2 ms | 100% | 100% | 100% |
-| 20 ms | 100% | 80% | 33% |
-| 40 ms | 90% | 40% | 18% |
-| 60 ms | 60% | 29% | 12% |
+| Network | Each way | Loss | 150 ms, fixed budget | Now |
+|---|---|---|---|---|
+| 45 kB/s | 2 ms | 5% | 9 ms | 10 ms |
+| 45 kB/s | 20 ms | 5% | 4,844 ms | 97 ms |
+| 45 kB/s | 40 ms | 5% | 4,455 ms | 201 ms |
+| 20 kB/s | 2 ms | 1% | 9,614 ms | 131 ms |
+| 20 kB/s | 40 ms | 1% | 9,769 ms | 147 ms |
+| 20 kB/s | 2 ms | 5% | 10,533 ms | 1,859 ms |
 
-What arrives is still on time. A longer round trip makes values fewer, as a
-slower network does, which is one more reason to keep them small.
+So the link keeps small values on time on **about 45 kB/s each way** (360
+kbit/s) up to 5% loss, and on 20 kB/s up to 1%. Values of 1,024 bytes on a slow
+network that loses packets are worse than before at the edge: on 20 kB/s with
+5% loss and 2 ms each way, the 99th percentile over 40 runs went from 143 to 222 ms and the
+worst from 229 to 522. A working Wi-Fi network is far faster than either.
+
+Every figure here is simulated, with `measure_latest_values_across_networks`.
+None is from a radio.
 
 ## Consequences
 
 - Both devices need a path to each other's private address: one Wi-Fi
   network, or a fast link ([ADR 0038](0038-a-fast-link-is-offered-inside-the-session.md)).
   There is no relay and no Bluetooth fallback.
-- The round trip, with the queue the link builds included, must stay well
-  under 150 ms, or the SCTP crate floods the network (see "Why a frame has
-  a lifetime"). On a slow network that loses packets the queue alone gets
-  there. This holds until sctp-proto stops answering every late
-  acknowledgement with a FORWARD TSN.
+- The round trip must stay under about 600 ms, or the SCTP crate floods the
+  network. One Wi-Fi network is a few milliseconds.
 - The platform owns the UDP socket and the clock, as for ADR 0039.
 - The cost grows with the group. When every member links to every other, *n*
   members hold *n(n - 1)/2* links, and each sends a copy of every value to
@@ -251,10 +218,13 @@ slower network does, which is one more reason to keep them small.
 - **Queueing latest values.** A network slower than the sender then builds a
   delay that never drains.
 - **Dropping frames after a number of resends rather than a lifetime.** The
-  second table is what comes back.
-- **Counting only a frame's own bytes against the budget.** The table under
-  "Why a frame is counted with its overhead" is what comes back: small values on a slow network arrive seconds late,
-  and later the longer they flow.
+  link then waits for SCTP's one-second timer.
+- **One lifetime for every network.** Short, it floods any network with a
+  longer round trip. Past a second, it ends links that only lose packets.
+- **Counting only a frame's own bytes against the budget.** Small values on a
+  slow network arrive seconds late, and later the longer they flow.
+- **A larger budget than SCTP's smallest window.** Values then wait inside
+  SCTP after a loss.
 - **Counting anything but an encrypted frame as a sign of the peer.** With any
   packet from its address, a peer that restarted and linked again from the
   same port held its old link open for 15 seconds. With ICE's signed checks,

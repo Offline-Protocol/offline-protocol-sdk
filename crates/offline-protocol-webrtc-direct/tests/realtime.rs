@@ -8,7 +8,7 @@ use std::net::SocketAddr;
 use offline_protocol_core::time::{Duration, Instant};
 use offline_protocol_webrtc_direct::realtime::{
     RealtimeEnd, RealtimeError, RealtimeEvent, RealtimeLink, RealtimeRole, MAX_LATEST_BYTES,
-    MAX_RELIABLE_BYTES, OPEN_DEADLINE,
+    MAX_RELIABLE_BYTES, MAX_RELIABLE_QUEUED, OPEN_DEADLINE,
 };
 
 struct Packet {
@@ -773,6 +773,13 @@ fn payloads_are_bounded_and_a_full_queue_refuses() {
     let refused = (0..1100).find_map(|_| end.send_reliable(now, &[0; MAX_RELIABLE_BYTES]).err());
     assert_eq!(refused, Some(RealtimeError::Overflow));
     assert!(end.is_open());
+    // One-byte messages fit the bytes a million times over, and each costs
+    // this device far more than its byte.
+    let end = &mut net.ends[1];
+    let accepted = (0..100_000)
+        .take_while(|_| end.send_reliable(now, &[1]).is_ok())
+        .count();
+    assert_eq!(accepted, MAX_RELIABLE_QUEUED);
 }
 
 #[test]
@@ -1032,6 +1039,29 @@ fn a_lost_full_size_value_holds_the_link_for_at_most_its_lifetime() {
     }
 }
 
+/// The same on hosts whose timers are 50 ms late. A datagram that arrives
+/// first moves the clock past a lost frame's lifetime, and the frame must be
+/// dropped then, not at the next timer.
+#[test]
+fn a_late_host_still_drops_a_lost_value_on_time() {
+    for seed in 0..10 {
+        let mut net = Net::opened();
+        net.seed = seed * 7919 + 1;
+        net.loss = 2;
+        net.late = Duration::from_millis(50);
+        for n in 0..3000u32 {
+            let mut value = vec![0u8; MAX_LATEST_BYTES];
+            value[..4].copy_from_slice(&n.to_be_bytes());
+            let now = net.now;
+            net.ends[0].send_latest(now, 0, &value).unwrap();
+            net.run(Duration::from_millis(8));
+        }
+        let values = net.latest(1, 0);
+        let gap = values.windows(2).map(|w| w[1].0 - w[0].0).max().unwrap();
+        assert!(gap < Duration::from_millis(250), "seed {seed}: {gap:?}");
+    }
+}
+
 /// The round trip grows from 4 to 90 ms after the link has measured it.
 /// Without a resend wait that stays doubled until a message sent once is
 /// acknowledged, every message went twice or three times, and none could
@@ -1091,13 +1121,13 @@ fn a_reliable_backlog_never_stops_latest_values() {
 }
 
 /// Packets a second the first side sends over the last 5 of 20 seconds, with
-/// 8-byte values at 60 a second both ways and this much delay each way.
-fn packets_a_second_at(delay: Duration) -> usize {
+/// 8-byte values both ways and this much delay each way.
+fn packets_a_second_at(delay: Duration, hz: u32) -> usize {
     let mut net = Net::opened();
     net.delay = delay;
     let mut counted = 0;
-    for n in 0..60 * 20u32 {
-        if n == 60 * 15 {
+    for n in 0..hz * 20 {
+        if n == hz * 15 {
             counted = net.sent;
         }
         for side in 0..2 {
@@ -1106,7 +1136,7 @@ fn packets_a_second_at(delay: Duration) -> usize {
                 .send_latest(now, 0, &n.to_be_bytes())
                 .unwrap();
         }
-        net.run(Duration::from_micros(16_667));
+        net.run(Duration::from_secs(1) / hz);
     }
     assert!(net.ends.iter().all(RealtimeLink::is_open));
     (net.sent - counted) as usize / 5
@@ -1114,61 +1144,196 @@ fn packets_a_second_at(delay: Duration) -> usize {
 
 /// A frame that expires before its acknowledgement returns makes sctp-proto
 /// answer every later acknowledgement with a FORWARD TSN, and its peer answer
-/// each of those at once. Under the lifetime, the link sends about what it
-/// writes: values, acknowledgements and ICE checks.
+/// each of those at once. With one lifetime of 150 ms, 100 ms each way made
+/// 10,000 packets a second at 60 values and 21,000 at 125.
 #[test]
-fn a_round_trip_under_the_lifetime_sends_no_more_than_it_writes() {
-    for each_way in [2, 30, 60] {
-        let rate = packets_a_second_at(Duration::from_millis(each_way));
+fn a_long_round_trip_does_not_flood_the_network() {
+    for hz in [60, 125] {
+        for each_way in [2, 60, 84, 100, 200, 300] {
+            let rate = packets_a_second_at(Duration::from_millis(each_way), hz);
+            assert!(
+                rate < hz as usize * 2 + 30,
+                "{hz} values, {each_way} ms each way: {rate} packets a second"
+            );
+        }
+    }
+}
+
+/// On a slow network that loses packets the link's own queue lengthens the
+/// round trip, which set off the same flood with no long delay at all and
+/// left values over 3 seconds late.
+#[test]
+fn a_slow_network_that_loses_packets_stays_on_time_both_ways() {
+    for (rate, loss) in [(45_000, 5), (30_000, 1), (20_000, 1)] {
+        let cell = Cell {
+            size: 8,
+            hz: 250,
+            both: true,
+            delay: 10,
+            rate: Some(rate),
+            loss,
+        };
+        let measured = cell.measure();
         assert!(
-            rate < 150,
-            "{each_way} ms each way: {rate} packets a second"
+            measured.worst < Duration::from_millis(300) && measured.packets < 600,
+            "{rate} B/s, {loss}% loss: worst {:?}, {} packets a second",
+            measured.worst,
+            measured.packets
         );
     }
 }
 
-/// The same past the lifetime, and on a slow network that loses packets,
-/// where the link's own queue lengthens the round trip. With sctp-proto
-/// 0.10.8 the first reached about 10,500 packets a second at 100 ms each way,
-/// and the second left values over 3 seconds late. Patched to repeat a
-/// FORWARD TSN for the same point only after a pause, both pass (ADR 0040).
+/// The delay of a working network jumps for three seconds and falls back, as
+/// a phone's radio does. Frames on the way when it jumps expire early, and
+/// what that starts must die out rather than feed itself.
 #[test]
-#[ignore = "fails until sctp-proto stops answering every late SACK with a FORWARD TSN"]
-fn a_round_trip_past_the_lifetime_does_not_flood_the_network() {
-    let mut net = Net::opened();
-    net.delay = Duration::from_millis(10);
-    net.rate = Some(45_000);
-    net.loss = 5;
-    let mut sent = Vec::new();
-    for n in 0..250 * 30u32 {
-        sent.push(net.now);
-        for side in 0..2 {
-            let now = net.now;
-            net.ends[side]
-                .send_latest(now, 0, &n.to_be_bytes())
+fn a_spike_in_delay_leaves_nothing_behind() {
+    for rate in [None, Some(60_000)] {
+        for spike in [100, 200, 300] {
+            let mut net = Net::opened();
+            net.rate = rate;
+            let mut sent = Vec::new();
+            let mut busiest = 0;
+            let mut last = 0;
+            for second in 0..12u64 {
+                let spiked = (3..6).contains(&second);
+                net.delay = Duration::from_millis(if spiked { spike } else { 3 });
+                let before = net.sent;
+                for _ in 0..125 {
+                    let n = sent.len() as u32;
+                    sent.push(net.now);
+                    for side in 0..2 {
+                        let now = net.now;
+                        net.ends[side]
+                            .send_latest(now, 0, &n.to_be_bytes())
+                            .unwrap();
+                    }
+                    net.run(Duration::from_millis(8));
+                }
+                last = net.sent - before;
+                busiest = busiest.max(last);
+            }
+            let late = net
+                .latest(1, 0)
+                .iter()
+                .filter(|(_, n)| *n >= 125 * 8)
+                .map(|(at, n)| at.duration_since(sent[*n as usize]))
+                .max()
                 .unwrap();
+            let case = format!("{rate:?} B/s, {spike} ms");
+            assert!(busiest < 1500, "{case}: {busiest} packets in a second");
+            assert!(
+                last < 260,
+                "{case}: still {last} packets in the last second"
+            );
+            assert!(
+                late < Duration::from_millis(50),
+                "{case}: still {late:?} late"
+            );
         }
-        net.run(Duration::from_millis(4));
     }
-    let end = net.now;
-    let worst = net
-        .latest(1, 0)
-        .iter()
-        .filter(|(_, n)| end.duration_since(sent[*n as usize]) < Duration::from_secs(5))
-        .map(|(at, n)| at.duration_since(sent[*n as usize]))
-        .max()
-        .unwrap();
-    assert!(
-        worst < Duration::from_millis(400),
-        "45 kB/s, 10 ms each way, 5% loss: worst {worst:?}"
-    );
-    for each_way in [84, 100, 200] {
-        let rate = packets_a_second_at(Duration::from_millis(each_way));
+}
+
+/// The budget follows the network. Two full frames a round trip let a third
+/// of these through at 20 ms each way with nothing lost, and 2 lost frames
+/// stopped the rest until they expired.
+#[test]
+fn large_values_use_a_network_that_has_room() {
+    for (delay, loss, least) in [(20, 0, 60), (2, 5, 85), (5, 1, 95)] {
+        let cell = Cell {
+            size: MAX_LATEST_BYTES,
+            hz: 125,
+            both: false,
+            delay,
+            rate: None,
+            loss,
+        };
+        let measured = cell.measure();
         assert!(
-            rate < 500,
-            "{each_way} ms each way: {rate} packets a second"
+            measured.share >= least && measured.median == Duration::from_millis(delay),
+            "{delay} ms, {loss}%: {}% arrived, median {:?}",
+            measured.share,
+            measured.median
+        );
+        // What waits inside SCTP cannot be replaced, and comes late.
+        assert!(
+            measured.worst < Duration::from_millis(delay + 40),
+            "{delay} ms, {loss}%: worst {:?}",
+            measured.worst
         );
     }
+}
+
+/// Large values on networks that lose a tenth and a fifth of everything. A
+/// lifetime past SCTP's one-second timer let it shrink its window to one
+/// packet, heartbeats waited behind what it held, and a quarter of these
+/// links ended though both ends were there.
+#[test]
+fn heavy_loss_never_ends_a_busy_link() {
+    for (delay, rate, loss, jitter) in [(40, Some(45_000), 10, 0), (2, None, 20, 10)] {
+        for seed in 0..20 {
+            let mut net = Net::opened();
+            net.seed = seed * 7919 + 1;
+            net.delay = Duration::from_millis(delay);
+            net.rate = rate;
+            net.loss = loss;
+            net.jitter = Duration::from_millis(jitter);
+            for n in 0..125 * 30u32 {
+                for side in 0..2 {
+                    let now = net.now;
+                    let sent = net.ends[side].send_latest(now, 0, &[1; MAX_LATEST_BYTES]);
+                    assert!(sent.is_ok(), "{loss}%, seed {seed}: ended at value {n}");
+                }
+                net.run(Duration::from_millis(8));
+            }
+        }
+    }
+}
+
+/// Twenty keys that change together, 60 times a second. Values that wait
+/// share a frame: with one frame each, the overhead charged for every frame
+/// spent the budget and 60% arrived.
+#[test]
+fn values_under_many_keys_share_frames() {
+    let mut net = Net::opened();
+    net.delay = Duration::from_millis(20);
+    net.loss = 1;
+    for n in 0..60 * 20u32 {
+        for side in 0..2 {
+            for key in 0..20 {
+                let now = net.now;
+                net.ends[side]
+                    .send_latest(now, key, &[n; 3].map(u32::to_be_bytes).concat())
+                    .unwrap();
+            }
+        }
+        net.run(Duration::from_secs(1) / 60);
+    }
+    let arrived: usize = (0..20).map(|key| net.latest(1, key).len()).sum();
+    let share = arrived * 100 / (60 * 20 * 20);
+    assert!(share > 80, "{share}% arrived");
+}
+
+/// The largest frame there is must fit one datagram on any network.
+#[test]
+fn no_packet_is_larger_than_the_smallest_ipv6_network_carries() {
+    let mut net = Net::opened();
+    net.loss = 10;
+    for n in 0..200u32 {
+        for side in 0..2 {
+            let now = net.now;
+            for key in 0..3 {
+                let _ = net.ends[side].send_latest(now, key, &[n as u8; MAX_LATEST_BYTES]);
+            }
+            net.ends[side]
+                .send_reliable(now, &[n as u8; MAX_RELIABLE_BYTES])
+                .unwrap();
+        }
+        net.run(Duration::from_millis(20));
+    }
+    let largest = net.sizes.iter().max().unwrap();
+    // 1,280 less the IPv6 and UDP headers.
+    assert!(*largest > MAX_LATEST_BYTES && *largest <= 1232, "{largest}");
 }
 
 /// Link-local IPv6, as the platform reports it: with the interface's scope on
@@ -1187,4 +1352,104 @@ fn a_scoped_link_local_link_opens() {
     net.ends[0].send_reliable(now, &7u32.to_be_bytes()).unwrap();
     net.run(Duration::from_millis(50));
     assert_eq!(net.reliable(1), vec![7]);
+}
+
+/// What one network does to latest values.
+struct Cell {
+    size: usize,
+    hz: u32,
+    both: bool,
+    delay: u64,
+    rate: Option<u64>,
+    loss: u32,
+}
+
+struct Measured {
+    /// Values that arrived, out of 100 sent.
+    share: usize,
+    median: Duration,
+    late: Duration,
+    worst: Duration,
+    /// Packets and bytes a second from the first side.
+    packets: usize,
+    bytes: usize,
+}
+
+impl Cell {
+    /// Sends for 30 seconds and looks at the values of the last 10, by when
+    /// a delay that grows has grown.
+    fn measure(&self) -> Measured {
+        let mut net = Net::opened();
+        net.delay = Duration::from_millis(self.delay);
+        net.rate = self.rate;
+        net.loss = self.loss;
+        let mut value = vec![0u8; self.size];
+        let mut sent = Vec::new();
+        let from = self.hz * 20;
+        let mut before = 0;
+        for n in 0..self.hz * 30 {
+            if n == from {
+                before = net.sizes.len();
+            }
+            value[..4].copy_from_slice(&n.to_be_bytes());
+            sent.push(net.now);
+            for side in 0..=usize::from(self.both) {
+                let now = net.now;
+                net.ends[side].send_latest(now, 0, &value).unwrap();
+            }
+            net.run(Duration::from_secs(1) / self.hz);
+        }
+        let sizes = net.sizes[before..].to_vec();
+        net.run(Duration::from_secs(2));
+        let mut late: Vec<Duration> = net
+            .latest(1, 0)
+            .iter()
+            .filter(|(_, n)| *n >= from)
+            .map(|(at, n)| at.duration_since(sent[*n as usize]))
+            .collect();
+        late.sort();
+        Measured {
+            share: late.len() * 100 / (self.hz as usize * 10),
+            median: late.get(late.len() / 2).copied().unwrap_or(Duration::MAX),
+            late: late
+                .get(late.len() * 99 / 100)
+                .copied()
+                .unwrap_or(Duration::MAX),
+            worst: late.last().copied().unwrap_or(Duration::MAX),
+            packets: sizes.len() / 10,
+            bytes: sizes.iter().sum::<usize>() / 10,
+        }
+    }
+}
+
+/// The tables of ADR 0040 for latest values.
+#[test]
+#[ignore = "a measurement, not a check"]
+fn measure_latest_values_across_networks() {
+    println!("size   hz both delay   rate loss | share median    99%  worst  pkt/s  kB/s");
+    for (size, hz) in [(8, 60), (8, 250), (400, 125), (1024, 125)] {
+        for both in [false, true] {
+            for delay in [2, 20, 40, 100, 200] {
+                for rate in [None, Some(150_000), Some(45_000), Some(20_000)] {
+                    for loss in [0, 1, 5] {
+                        let cell = Cell {
+                            size,
+                            hz,
+                            both,
+                            delay,
+                            rate,
+                            loss,
+                        };
+                        let m = cell.measure();
+                        println!(
+                            "{size:4} {hz:4} {both:5} {delay:4} {:6} {loss:3} | {:4}% {:6} {:6} {:6} {:6} {:5}",
+                            rate.map_or("-".into(), |r| (r / 1000).to_string()),
+                            m.share, m.median.as_millis(), m.late.as_millis(), m.worst.as_millis(),
+                            m.packets, m.bytes / 1000
+                        );
+                    }
+                }
+            }
+        }
+    }
 }
