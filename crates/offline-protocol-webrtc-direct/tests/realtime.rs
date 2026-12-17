@@ -20,6 +20,8 @@ struct Packet {
 struct Net {
     ends: [RealtimeLink; 2],
     addresses: [SocketAddr; 2],
+    /// How long after a timer is due its host wakes. No real host is on time.
+    late: Duration,
     now: Instant,
     air: VecDeque<Packet>,
     events: [Vec<(Instant, RealtimeEvent)>; 2],
@@ -57,6 +59,7 @@ impl Net {
         Self {
             ends,
             addresses,
+            late: Duration::ZERO,
             now,
             air: VecDeque::new(),
             events: [Vec::new(), Vec::new()],
@@ -132,6 +135,7 @@ impl Net {
         loop {
             self.collect();
             let timers = self.ends.iter().filter_map(RealtimeLink::next_timeout);
+            let timers = timers.map(|at| at + self.late);
             let next = self.air.iter().map(|p| p.at).chain(timers).min();
             let Some(next) = next.filter(|at| *at < until) else {
                 self.now = until;
@@ -675,6 +679,27 @@ fn a_new_link_from_the_same_port_does_not_keep_the_old_one_open() {
     assert!(after <= Duration::from_secs(3), "ended {after:?} later");
 }
 
+/// Values flow one way and nothing else does, as a pointer's do, on hosts
+/// that wake a little late. The side that only receives must still be heard:
+/// a value that arrived between a heartbeat's time and the timer hid the
+/// heartbeat, and the sender ended a link that had lost nothing.
+#[test]
+fn values_flowing_one_way_never_end_the_link() {
+    for late in [0, 100, 300, 1000, 5000, 16_000] {
+        for sender in 0..2 {
+            let mut net = Net::opened();
+            net.late = Duration::from_micros(late);
+            for n in 0..125 * 120u32 {
+                let now = net.now;
+                let sent = net.ends[sender].send_latest(now, 0, &n.to_be_bytes());
+                assert!(sent.is_ok(), "{late} us late: ended at value {n}");
+                net.run(Duration::from_millis(8));
+            }
+            assert!(net.ends.iter().all(RealtimeLink::is_open), "{late} us");
+        }
+    }
+}
+
 /// The other side of the same rule: a gap in the network shorter than the
 /// silence it allows ends nothing.
 #[test]
@@ -911,9 +936,10 @@ fn a_member_that_vanishes_never_delays_or_ends_the_others() {
 /// and the reliable messages with it.
 #[test]
 fn a_lost_full_size_value_holds_the_link_for_at_most_its_lifetime() {
-    for loss in [1, 5] {
+    for (loss, late) in [(1, 0), (5, 0), (1, 1), (1, 5), (1, 16)] {
         let mut net = Net::opened();
         net.loss = loss;
+        net.late = Duration::from_millis(late);
         let mut sent = Vec::new();
         let mut value = vec![0u8; MAX_LATEST_BYTES];
         for n in 0..3000u32 {

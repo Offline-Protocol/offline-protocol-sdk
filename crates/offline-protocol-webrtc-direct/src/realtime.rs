@@ -506,9 +506,6 @@ impl RealtimeLink {
             self.end(RealtimeEnd::Lost);
             return;
         }
-        if self.open && now >= self.wrote_at + HEARTBEAT {
-            self.acknowledge = true;
-        }
         let fed = self.rtc.handle_input(Input::Timeout(now)).is_ok();
         self.run(fed);
     }
@@ -523,7 +520,7 @@ impl RealtimeLink {
         // time is in the past, so reporting it would make the host call back
         // without pause. Room comes with an acknowledgement, which arrives as
         // a datagram, or when the lifetime drops what was lost, which only a
-        // call to the link makes happen.
+        // call to the link makes happen. Any call does: see `run`.
         let own = if !self.open {
             self.deadline
         } else if self.full {
@@ -631,9 +628,22 @@ impl RealtimeLink {
         self.now
     }
 
-    fn run(&mut self, fed: bool) {
+    /// Every call that moves the clock ends here, so this is where what fell
+    /// due by now is done. A host's timer is always a little late, and a
+    /// datagram or a send that comes first moves the clock past a deadline
+    /// [`next_timeout`](Self::next_timeout) then no longer reports. With the
+    /// heartbeat written only by the timer, values flowing one way kept their
+    /// receiver from ever writing, and the sender ended a working link.
+    fn run(&mut self, mut fed: bool) {
         if self.ended || self.channel.is_none() {
             return;
+        }
+        if self.open && self.now >= self.wrote_at + HEARTBEAT {
+            self.acknowledge = true;
+        }
+        // WebRTC drops what outlived its lifetime only when told the time.
+        if fed && self.open && self.full && self.now > self.wrote_at + FRAME_LIFETIME {
+            fed = self.rtc.handle_input(Input::Timeout(self.now)).is_ok();
         }
         if !fed || self.pump().is_err() || !self.rtc.is_alive() {
             let end = if self.open {

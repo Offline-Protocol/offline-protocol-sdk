@@ -149,6 +149,11 @@ across one network, and short enough that a lost value is soon replaced.
   packet from its address, a peer that restarted and linked again from the
   same port held its old link open for 15 seconds. With ICE's signed checks,
   one that is recorded and replayed holds a dead link open without end.
+- **Acting on a deadline only when the host's timer fires.** The timer is
+  always a little late, and a datagram that arrives first moves the clock past
+  the deadline. With the heartbeat written only by the timer, values flowing
+  one way ended a link that had lost nothing, within seconds on real sockets.
+  Every call that moves the clock does what is due.
 - **Writing every waiting reliable message before any latest value.** A
   backlog of them then stops the values for as long as it takes to drain.
 - **One set of keys or one resend queue for a whole group.** The slowest

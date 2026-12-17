@@ -3,6 +3,9 @@
 //!
 //! `cargo run --release -p offline-protocol-webrtc-direct --example realtime_delay`
 //!
+//! Add `-- values` to send latest values alone. Nothing then answers the
+//! sender but heartbeats, which is how a pointer uses the link.
+//!
 //! Both ends are on this machine's network address, so this measures the
 //! link, its encryption and the sockets, and no radio.
 #![allow(clippy::unwrap_used, clippy::print_stdout)]
@@ -63,6 +66,7 @@ fn report(name: &str, sent: usize, mut delays: Vec<u64>) {
 }
 
 fn main() {
+    let values_only = std::env::args().any(|arg| arg == "values");
     let start = Instant::now();
     let micros = move || Instant::now().duration_since(start).as_micros() as u64;
     let (here, there) = (bound(), bound());
@@ -109,7 +113,7 @@ fn main() {
             .send_latest(Instant::now(), 0, &micros().to_be_bytes())
             .unwrap();
         values += 1;
-        if values % 12 == 0 {
+        if values % 12 == 0 && !values_only {
             sender
                 .send_reliable(Instant::now(), &micros().to_be_bytes())
                 .unwrap();
@@ -126,5 +130,7 @@ fn main() {
     receiving.join().unwrap();
     let (latest, reliable) = collected.recv().unwrap();
     report("latest", values, latest);
-    report("reliable", messages, reliable);
+    if messages > 0 {
+        report("reliable", messages, reliable);
+    }
 }
