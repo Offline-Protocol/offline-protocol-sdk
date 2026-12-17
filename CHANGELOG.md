@@ -81,6 +81,16 @@ Questions about a release, or about upgrading to one? Ask in the
 
 ### Changed
 
+- **A removal older than this device's membership is ignored, in every
+  group.** A removal notice or a Remove commit naming this device, at an
+  epoch before the Welcome that last joined it, is about a membership it has
+  since been added back after, and no longer tears the group down. A member
+  that was removed and kept committing on its own view still hears its
+  removal, because the gate is the epoch it joined at, not its current one.
+  For the personal space, `invite_to_group` and `set_member_role` return
+  `PermissionDenied`: a device joins it only with a link code, and every
+  device in it stays an admin.
+
 - **An encrypted message writes one MLS record on each device, not two.**
   Sealing or opening a message also rewrote the group's marker, a record
   that says the group exists and holds its epoch, which a message does not

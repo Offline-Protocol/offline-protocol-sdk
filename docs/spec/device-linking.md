@@ -127,10 +127,17 @@ The joining device:
    would hold an attempt open for as long as it claims: blocking this
    device's own codes, pinning a key package, and letting whoever crafted it
    pull this device into their space whenever they next come into range.
-2. Returns at once, sending nothing, when it is already waiting on this
-   code: a QR scanner that fires twice hands the same code over twice, and a
-   second request carrying the same proof could only be refused as spent.
-   Fails, sending nothing, when the issuer has refused this code before:
+2. Sends the request again when it is already waiting on this code, and
+   returns. The first request may never have reached the issuer (it is held
+   only in the retry queue, which gives up), and a repeat is harmless
+   whatever became of it: an issuer that admitted this device on it stays
+   silent (step 4 of judging), one that refused it refuses the repeat by the
+   same tag, and one it never reached judges it afresh. The repeat carries
+   the attempt's own key package, which an admission already on its way is
+   sealed to, and changes nothing in the attempt. Nothing is sent within 2
+   seconds of the last request (a QR scanner that fires twice hands one code
+   over twice), once the Welcome is being joined, or once the key package
+   is spent. Fails, sending nothing, when the issuer has refused this code before:
    every refusal is final for its code (it was spent, wrong, expired, or
    forgotten by the issuer's restart), and the same proof would draw the
    same answer, or none if the issuer answered it moments ago. The device

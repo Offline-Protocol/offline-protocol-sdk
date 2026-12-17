@@ -1391,6 +1391,46 @@ fn a_code_consumed_twice_links_once_and_refuses_nothing() {
 }
 
 #[test]
+fn a_code_consumed_again_after_its_request_was_lost_sends_it_again() {
+    // The first request never reaches the issuer. The user, seeing nothing
+    // happen, scans the same code again, and that must ask again rather
+    // than wait on a request nobody holds.
+    let mut room = Room::new(&["phone", "laptop"]);
+    room.run(10);
+    let code = room.devices[PHONE]
+        .protocol
+        .create_device_link_code(None)
+        .expect("code");
+    room.offline.push(LAPTOP);
+    room.devices[LAPTOP]
+        .protocol
+        .link_device_with_code(&code)
+        .expect("consume");
+    room.run(5);
+    room.offline.clear();
+    assert!(room.devices[PHONE].linked().is_empty());
+    assert_eq!(room.devices[LAPTOP].protocol.personal_space_id(), None);
+
+    room.devices[LAPTOP]
+        .protocol
+        .end_device_link_windows_for_testing();
+    room.devices[LAPTOP]
+        .protocol
+        .link_device_with_code(&code)
+        .expect("consume again");
+    room.run(30);
+
+    let space = space_of(&room.devices[PHONE]);
+    assert_eq!(
+        room.devices[LAPTOP].protocol.personal_space_id().as_deref(),
+        Some(space.as_str())
+    );
+    assert_eq!(room.devices[LAPTOP].linked().len(), 1);
+    assert!(room.devices[PHONE].refusals().is_empty());
+    assert!(room.devices[LAPTOP].refusals().is_empty());
+}
+
+#[test]
 fn the_issuer_does_not_refuse_the_device_it_admitted_asking_again() {
     // A second request with the same proof reaches the issuer after the
     // first admitted the device, as one from a joiner that lost track of

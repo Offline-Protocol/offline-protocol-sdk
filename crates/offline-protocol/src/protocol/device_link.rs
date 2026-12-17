@@ -85,6 +85,11 @@ pub(crate) const MAX_PERSONAL_SPACE_DEVICES: usize = 16;
 /// mesh.
 const LINK_ATTEMPT_GRACE_MS: u64 = 60 * 60 * 1_000;
 
+/// How soon after a link request the same code consumed again sends
+/// nothing: a QR scanner that fires twice hands one code over twice within
+/// moments, and one request is enough for that.
+const LINK_RESEND_INTERVAL: Duration = Duration::from_secs(2);
+
 /// Link attempts one device may be waiting on at once.
 const MAX_PENDING_LINK_ATTEMPTS: usize = 4;
 
@@ -293,6 +298,9 @@ pub(crate) struct DeviceLinkState {
     /// one it makes is stamped later than the one before, even within a
     /// millisecond.
     last_request_ms: i64,
+    /// When this device last sent a link request, by the monotonic clock,
+    /// so a code consumed twice in a moment sends one request.
+    last_request_sent: Option<Instant>,
 }
 
 /// A parsed link code.
@@ -626,18 +634,31 @@ impl OfflineProtocol {
                     .to_string(),
             ));
         }
-        // The same code again, as a QR scanner that fires twice would send
-        // it: the request is already on its way. A second one would carry
-        // the same proof, so the issuer could only refuse it as spent, and
-        // that refusal names the attempt the Welcome is answering.
-        if self.device_link.record.pending_links.iter().any(|attempt| {
-            attempt.issuer == code.issuer && attempt.link_id == link_id && now < attempt.until_ms
-        }) {
-            debug!(issuer = %code.issuer, "Device link request already sent");
-            return Ok(code.issuer);
-        }
         let proof = link_proof(code.secret.as_slice(), &code.issuer, &self.local_id)
             .ok_or_else(|| Error::Other("device link proof unavailable".to_string()))?;
+        // The same code again: the user scanning once more because nothing
+        // happened. The first request may never have arrived (it is held
+        // only in the retry queue, which gives up), so it is sent again,
+        // and a repeat is harmless whatever became of the first: an issuer
+        // that admitted this device on it stays silent, one that refused it
+        // refuses the repeat by the same tag, and one it never reached
+        // judges it afresh. It carries the attempt's own key package, which
+        // an admission already on its way is sealed to.
+        if let Some(attempt) = self
+            .device_link
+            .record
+            .pending_links
+            .iter()
+            .find(|attempt| {
+                attempt.issuer == code.issuer
+                    && attempt.link_id == link_id
+                    && now < attempt.until_ms
+            })
+            .cloned()
+        {
+            self.resend_link_request(&attempt, &proof)?;
+            return Ok(code.issuer);
+        }
         let refusal_tag = refusal_tag(&proof);
 
         // A package minted for this request alone, and withheld from both
@@ -646,28 +667,7 @@ impl OfflineProtocol {
         let bundle = self.read_mls_guard()?.generate_publication_key_package()?;
         let package_id = bundle.package_id;
         let key_package = bundle.key_package_data;
-
-        // Strictly later than this device's previous link request: an issuer
-        // that already admitted this device replaces its member only for a
-        // later request, and two codes scanned in one millisecond must
-        // still be told apart.
-        let timestamp_ms = Utc::now()
-            .timestamp_millis()
-            .max(self.device_link.last_request_ms.saturating_add(1));
-        self.device_link.last_request_ms = timestamp_ms;
-        let payload = ConnectionRequestPayload {
-            sender_name: String::new(),
-            timestamp_ms,
-            key_package: Some(key_package),
-            initial_message: None,
-            device_link: Some(DeviceLinkRequest {
-                proof: URL_SAFE_NO_PAD.encode(proof),
-                data_versions: self.self_attested_data_versions().unwrap_or_default(),
-            }),
-        };
-        let serialized =
-            serde_json::to_string(&payload).map_err(|e| Error::Serialization(e.to_string()))?;
-        let content = format!("{}{}", internal_prefixes::CONN_REQUEST, serialized);
+        let content = self.link_request_content(&proof, key_package)?;
 
         // Recorded and persisted before the request leaves, so the Welcome it
         // earns is recognised even if this process dies in between. A newer
@@ -694,8 +694,64 @@ impl OfflineProtocol {
             self.persist_personal_space();
             return Err(e);
         }
+        self.device_link.last_request_sent = Some(Instant::now());
         info!(issuer = %code.issuer, "Sent a device link request");
         Ok(code.issuer)
+    }
+
+    /// Sends the request for a pending attempt again, unless one left a
+    /// moment ago, the join is under way, or its key package is spent
+    /// (the Welcome was opened). The attempt itself is unchanged.
+    fn resend_link_request(&mut self, attempt: &PendingLinkAttempt, proof: &[u8]) -> Result<()> {
+        if attempt.joining.is_some() {
+            debug!(issuer = %attempt.issuer, "Device link Welcome already being joined");
+            return Ok(());
+        }
+        if self
+            .device_link
+            .last_request_sent
+            .is_some_and(|sent| sent.elapsed() < LINK_RESEND_INTERVAL)
+        {
+            debug!(issuer = %attempt.issuer, "Device link request just sent");
+            return Ok(());
+        }
+        let Some(bundle) = self
+            .read_mls_guard()?
+            .key_package_by_id(&attempt.package_id)?
+        else {
+            debug!(issuer = %attempt.issuer, "Device link key package already used");
+            return Ok(());
+        };
+        let content = self.link_request_content(proof, bundle.key_package_data)?;
+        self.send_internal_message_alerting(&attempt.issuer, content, MessagePriority::High, true)?;
+        self.device_link.last_request_sent = Some(Instant::now());
+        info!(issuer = %attempt.issuer, "Sent a device link request again");
+        Ok(())
+    }
+
+    /// A `__CONN_REQ__` carrying `proof` and `key_package`.
+    fn link_request_content(&mut self, proof: &[u8], key_package: Vec<u8>) -> Result<String> {
+        // Strictly later than this device's previous link request: an issuer
+        // that already admitted this device replaces its member only for a
+        // later request, and two codes scanned in one millisecond must
+        // still be told apart.
+        let timestamp_ms = Utc::now()
+            .timestamp_millis()
+            .max(self.device_link.last_request_ms.saturating_add(1));
+        self.device_link.last_request_ms = timestamp_ms;
+        let payload = ConnectionRequestPayload {
+            sender_name: String::new(),
+            timestamp_ms,
+            key_package: Some(key_package),
+            initial_message: None,
+            device_link: Some(DeviceLinkRequest {
+                proof: URL_SAFE_NO_PAD.encode(proof),
+                data_versions: self.self_attested_data_versions().unwrap_or_default(),
+            }),
+        };
+        let serialized =
+            serde_json::to_string(&payload).map_err(|e| Error::Serialization(e.to_string()))?;
+        Ok(format!("{}{}", internal_prefixes::CONN_REQUEST, serialized))
     }
 
     /// Every device in the personal space, this one included, sorted. Empty
@@ -1360,6 +1416,7 @@ impl OfflineProtocol {
     pub(crate) fn end_device_link_windows_for_testing(&mut self) {
         self.device_link.refusals.clear();
         self.device_link.notices.clear();
+        self.device_link.last_request_sent = None;
     }
 
     /// Writes the record as it stands, for a test that shapes it by hand.
