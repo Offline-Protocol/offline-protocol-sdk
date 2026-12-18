@@ -52,6 +52,7 @@ silently undo it. Decisions that follow from the obvious default do not need one
 | [0039](0039-a-browser-dials-a-native-device-from-a-code.md) | A browser dials a native device on its network from a code the device shows | Proposed |
 | [0040](0040-a-real-time-link-keeps-nothing.md) | A real-time link keeps nothing, and its certificate is vouched for by the session | Proposed |
 | [0041](0041-a-groups-records-are-kept-while-storage-agrees.md) | A group's records are kept in memory while storage agrees | Accepted |
+| [0042](0042-a-personal-space-links-one-users-devices.md) | A personal space links one user's devices, and a one-time code admits each | Proposed |
 
 ## Format
 

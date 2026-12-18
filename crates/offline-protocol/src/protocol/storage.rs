@@ -122,6 +122,11 @@ pub(crate) enum StateCategory {
     /// only, like [`Self::DataDocs`], and absent from
     /// [`storage_keys::ADOPTABLE_STATE_KEY_TYPES`] for the same reason.
     DataDocMeta,
+    /// This device's personal space (ADR 0042), the link attempts it is
+    /// waiting on, and the devices it owes a removal notice. Post-split
+    /// only, like [`Self::DataDocs`], and absent from
+    /// [`storage_keys::ADOPTABLE_STATE_KEY_TYPES`] for the same reason.
+    PersonalSpace,
 }
 
 impl StateCategory {
@@ -153,6 +158,7 @@ impl StateCategory {
             storage_keys::DATA_SPACES => Self::DataSpaces,
             storage_keys::DATA_SYNC => Self::DataSync,
             storage_keys::DATA_DOC_META => Self::DataDocMeta,
+            storage_keys::PERSONAL_SPACE => Self::PersonalSpace,
             _ => return None,
         })
     }
@@ -194,6 +200,7 @@ impl StateCategory {
         Self::DataSpaces,
         Self::DataSync,
         Self::DataDocMeta,
+        Self::PersonalSpace,
     ];
 
     /// The storage key type this category is written under.
@@ -227,6 +234,7 @@ impl StateCategory {
             Self::DataSpaces => storage_keys::DATA_SPACES,
             Self::DataSync => storage_keys::DATA_SYNC,
             Self::DataDocMeta => storage_keys::DATA_DOC_META,
+            Self::PersonalSpace => storage_keys::PERSONAL_SPACE,
         }
     }
 
@@ -303,6 +311,16 @@ impl StateCategory {
     ///   delivery metadata as an asset. Failing closed is cheap: with the key
     ///   unavailable the set is not written, and the next launch starts it
     ///   empty, which costs only the restart-time dedup the record provides.
+    /// - [`storage_keys::PERSONAL_SPACE`]: sealed for both reasons. The record
+    ///   names which group holds this user's own devices and which addresses
+    ///   were unlinked from it, and a container reader learns from it that a
+    ///   set of addresses is one person. And it decides what this device
+    ///   treats as its own: a record rewritten to name another group would
+    ///   point every document the application files under the personal space
+    ///   at that group's members, and a planted link attempt would make this
+    ///   device join a group as its personal space. An AEAD makes both edits
+    ///   unopenable, and an unopenable record reads as no personal space,
+    ///   which the application can see and repair by linking again.
     ///
     /// Everything else is advertised capability versions, a small state enum, a
     /// logical clock, a coarse wall-clock mark, or a value-less marker whose
@@ -338,6 +356,7 @@ impl StateCategory {
             | Self::DataSpaces
             | Self::DataSync
             | Self::DataDocMeta
+            | Self::PersonalSpace
             | Self::DedupSeenIds => true,
             Self::PeerCapabilities
             | Self::SessionStates

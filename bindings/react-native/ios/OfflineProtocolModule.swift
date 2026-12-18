@@ -2199,6 +2199,41 @@ class OfflineProtocolModule: RCTEventEmitter {
         ProtocolEngineHostBridgeReactNative.closeFastLink(self, peerId, resolver: resolver, rejecter: rejecter)
     }
 
+    // MARK: - Device linking (ADR 0042)
+
+    @objc func createPersonalSpace(_ resolver: @escaping RCTPromiseResolveBlock,
+                                   rejecter: @escaping RCTPromiseRejectBlock) {
+        ProtocolEngineHostBridgeReactNative.createPersonalSpace(self, resolver: resolver, rejecter: rejecter)
+    }
+
+    @objc func personalSpaceId(_ resolver: @escaping RCTPromiseResolveBlock,
+                               rejecter: @escaping RCTPromiseRejectBlock) {
+        ProtocolEngineHostBridgeReactNative.personalSpaceId(self, resolver: resolver, rejecter: rejecter)
+    }
+
+    @objc func createDeviceLinkCode(_ options: NSDictionary,
+                                    resolver: @escaping RCTPromiseResolveBlock,
+                                    rejecter: @escaping RCTPromiseRejectBlock) {
+        ProtocolEngineHostBridgeReactNative.createDeviceLinkCode(self, options, resolver: resolver, rejecter: rejecter)
+    }
+
+    @objc func linkDeviceWithCode(_ code: String,
+                                  resolver: @escaping RCTPromiseResolveBlock,
+                                  rejecter: @escaping RCTPromiseRejectBlock) {
+        ProtocolEngineHostBridgeReactNative.linkDeviceWithCode(self, code, resolver: resolver, rejecter: rejecter)
+    }
+
+    @objc func listLinkedDevices(_ resolver: @escaping RCTPromiseResolveBlock,
+                                 rejecter: @escaping RCTPromiseRejectBlock) {
+        ProtocolEngineHostBridgeReactNative.listLinkedDevices(self, resolver: resolver, rejecter: rejecter)
+    }
+
+    @objc func unlinkDevice(_ deviceAddress: String,
+                            resolver: @escaping RCTPromiseResolveBlock,
+                            rejecter: @escaping RCTPromiseRejectBlock) {
+        ProtocolEngineHostBridgeReactNative.unlinkDevice(self, deviceAddress, resolver: resolver, rejecter: rejecter)
+    }
+
     // MARK: - WebRTC Direct (ADR 0039)
 
     // The listener belongs to the peer-stream transport's stream table, so

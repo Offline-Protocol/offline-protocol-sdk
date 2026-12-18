@@ -158,7 +158,7 @@ Triggers, each of which names its cause in the logs:
 | Local commits to a space quiet for 3 seconds | `settle` | The documents committed, to the space's peer or whole roster |
 | MLS session confirmed | the confirming event | That peer |
 | Peer rediscovered on any transport | `peer_rediscovered` | That peer, and groups shared with them |
-| Start-up | `start` | 1:1 spaces only |
+| Start-up | `start` | 1:1 spaces, and the personal space ([Device linking](../spec/device-linking.md#start-up)): every other device in it |
 | Group joined, or a member added | `group_joined`, `member_added` | That member |
 | A neighbour appears while a custodian holds a frame for it | `custody_redelivery` ([Custody](../spec/custody.md)) | That frame, transmitted as stored. The custodian starts no exchange: it forwards, it does not offer. At the recipient a redelivered `vv` is answered from live state like any offer, a duplicate `delta` or `snap` is absorbed as already applied, and a `blob_gone` is a floor report |
 
@@ -178,7 +178,14 @@ so a burst costs one offer at its end, and only a local commit arms it: an
 import never does, which is what keeps it from echoing or chaining. It is
 driven by the protocol's periodic tick. Start-up deliberately does
 not sweep group spaces, because that would mean an offer per member per group
-at every launch to recover something a local commit already pushed.
+at every launch to recover something a local commit already pushed. The one
+exception is the device's personal space
+([ADR 0042](../adr/0042-a-personal-space-links-one-users-devices.md)): it has
+a handful of members, all of them the user's own devices, so the sweep costs
+a few offers, and without it a device that returns after the outbox gave up on
+its frames stays stale until somebody edits. A record whose group is gone is
+dropped before the sweep, so it never offers into a space the device has
+left.
 
 ## The catch-up ladder
 

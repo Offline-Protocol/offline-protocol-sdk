@@ -388,6 +388,40 @@ protocol.on('service_update_received', (event) => {
 await services.subscribeService(providerAddress, 'home.v1', 'rooms/*', 'latest', '', ['temp', 'humidity']);
 ```
 
+### 7.6 One user's devices (device linking)
+
+A user's phone and tablet are two addresses. Linking puts them in one
+*personal space*, a group only that user's devices join, and any document in
+it reaches every linked device ([device linking](spec/device-linking.md),
+[ADR 0042](adr/0042-a-personal-space-links-one-users-devices.md)). The device
+the user already has shows a one-time code; the new device consumes it.
+
+```ts
+// On the device the user already has: show this as a QR code or text.
+const code = await protocol.createDeviceLinkCode(); // 600 s; 30 to 3600
+
+// On the new device, after scanning it. Listen first: the outcome can
+// arrive before the call returns.
+const me = await protocol.localAddress();
+protocol.on('device_linked', async (event) => {
+  // Fires on every linked device for every device that joins. Only the
+  // event naming this device says this device just joined.
+  if (event.device_address !== me) return;
+  const spaceId = event.space_id; // also personalSpaceId() from now on
+  await store.mapSet(spaceId, 'settings', 'fields', 'theme', { kind: 'text', value: 'dark' });
+});
+protocol.on('device_link_refused', (event) => showError(event.reason));
+await protocol.linkDeviceWithCode(code);
+```
+
+Whoever presents a code first is admitted, so issue one only when the user
+asks, show it only on the issuing device, and never log it. A code works once
+and a restart of the issuing device revokes it. Documents are shared;
+messages and conversations are not. A device that already has a personal
+space must leave it (`unlinkDevice` with its own address) before it joins
+another. Snapshots over 32 KiB and attachments over 1 MiB do not replicate in
+it, as in any group space.
+
 ---
 
 ## 8. Surfacing Metrics
@@ -736,6 +770,26 @@ High-level group methods that handle MLS encryption and per-member fan-out autom
 | **meshListGroups** | `meshListGroups(): Promise<string[]>` | Lists all group IDs (excluding 1:1 sessions). |
 | **meshGetGroupInfo** | `meshGetGroupInfo(groupId): Promise<MlsGroupInfo \| null>` | Gets group info (members, epoch, etc.). |
 | **meshRenameGroup** | `meshRenameGroup(groupId, newName): Promise<void>` | Renames group (admin only); broadcasts to all members. |
+
+### 11.13a Device Linking
+
+See §7.6. A method rejects with a typed protocol code where the core gives
+one (`InvalidArgument` for a malformed code, `InvalidState` when the device
+already has a space or the code has expired, `SendFailed` when a request or removal could not be queued), and
+otherwise with `ERROR_DEVICE_LINK`, including before `create()`.
+
+| Method | Signature | Description |
+|--------|-----------|-------------|
+| **createPersonalSpace** | `createPersonalSpace(): Promise<string>` | Creates this device's personal space, or resolves with the one it has. Abandons a link attempt this device is waiting on. |
+| **personalSpaceId** | `personalSpaceId(): Promise<string \| null>` | The personal space id, usable as a `DataStore` space; null when there is none. |
+| **createDeviceLinkCode** | `createDeviceLinkCode(ttlSecs?): Promise<string>` | Issues a one-time `oplink1.` code, creating the space first if needed. `ttlSecs` 30 to 3600, 600 when omitted. |
+| **linkDeviceWithCode** | `linkDeviceWithCode(code): Promise<string>` | Asks the issuing device to admit this one; resolves with its address once the request is queued. The outcome is `device_linked` or `device_link_refused`. |
+| **listLinkedDevices** | `listLinkedDevices(): Promise<string[]>` | Every device in the personal space, this one included, sorted. |
+| **unlinkDevice** | `unlinkDevice(deviceAddress): Promise<void>` | Removes a device from the space; this device's own address leaves it. |
+
+Events: `device_linked` (`space_id`, `device_address`, `linked_by`),
+`device_unlinked` (`space_id`, `device_address`, `unlinked_by`) and
+`device_link_refused` (`peer_id`, `reason`).
 
 ---
 

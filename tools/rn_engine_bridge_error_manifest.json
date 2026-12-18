@@ -44,9 +44,19 @@
     "code": "ERROR_FAST_LINK",
     "message": "Failed to close the fast link"
   },
+  "createDeviceLinkCode": {
+    "code": "ERROR_DEVICE_LINK",
+    "mapProtocolErrors": true,
+    "message": "Failed to create a device link code"
+  },
   "createInvite": {
     "code": "ERROR_NOT_INITIALIZED",
     "message": "Protocol not initialized"
+  },
+  "createPersonalSpace": {
+    "code": "ERROR_DEVICE_LINK",
+    "mapProtocolErrors": true,
+    "message": "Failed to create the personal space"
   },
   "deriveAddress": {
     "code": "ERROR_CRYPTO",
@@ -241,6 +251,16 @@
     "code": "ERROR_IS_BLOCKED",
     "message": "Failed to check blocked status"
   },
+  "linkDeviceWithCode": {
+    "code": "ERROR_DEVICE_LINK",
+    "mapProtocolErrors": true,
+    "message": "Failed to link this device"
+  },
+  "listLinkedDevices": {
+    "code": "ERROR_DEVICE_LINK",
+    "mapProtocolErrors": true,
+    "message": "Failed to list linked devices"
+  },
   "mlsCreateSession": {
     "code": "ERROR_MLS",
     "message": "Protocol not initialized"
@@ -300,6 +320,10 @@
   "parseInvite": {
     "code": "ERROR_INVALID_INVITE",
     "message": "Invite did not verify"
+  },
+  "personalSpaceId": {
+    "code": "ERROR_DEVICE_LINK",
+    "message": "Failed to read the personal space"
   },
   "processFileChunk": {
     "code": "ERROR_FILE",
@@ -454,6 +478,11 @@
   "unblockUser": {
     "code": "ERROR_UNBLOCK_USER",
     "message": "Failed to unblock user"
+  },
+  "unlinkDevice": {
+    "code": "ERROR_DEVICE_LINK",
+    "mapProtocolErrors": true,
+    "message": "Failed to unlink the device"
   },
   "unregisterService": {
     "code": "ERROR_UNREGISTER_SERVICE",

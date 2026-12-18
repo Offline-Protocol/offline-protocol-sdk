@@ -31,6 +31,10 @@ Beyond the MLS Welcome itself, the invite carries:
   the group-relevant replication entries the inviter knows for each existing
   member ([Capability negotiation](capability-negotiation.md#persistence)).
   Same bounds.
+- **`device_link`**: present only on a Welcome into the inviter's personal
+  space, naming the link attempt it answers. A joiner that is not waiting on
+  exactly that attempt from exactly that sender declines the Welcome before
+  joining ([Device linking](device-linking.md#the-welcome)).
 
 ### Commit metadata
 
@@ -225,6 +229,20 @@ reconciliation is therefore inert**, and the path that actually removes a member
 is the removing administrator's own signed notification. This is a consequence
 of the rule, not a gap in it: restoring relay-native reconciliation means moving
 relay answers onto a dedicated entry point rather than weakening the check.
+
+That notification carries the group's MLS epoch once the removal commit was
+merged, as `epoch`. A removed member that last joined the group from a
+Welcome at a later epoch ignores it: it has been added back since, and the
+notice is either late or was sent again by a member that missed the re-add.
+The comparison MUST use the epoch the member joined at, recorded when it
+processed that Welcome, and never its current epoch: a removed member that
+has not heard yet can commit on its own stale view and pass the removal's
+epoch, and it must still be torn down. A notice without `epoch`, from a build
+that predates it, and a member with no recorded join epoch (it created the
+group, or joined before the epoch was recorded) are judged as before. The
+same rule applies to a Remove commit naming this member that it cannot
+decrypt, the other path that tears a removed member down: one older than its
+join is dropped.
 
 ### The delta is derived only when both roster reads succeed
 

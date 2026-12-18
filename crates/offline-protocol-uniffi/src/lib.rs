@@ -7932,6 +7932,52 @@ impl OfflineProtocol {
         guard.list_groups().map_err(ProtocolError::from)
     }
 
+    /// Create this device's personal space, or return the one it has
+    /// (ADR 0042). Abandons any link attempt this device is waiting on.
+    pub fn create_personal_space(&self) -> Result<String, ProtocolError> {
+        let mut guard = self.lock_inner()?;
+        guard.create_personal_space().map_err(ProtocolError::from)
+    }
+
+    /// This device's personal space id, when it has one.
+    ///
+    /// Infallible across the FFI, so a poisoned engine lock is recovered as
+    /// in every other non-`Result` method. Reading it as `None` instead would
+    /// tell a linked device it has no personal space, and an application
+    /// that offers to link on `None` would then offer the wrong thing.
+    pub fn personal_space_id(&self) -> Option<String> {
+        self.lock_inner_recovering().personal_space_id()
+    }
+
+    /// Issue a one-time device link code.
+    pub fn create_device_link_code(&self, ttl_secs: Option<u32>) -> Result<String, ProtocolError> {
+        let mut guard = self.lock_inner()?;
+        guard
+            .create_device_link_code(ttl_secs)
+            .map_err(ProtocolError::from)
+    }
+
+    /// Consume a device link code issued by another device.
+    pub fn link_device_with_code(&self, code: String) -> Result<String, ProtocolError> {
+        let mut guard = self.lock_inner()?;
+        // map_send_error: a request that could not be queued is a send
+        // failure, retryable like any other.
+        guard.link_device_with_code(&code).map_err(map_send_error)
+    }
+
+    /// Every device in the personal space, this one included.
+    pub fn list_linked_devices(&self) -> Result<Vec<String>, ProtocolError> {
+        let mut guard = self.lock_inner()?;
+        guard.list_linked_devices().map_err(ProtocolError::from)
+    }
+
+    /// Remove a device from the personal space; naming this device leaves it.
+    pub fn unlink_device(&self, device_address: String) -> Result<(), ProtocolError> {
+        let mut guard = self.lock_inner()?;
+        // map_send_error, as `leave_group`: the removal fan-out is a send.
+        guard.unlink_device(&device_address).map_err(map_send_error)
+    }
+
     /// Get information about an MLS group.
     pub fn get_group_info(&self, group_id: String) -> Result<Option<MlsGroupInfo>, ProtocolError> {
         let guard = self.lock_inner()?;
@@ -20248,6 +20294,14 @@ mod tests {
             "subscribeService",
             "unsubscribeService",
             "requestFastLink",
+            // Device linking (ADR 0042): new surface, typed from the start so
+            // an app can tell a send that failed (`SendFailed`, retryable)
+            // from a state that forbids the call (`InvalidState`).
+            "createDeviceLinkCode",
+            "createPersonalSpace",
+            "linkDeviceWithCode",
+            "listLinkedDevices",
+            "unlinkDevice",
         ];
         let mut expected: Vec<&str> = MAPPED_BEFORE_THE_SHARED_BRIDGE
             .iter()

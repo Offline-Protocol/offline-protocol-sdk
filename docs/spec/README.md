@@ -19,6 +19,7 @@ document says which reading is normative for the wire.
 | [Document replication](data-sync.md) | Document sync frames, the anti-entropy exchange, attachment references, and what travels the media path |
 | [Encryption envelopes](encryption-envelopes.md) | The `__MLS_ENC__` envelope forms, the media chunk envelope, and the sealed rich payload |
 | [Group protocol](group-protocol.md) | Group frames, membership commits, leaf identity binding, relay broadcast and the delivery report |
+| [Device linking](device-linking.md) | One user's devices in a personal space: the link code, the proof in the connection request, the issuer's checks, the Welcome field, unlinking and the start-up sweep |
 | [Capability negotiation](capability-negotiation.md) | What peers advertise, what each capability gates, and what happens on absence |
 | [Leaf node provisioning](leaf-provisioning.md) | What a constrained device owes at pairing, the never-committing profile, and the provisioning-time adversary |
 | [Bluetooth LE framing](ble-framing.md) | The GATT contract, the fragment header, and what a receiver owes on reassembly |

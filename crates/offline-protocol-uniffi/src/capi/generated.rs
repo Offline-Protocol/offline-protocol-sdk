@@ -3806,6 +3806,39 @@ pub fn call_engine(target: &crate::OfflineProtocol, method: &str, mut args: Fiel
             target.rename_group(arg_group_id, arg_new_name)?;
             Ok(Value::Null)
         }
+        "create_personal_space" => {
+            args.finish()?;
+            let result = target.create_personal_space()?;
+            Ok(result.encode())
+        }
+        "personal_space_id" => {
+            args.finish()?;
+            let result = target.personal_space_id();
+            Ok(result.encode())
+        }
+        "create_device_link_code" => {
+            let arg_ttl_secs = args.take("ttl_secs")?;
+            args.finish()?;
+            let result = target.create_device_link_code(arg_ttl_secs)?;
+            Ok(result.encode())
+        }
+        "link_device_with_code" => {
+            let arg_code = args.take("code")?;
+            args.finish()?;
+            let result = target.link_device_with_code(arg_code)?;
+            Ok(result.encode())
+        }
+        "list_linked_devices" => {
+            args.finish()?;
+            let result = target.list_linked_devices()?;
+            Ok(result.encode())
+        }
+        "unlink_device" => {
+            let arg_device_address = args.take("device_address")?;
+            args.finish()?;
+            target.unlink_device(arg_device_address)?;
+            Ok(Value::Null)
+        }
         "block_user" => {
             let arg_user_id = args.take("user_id")?;
             args.finish()?;

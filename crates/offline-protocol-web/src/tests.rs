@@ -1309,3 +1309,138 @@ fn an_ephemeral_direct_message_with_no_link_fails_at_once() {
         .expect_err("no link");
     assert!(error.0.contains("live direct link"), "{}", error.0);
 }
+
+// ----------------------------------------------------------------------
+// Device linking (ADR 0042, W18)
+// ----------------------------------------------------------------------
+
+fn linked_devices(p: &mut Peer) -> Vec<String> {
+    serde_json::from_str(&p.node.list_linked_devices().expect("devices")).expect("json")
+}
+
+/// `b` consumes a code `a` issued and joins `a`'s personal space.
+fn link(a: &mut Peer, b: &mut Peer) -> String {
+    let b_addr = b.address.clone();
+    assert!(run_until(a, b, |a, _| {
+        saw(a, "secure_session_established", "peer_id", &b_addr)
+    }));
+    let code = a.node.create_device_link_code(Some(120)).expect("code");
+    assert!(code.starts_with("oplink1."), "{code}");
+    let space = a.node.personal_space_id().expect("a code makes the space");
+    assert_eq!(
+        b.node.link_device_with_code(&code).expect("link"),
+        a.address,
+        "linking names the issuer"
+    );
+    assert!(
+        run_until(a, b, |a, b| {
+            saw(b, "device_linked", "device_address", &b_addr)
+                && saw(a, "device_linked", "device_address", &b_addr)
+        }),
+        "b was never linked: a {:?}, b {:?}",
+        a.events,
+        b.events
+    );
+    assert_eq!(b.node.personal_space_id().as_deref(), Some(space.as_str()));
+    space
+}
+
+#[test]
+fn a_device_links_with_a_code_and_the_space_carries_a_document() {
+    let (disk_a, disk_b) = (Disk::new(), Disk::new());
+    let (mut a, mut b) = (disk_a.boot("laptop"), disk_b.boot("phone"));
+    assert_eq!(b.node.personal_space_id(), None);
+    assert!(linked_devices(&mut b).is_empty());
+
+    let space = link(&mut a, &mut b);
+    let mut devices = vec![a.address.clone(), b.address.clone()];
+    devices.sort();
+    assert_eq!(linked_devices(&mut a), devices);
+    assert_eq!(linked_devices(&mut b), devices);
+
+    a.node
+        .data_map_set(
+            &space,
+            "settings",
+            "fields",
+            "theme",
+            r#"{"kind":"text","value":"dark"}"#,
+        )
+        .expect("set");
+    a.node.data_flush(&space, "settings").expect("flush");
+    assert!(run_until(&mut a, &mut b, |_, b| {
+        b.events.iter().any(|e| {
+            e["type"] == "data_changed" && e["space_id"] == space && e["doc_id"] == "settings"
+        })
+    }));
+    assert_eq!(
+        b.node
+            .data_map_get_json(&space, "settings", "fields", "theme")
+            .expect("get")
+            .as_deref(),
+        Some(r#"{"kind":"text","value":"dark"}"#)
+    );
+}
+
+#[test]
+fn a_linked_node_restarted_over_its_logs_is_still_in_the_space() {
+    let (disk_a, disk_b) = (Disk::new(), Disk::new());
+    let (mut a, mut b) = (disk_a.boot("laptop"), disk_b.boot("phone"));
+    let space = link(&mut a, &mut b);
+    let b_addr = b.address.clone();
+
+    drop(b);
+    a.node.close_link(a.link);
+    a.link = a.node.open_link().expect("link");
+    let b = disk_b.boot("phone");
+    assert_eq!(b.address, b_addr, "a restart loads the identity");
+    assert_eq!(
+        b.node.personal_space_id().as_deref(),
+        Some(space.as_str()),
+        "the record that makes the group the personal space is in the sealed log"
+    );
+}
+
+#[test]
+fn an_unlinked_node_is_told_and_leaves_the_space() {
+    let (disk_a, disk_b) = (Disk::new(), Disk::new());
+    let (mut a, mut b) = (disk_a.boot("laptop"), disk_b.boot("phone"));
+    link(&mut a, &mut b);
+    let b_addr = b.address.clone();
+
+    a.node.unlink_device(&b_addr).expect("unlink");
+    assert!(run_until(&mut a, &mut b, |_, b| saw(
+        b,
+        "device_unlinked",
+        "device_address",
+        &b_addr
+    )));
+    assert_eq!(b.node.personal_space_id(), None);
+    assert_eq!(linked_devices(&mut a), vec![a.address.clone()]);
+}
+
+#[test]
+fn a_code_from_a_worker_that_ended_is_refused() {
+    // A code lives in the engine, and in a browser the engine lives in the
+    // worker: a reload revokes it (W18).
+    let disk_a = Disk::new();
+    let mut a = disk_a.boot("laptop");
+    let code = a.node.create_device_link_code(None).expect("code");
+    drop(a);
+    let mut a = disk_a.boot("laptop");
+    let mut b = peer("phone");
+    let a_addr = a.address.clone();
+    b.node
+        .link_device_with_code(&code)
+        .expect("the request is sent");
+    assert!(
+        run_until(&mut a, &mut b, |a, b| {
+            saw(a, "device_link_refused", "reason", "wrong_secret")
+                && saw(b, "device_link_refused", "peer_id", &a_addr)
+        }),
+        "a {:?}, b {:?}",
+        a.events,
+        b.events
+    );
+    assert_eq!(b.node.personal_space_id(), None);
+}

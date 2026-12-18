@@ -41,8 +41,12 @@ enum FlutterEngineChannel {
             return try ProtocolEngineHostBridge.closeFastLink(host: host, env: env, arguments: arguments)
         case "create":
             return try ProtocolEngineHostBridge.create(host: host, env: env, arguments: arguments)
+        case "createDeviceLinkCode":
+            return try ProtocolEngineHostBridge.createDeviceLinkCode(host: host, env: env, arguments: arguments)
         case "createInvite":
             return try ProtocolEngineHostBridge.createInvite(host: host, env: env, arguments: arguments)
+        case "createPersonalSpace":
+            return try ProtocolEngineHostBridge.createPersonalSpace(host: host, env: env, arguments: arguments)
         case "dataAttachmentHash":
             return try ProtocolEngineHostBridge.dataAttachmentHash(host: host, env: env, arguments: arguments)
         case "dataCounterIncrement":
@@ -215,6 +219,10 @@ enum FlutterEngineChannel {
             return try ProtocolEngineHostBridge.isRelay(host: host, env: env, arguments: arguments)
         case "isUserBlocked":
             return try ProtocolEngineHostBridge.isUserBlocked(host: host, env: env, arguments: arguments)
+        case "linkDeviceWithCode":
+            return try ProtocolEngineHostBridge.linkDeviceWithCode(host: host, env: env, arguments: arguments)
+        case "listLinkedDevices":
+            return try ProtocolEngineHostBridge.listLinkedDevices(host: host, env: env, arguments: arguments)
         case "localAddress":
             return try ProtocolEngineHostBridge.localAddress(host: host, env: env, arguments: arguments)
         case "meshCreateGroup":
@@ -279,6 +287,8 @@ enum FlutterEngineChannel {
             return try ProtocolEngineHostBridge.parseInvite(host: host, env: env, arguments: arguments)
         case "pause":
             return try ProtocolEngineHostBridge.pause(host: host, env: env, arguments: arguments)
+        case "personalSpaceId":
+            return try ProtocolEngineHostBridge.personalSpaceId(host: host, env: env, arguments: arguments)
         case "processFileChunk":
             return try ProtocolEngineHostBridge.processFileChunk(host: host, env: env, arguments: arguments)
         case "publishServiceUpdate":
@@ -363,6 +373,8 @@ enum FlutterEngineChannel {
             return try ProtocolEngineHostBridge.telemetryStats(host: host, env: env, arguments: arguments)
         case "unblockUser":
             return try ProtocolEngineHostBridge.unblockUser(host: host, env: env, arguments: arguments)
+        case "unlinkDevice":
+            return try ProtocolEngineHostBridge.unlinkDevice(host: host, env: env, arguments: arguments)
         case "unregisterService":
             return try ProtocolEngineHostBridge.unregisterService(host: host, env: env, arguments: arguments)
         case "unsubscribeService":

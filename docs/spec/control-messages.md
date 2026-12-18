@@ -124,9 +124,9 @@ are listed in the registry so application content can never impersonate them.
 
 | Prefix | Meaning |
 |--------|---------|
-| `__CONN_REQ__` | Connection request |
+| `__CONN_REQ__` | Connection request. With the optional `device_link` field it is a request to join the recipient's personal space ([Device linking](device-linking.md#the-request)), and is never surfaced as a connection request |
 | `__CONN_ACC__` | Connection accepted |
-| `__CONN_REJ__` | Connection rejected |
+| `__CONN_REJ__` | Connection rejected. With an optional JSON payload `{"device_link": "<refusal tag>"}` it refuses one device link request and is never surfaced as `connection_rejected` ([Device linking](device-linking.md#judging-a-request)) |
 | `__CONN_CAN__` | Connection cancelled |
 
 ### Group frames originated by peers

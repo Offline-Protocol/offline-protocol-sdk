@@ -37,7 +37,62 @@ Questions about a release, or about upgrading to one? Ask in the
     exhaustive needs a case. Text beginning with `__REALTIME__` is now refused
     like the other reserved prefixes.
 
+- **One user's devices can share documents: device linking**
+  ([ADR 0042](docs/adr/0042-a-personal-space-links-one-users-devices.md),
+  [spec](docs/spec/device-linking.md)). A device creates its *personal
+  space*, an MLS group that holds only the user's own devices, with
+  `create_personal_space()`, and shows a one-time code from
+  `create_device_link_code(ttl_secs)` as a QR code or text. The new device
+  passes it to `link_device_with_code(code)` and joins the space;
+  `personal_space_id()` is then a `DataStore` space on both, and survives a
+  restart. `list_linked_devices()` lists the devices, and
+  `unlink_device(address)` removes one (naming the device itself leaves).
+  Three events report it: `device_linked`, `device_unlinked` and
+  `device_link_refused`, whose `reason` is a token and never a secret. A code
+  expires (600 s by default, 30 to 3600 s), admits one device, and is revoked
+  by a restart of the device that issued it; whoever presents it first is
+  admitted
+  ([R37](docs/security/threat-model.md#r37-a-device-link-code-admits-whoever-presents-it-first)),
+  so issue one only when the user asks and never log it. Every linked device
+  can link and unlink others. The personal space is the one group space
+  swept for documents at start-up. Known limits: snapshots over 32 KiB and
+  attachments over 1 MiB do not replicate in it (as in any group space),
+  message history is not shared between devices, a device holding a personal
+  space must leave it before joining another, the relay (when relay grouping
+  is on) learns which addresses are one user's devices. Every binding
+  exposes it: the UniFFI bindings (Swift, Kotlin, Python, Ruby, Java), the C
+  API and C# as above; React Native as `createPersonalSpace()`,
+  `personalSpaceId()`, `createDeviceLinkCode(ttlSecs?)`,
+  `linkDeviceWithCode(code)`, `listLinkedDevices()` and
+  `unlinkDevice(address)`, rejecting with `InvalidArgument`, `InvalidState`
+  or `SendFailed` where the core gives one; the browser as the same six on
+  `OfflineNode` (`createDeviceLinkCode({ ttlSecs })`), where a reload or a
+  closed tab revokes the codes the page issued and a node in memory should
+  not be linked
+  ([web bridge W18](docs/bridges/web.md#w18-a-personal-space-is-the-engines-and-its-codes-end-with-the-worker));
+  and Flutter through its method channel (`MeshSdk`). A device
+  waiting on an issuer that never answers takes a space of its own with
+  `create_personal_space()`, which abandons the attempt, and a device whose
+  Welcome never arrived, or whose admission failed after the issuer added
+  it, links again with a new code. The local API exposes the six methods,
+  and an operator withholds all of them from an application id with the
+  new `device_linking` method group. The connection
+  request and the group Welcome each gain one optional field, and the
+  removal notice gains the removal's epoch; an older build reads them as an
+  ordinary request, an ordinary invite and an ordinary notice, and admits
+  nobody.
+
 ### Changed
+
+- **A removal older than this device's membership is ignored, in every
+  group.** A removal notice or a Remove commit naming this device, at an
+  epoch before the Welcome that last joined it, is about a membership it has
+  since been added back after, and no longer tears the group down. A member
+  that was removed and kept committing on its own view still hears its
+  removal, because the gate is the epoch it joined at, not its current one.
+  For the personal space, `invite_to_group` and `set_member_role` return
+  `PermissionDenied`: a device joins it only with a link code, and every
+  device in it stays an admin.
 
 - **An encrypted message writes one MLS record on each device, not two.**
   Sealing or opening a message also rewrote the group's marker, a record

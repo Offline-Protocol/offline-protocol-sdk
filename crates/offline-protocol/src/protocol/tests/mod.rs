@@ -5,6 +5,8 @@ mod data_layer;
 #[cfg(feature = "data")]
 mod data_sync;
 mod data_sync_group;
+#[cfg(feature = "data")]
+mod device_link;
 mod ephemeral;
 mod fast_link;
 #[cfg(feature = "file-store")]
@@ -4074,6 +4076,7 @@ fn test_process_internal_message_connection_request_event() {
         timestamp_ms: 12345,
         key_package: Some(vec![9, 8, 7]),
         initial_message: Some("hey, it's Alice from the trail".to_string()),
+        device_link: None,
     };
     let content = format!(
         "{}{}",
@@ -4760,7 +4763,7 @@ fn test_connection_answer_settles_pending_requests() {
         "requests toward other peers must survive"
     );
 
-    protocol.handle_connection_rejected("carol");
+    protocol.handle_connection_rejected("carol", "");
     assert!(
         protocol.pending_connection_requests.is_empty(),
         "reject must settle the request tracked toward the rejecter"
@@ -21550,6 +21553,7 @@ fn test_receive_internal_connection_request_sends_delivery_ack() {
         timestamp_ms: 12345,
         key_package: None,
         initial_message: None,
+        device_link: None,
     };
     let content = format!(
         "{}{}",
@@ -25423,6 +25427,7 @@ fn test_signed_conn_request_from_known_sender_with_internet_identity() {
         timestamp_ms: 12345,
         key_package: None,
         initial_message: None,
+        device_link: None,
     };
     let mut message = signed_frame(
         &id("alice"),

@@ -1361,6 +1361,23 @@ pub(crate) struct ConnectionRequestPayload {
     /// payloads from pre-initial-message senders parseable).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) initial_message: Option<String>,
+    /// Present when the request asks to join the recipient's personal space
+    /// with a device link code (ADR 0042). Additive: absent from every other
+    /// request, and a build that predates it reads such a request as an
+    /// ordinary connection request and admits nobody.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) device_link: Option<super::device_link::DeviceLinkRequest>,
+}
+
+/// Payload a connection rejection may carry after its prefix. An ordinary
+/// rejection carries none, and every build reads the prefix alone, so a
+/// build that predates this reads a tagged one as an ordinary rejection.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub(crate) struct ConnectionRejectedPayload {
+    /// Present when the rejection refuses a device link request
+    /// (ADR 0042): the refusal tag of the request it answers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) device_link: Option<String>,
 }
 
 /// Payload for a connection accepted message.
@@ -1447,6 +1464,15 @@ pub(crate) struct GroupMemberRemovedPayload {
     pub(crate) group_id: String,
     pub(crate) user_id: String,
     pub(crate) removed_by: String,
+    /// The group's MLS epoch once the removal commit was merged.
+    ///
+    /// A removed member that is at a later epoch has been added back since,
+    /// and ignores the notice: without this, a notice delivered late, or
+    /// sent again by a member that missed the re-add, tears down a
+    /// membership every other member still lists. Absent from builds that
+    /// predate it, and an absent epoch is judged as before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) epoch: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -2414,6 +2440,22 @@ pub(crate) mod storage_keys {
     /// [`ADOPTABLE_STATE_KEY_TYPES`], which has no pre-split data to inherit
     /// for it.
     pub const DATA_DOC_META: &str = "data_doc_meta";
+
+    /// Key type for this device's personal space (ADR 0042): the group that
+    /// holds this user's own devices, the link attempts this device is
+    /// waiting on, and the devices it owes a removal notice.
+    ///
+    /// One record for all three, because they change together: adopting a
+    /// space clears the attempt that admitted it, and a link that re-admits a
+    /// device clears its notice. Two records could disagree after a crash
+    /// between their writes.
+    ///
+    /// Post-split only: deliberately absent from
+    /// [`ADOPTABLE_STATE_KEY_TYPES`], which has no pre-split data to inherit
+    /// for it.
+    pub const PERSONAL_SPACE: &str = "personal_space";
+    /// Key ID for the single personal-space record.
+    pub const PERSONAL_SPACE_ID: &str = "current";
 
     /// Every key type that moved from secure storage into protocol-state
     /// storage when the two domains were split.

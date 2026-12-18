@@ -728,6 +728,27 @@ fn scrub_in_place(event: &mut Event, scrubber: &Scrubber) {
             hash_string(group_id, scrubber);
             hash_string(renamed_by, scrubber);
         }
+        Event::DeviceLinked {
+            space_id,
+            device_address,
+            linked_by,
+        } => {
+            hash_string(space_id, scrubber);
+            hash_string(device_address, scrubber);
+            hash_string(linked_by, scrubber);
+        }
+        Event::DeviceUnlinked {
+            space_id,
+            device_address,
+            unlinked_by,
+        } => {
+            hash_string(space_id, scrubber);
+            hash_string(device_address, scrubber);
+            hash_string(unlinked_by, scrubber);
+        }
+        Event::DeviceLinkRefused { peer_id, reason: _ } => {
+            hash_string(peer_id, scrubber);
+        }
         Event::ServiceDiscovered {
             provider_peer_id,
             query_id: _,
@@ -1008,6 +1029,9 @@ fn event_variant_exhaustiveness_ward(e: &Event) {
         | Event::GroupEpochForkResolved { .. }
         | Event::GroupRoleChanged { .. }
         | Event::GroupRenamed { .. }
+        | Event::DeviceLinked { .. }
+        | Event::DeviceUnlinked { .. }
+        | Event::DeviceLinkRefused { .. }
         | Event::ServiceDiscovered { .. }
         | Event::ServiceRequestReceived { .. }
         | Event::ServiceResponseReceived { .. }

@@ -408,6 +408,26 @@ other client's sessions too.
 | `get_group_roles` | `group_id` | object of user id to role |
 | `rename_group` | `group_id`, `new_name` | `null` |
 
+### Engine: device linking
+
+Device linking ([ADR 0042](../adr/0042-a-personal-space-links-one-users-devices.md))
+acts on the shared identity, as the group methods do: the personal space is
+the device's, not the connection's, and a link code a client issues admits a
+device every client then shares documents with. A `spaces` allow-list does
+not reach these methods, since they act on the personal space rather than
+opening it; an operator who does not want every application linking and
+unlinking the user's devices denies the `device_linking` group by application
+id (see server-side rules).
+
+| Method | Params | Result |
+|---|---|---|
+| `create_personal_space` | | string (space id) |
+| `personal_space_id` | | string or `null` |
+| `create_device_link_code` | `ttl_secs #?` | string (link code) |
+| `link_device_with_code` | `code` | string (issuer address) |
+| `list_linked_devices` | | `[]` |
+| `unlink_device` | `device_address` | `null` |
+
 ### Engine: blocking
 
 | Method | Params | Result |
@@ -722,6 +742,9 @@ and is the one a client is written against.
 | `group_epoch_fork_resolved` | `group_id`, `resolved_epoch #`, `failed_members []` | `all` |
 | `group_role_changed` | `group_id`, `user_id`, `new_role`, `changed_by` | `all` |
 | `group_renamed` | `group_id`, `new_name`, `old_name?`, `renamed_by` | `all` |
+| `device_linked` | `space_id`, `device_address`, `linked_by` | `all` |
+| `device_unlinked` | `space_id`, `device_address`, `unlinked_by` | `all` |
+| `device_link_refused` | `peer_id`, `reason` | `all` |
 | `service_discovered` | `query_id`, `service_id`, `version`, `provider_peer_id`, `capabilities` (object), `hop_count #` | `query_id` |
 | `service_request_received` | `request_id`, `service_id`, `method`, `body`, `sender`, `encrypted !` | `service_id` |
 | `service_response_received` | `request_id`, `service_id`, `status`, `body`, `provider_peer_id`, `encrypted !` | `request_id` |
@@ -973,7 +996,7 @@ member.
 
 **Method groups.** The operator's configuration MAY deny a named group of
 methods to an application id: `sign_data`, the manual MLS group, the
-instance-wide tuning group, or any single method. A denied method is refused
+instance-wide tuning group, the device linking group, or any single method. A denied method is refused
 with `PermissionDenied`, not `-32601`, because the method exists and the
 refusal is a policy the client should be able to read. Nothing is denied by
 default.

@@ -3,13 +3,14 @@
 use super::session::{Corroboration, SESSION_CORROBORATED};
 use super::{
     base64_decode, internal_prefixes, lock_shared_state, ConnectionAcceptedPayload,
-    ConnectionRequestPayload, GroupCreatedPayload, GroupErrorPayload, GroupInfoPayload,
-    GroupMemberAddedPayload, GroupMemberRemovedPayload, GroupMessageReceivedPayload,
-    InternalMessageResult, KeyPackagePayload, OfflineProtocol, PeerCapabilities, PresencePayload,
-    ReadReceiptPayload, ReceivedKeyPackage, TypingIndicatorPayload, UserGroupsPayload,
-    DATA_CUSTODY_V1, DATA_GROUP_BLOB_V1, DATA_GROUP_V1, DATA_INTEREST_V1, DATA_MEDIA_V1,
-    DATA_SYNC_V1, DATA_TOMBSTONE_V1, MAX_KEY_PACKAGE_LIFETIME_MS, MAX_KEY_PACKAGE_SENT_TO,
-    MAX_PENDING_KEY_PACKAGES, MAX_READ_RECEIPT_IDS, MLS_ENVELOPE_COMPACT_V1, RICH_PAYLOAD_V1,
+    ConnectionRejectedPayload, ConnectionRequestPayload, GroupCreatedPayload, GroupErrorPayload,
+    GroupInfoPayload, GroupMemberAddedPayload, GroupMemberRemovedPayload,
+    GroupMessageReceivedPayload, InternalMessageResult, KeyPackagePayload, OfflineProtocol,
+    PeerCapabilities, PresencePayload, ReadReceiptPayload, ReceivedKeyPackage,
+    TypingIndicatorPayload, UserGroupsPayload, DATA_CUSTODY_V1, DATA_GROUP_BLOB_V1, DATA_GROUP_V1,
+    DATA_INTEREST_V1, DATA_MEDIA_V1, DATA_SYNC_V1, DATA_TOMBSTONE_V1, MAX_KEY_PACKAGE_LIFETIME_MS,
+    MAX_KEY_PACKAGE_SENT_TO, MAX_PENDING_KEY_PACKAGES, MAX_READ_RECEIPT_IDS,
+    MLS_ENVELOPE_COMPACT_V1, RICH_PAYLOAD_V1,
 };
 use crate::events::{DecryptionFailureCode, Event, SecurityWarningCode};
 use crate::mls_observability::{DecryptionFailureKind, MlsErrorCategory, MlsOperationContext};
@@ -2016,8 +2017,23 @@ impl OfflineProtocol {
     }
 
     /// Handles a connection request message.
-    pub(crate) fn handle_connection_request(&mut self, sender: &str, data: &str) {
+    ///
+    /// A request carrying a device link proof (ADR 0042) is the device
+    /// linking path's, not the application's: it is judged there and never
+    /// surfaces as `connection_request_received`, because the application
+    /// asked to link a device, not to be asked about a contact.
+    pub(crate) fn handle_connection_request(&mut self, sender: &str, data: &str, signed: bool) {
         if let Ok(payload) = serde_json::from_str::<ConnectionRequestPayload>(data) {
+            if let Some(request) = payload.device_link.as_ref() {
+                self.handle_device_link_request(
+                    sender,
+                    request,
+                    payload.key_package,
+                    payload.timestamp_ms,
+                    signed,
+                );
+                return;
+            }
             info!(sender = %sender, sender_name = %payload.sender_name, "Received connection request");
             if let Ok(state) = lock_shared_state(&self.shared_state) {
                 state.emit_event(Event::connection_request_received(
@@ -2058,7 +2074,22 @@ impl OfflineProtocol {
     }
 
     /// Handles a connection rejected message.
-    pub(crate) fn handle_connection_rejected(&mut self, sender: &str) {
+    ///
+    /// A rejection naming a device link request (ADR 0042) answers that
+    /// request alone: it settles no contact request and is never reported
+    /// as `connection_rejected`. Anything after the prefix that does not
+    /// parse is read as an ordinary rejection, as every build before the
+    /// payload did.
+    pub(crate) fn handle_connection_rejected(&mut self, sender: &str, data: &str) {
+        let payload = if data.is_empty() {
+            ConnectionRejectedPayload::default()
+        } else {
+            serde_json::from_str(data).unwrap_or_default()
+        };
+        if let Some(tag) = payload.device_link.as_deref() {
+            self.take_device_link_refusal(sender, tag);
+            return;
+        }
         // Same settlement rule as handle_connection_accepted: the peer
         // answered, so the tracked request toward them is resolved.
         self.pending_connection_requests
@@ -2380,6 +2411,27 @@ impl OfflineProtocol {
                             return;
                         }
                     }
+                    // A notice older than our membership is about a removal
+                    // we have since been added back after: the re-add's
+                    // Welcome joined us at a later epoch than the removal's.
+                    // Tearing down on it would leave us out of a group every
+                    // other member still lists us in. Judged on the epoch we
+                    // joined at, never the current one: a removed member
+                    // that kept committing on its own stale view is past the
+                    // removal's epoch too, and must still hear it.
+                    if let Some(removed_at) = payload.epoch {
+                        if self
+                            .group_joined_epoch(&payload.group_id)
+                            .is_some_and(|joined| joined > removed_at)
+                        {
+                            info!(
+                                group_id = %payload.group_id,
+                                removed_at,
+                                "Ignoring a removal notice older than our membership"
+                            );
+                            return;
+                        }
+                    }
                     info!(
                         group_id = %payload.group_id,
                         "We were removed from the group — cleaning up local state"
@@ -2403,6 +2455,9 @@ impl OfflineProtocol {
                         .roster_invisible_generations
                         .remove(&payload.group_id);
                     self.group_mesh.ephemeral_rungs.remove(&payload.group_id);
+                    // Judged off the authenticated `sender` like the
+                    // teardown above, never the payload's `removed_by`.
+                    self.personal_space_ended(&payload.group_id, sender);
                     let was_synced = self.group_mesh.relay_synced.remove(&payload.group_id);
                     // The outstanding-registration correlation goes too, as
                     // in every other membership-teardown path: a pending

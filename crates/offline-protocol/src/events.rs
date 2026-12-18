@@ -1692,6 +1692,55 @@ pub enum Event {
         renamed_by: String,
     },
 
+    // --- Device linking (ADR 0042) ---
+    /// A device joined this user's personal space.
+    ///
+    /// Fires on every member of the space: on the device that issued the
+    /// link code, on the device that consumed it (with `device_address` its
+    /// own address), and on every other linked device when the membership
+    /// change reaches it. Documents in `space_id` replicate to the new device
+    /// from here on.
+    DeviceLinked {
+        /// The personal space, a group id usable as a `DataStore` space.
+        space_id: String,
+        /// The address of the device that joined.
+        device_address: String,
+        /// The address of the device that admitted it.
+        linked_by: String,
+    },
+
+    /// A device left this user's personal space.
+    ///
+    /// Fires on the remaining devices, and on the device that left, where
+    /// `device_address` is its own address and the space is no longer its
+    /// personal space. Its local copies of the space's documents stay until
+    /// the application deletes them; they no longer receive edits.
+    DeviceUnlinked {
+        /// The personal space the device left.
+        space_id: String,
+        /// The address of the device that left.
+        device_address: String,
+        /// The address of the device that removed it, or its own address
+        /// when it left by itself.
+        unlinked_by: String,
+    },
+
+    /// A device link attempt was refused, and nobody was admitted.
+    ///
+    /// On the device that issued the code, `peer_id` is the device that
+    /// asked and `reason` says why it was refused. On the device that
+    /// consumed the code, `peer_id` is the issuer and `reason` is
+    /// `refused_by_device`: the issuer does not say why, so a code cannot be
+    /// probed from the asking side. Never carries a code or a secret.
+    DeviceLinkRefused {
+        /// The other device in the attempt.
+        peer_id: String,
+        /// `wrong_secret`, `expired`, `already_used`, `already_linked`,
+        /// `space_full`, `unavailable`, `invalid_request`, `invite_failed` or
+        /// `refused_by_device`.
+        reason: String,
+    },
+
     // --- Service discovery ---
     /// A service was discovered on the mesh in response to a discovery query.
     ServiceDiscovered {
@@ -2777,6 +2826,32 @@ impl Event {
         }
     }
 
+    /// Creates a DeviceLinked event.
+    pub fn device_linked(space_id: String, device_address: String, linked_by: String) -> Self {
+        Self::DeviceLinked {
+            space_id,
+            device_address,
+            linked_by,
+        }
+    }
+
+    /// Creates a DeviceUnlinked event.
+    pub fn device_unlinked(space_id: String, device_address: String, unlinked_by: String) -> Self {
+        Self::DeviceUnlinked {
+            space_id,
+            device_address,
+            unlinked_by,
+        }
+    }
+
+    /// Creates a DeviceLinkRefused event.
+    pub fn device_link_refused(peer_id: String, reason: &str) -> Self {
+        Self::DeviceLinkRefused {
+            peer_id,
+            reason: reason.to_string(),
+        }
+    }
+
     /// Creates a GroupInfo event.
     pub fn group_info(
         group_id: String,
@@ -3173,6 +3248,9 @@ impl Event {
             Self::GroupEpochForkResolved { .. } => "protocol.group.epoch_fork_resolved",
             Self::GroupRoleChanged { .. } => "protocol.group.role_changed",
             Self::GroupRenamed { .. } => "protocol.group.renamed",
+            Self::DeviceLinked { .. } => "protocol.device.linked",
+            Self::DeviceUnlinked { .. } => "protocol.device.unlinked",
+            Self::DeviceLinkRefused { .. } => "protocol.device.link_refused",
             Self::ServiceDiscovered { .. } => "protocol.service.discovered",
             Self::ServiceRequestReceived { .. } => "protocol.service.request_received",
             Self::ServiceResponseReceived { .. } => "protocol.service.response_received",
@@ -4264,6 +4342,31 @@ impl fmt::Debug for Event {
                 .field("new_name", new_name)
                 .field("renamed_by", &"[REDACTED]")
                 .finish(),
+            Self::DeviceLinked {
+                space_id,
+                device_address: _,
+                linked_by: _,
+            } => f
+                .debug_struct("DeviceLinked")
+                .field("space_id", space_id)
+                .field("device_address", &"[REDACTED]")
+                .field("linked_by", &"[REDACTED]")
+                .finish(),
+            Self::DeviceUnlinked {
+                space_id,
+                device_address: _,
+                unlinked_by: _,
+            } => f
+                .debug_struct("DeviceUnlinked")
+                .field("space_id", space_id)
+                .field("device_address", &"[REDACTED]")
+                .field("unlinked_by", &"[REDACTED]")
+                .finish(),
+            Self::DeviceLinkRefused { peer_id: _, reason } => f
+                .debug_struct("DeviceLinkRefused")
+                .field("peer_id", &"[REDACTED]")
+                .field("reason", reason)
+                .finish(),
         }
     }
 }
@@ -4839,6 +4942,20 @@ mod tests {
                 peer_id: SENTINEL.to_string(),
                 reason_code: SecurityWarningCode::SenderAddressMismatch,
                 reason: "mismatch".to_string(),
+            },
+            Event::DeviceLinked {
+                space_id: "group:space".to_string(),
+                device_address: SENTINEL.to_string(),
+                linked_by: SENTINEL.to_string(),
+            },
+            Event::DeviceUnlinked {
+                space_id: "group:space".to_string(),
+                device_address: SENTINEL.to_string(),
+                unlinked_by: SENTINEL.to_string(),
+            },
+            Event::DeviceLinkRefused {
+                peer_id: SENTINEL.to_string(),
+                reason: "wrong_secret".to_string(),
             },
         ];
 

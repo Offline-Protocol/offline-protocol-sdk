@@ -130,6 +130,7 @@ let package = Package(
                 "AdapterArgumentReadTests.swift",
                 "BleDiscoveryBootstrapPolicyTests.swift",
                 "ConnectionRequestKeyPackageTests.swift",
+                "DeviceLinkTtlTests.swift",
                 "MeshControllerTests.swift",
                 "ProtocolErrorBridgeTests.swift"
             ],

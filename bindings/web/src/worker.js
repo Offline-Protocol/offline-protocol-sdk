@@ -330,6 +330,32 @@ const handlers = {
     const info = engine.groupInfo(groupId);
     return info === undefined ? null : JSON.parse(info);
   },
+  // Device linking (ADR 0042, W18). Codes live in the engine in this worker
+  // only: ending the worker revokes every code it issued.
+  createPersonalSpace() {
+    return engine.createPersonalSpace();
+  },
+  personalSpaceId() {
+    return engine.personalSpaceId() ?? null;
+  },
+  createDeviceLinkCode({ ttlSecs }) {
+    // Checked here for the reason documentPosition is: wasm-bindgen would
+    // narrow 600.5 to 600 and wrap -1 to 2^32-1, a lifetime nobody asked
+    // for. The range itself is the engine's to judge.
+    const ttl = ttlSecs === undefined || ttlSecs === null ? undefined : documentPosition("ttlSecs", ttlSecs);
+    return engine.createDeviceLinkCode(ttl);
+  },
+  linkDeviceWithCode({ code }) {
+    if (typeof code !== "string") throw new TypeError("code must be a string");
+    return engine.linkDeviceWithCode(code);
+  },
+  listLinkedDevices() {
+    return JSON.parse(engine.listLinkedDevices());
+  },
+  unlinkDevice({ deviceAddress }) {
+    if (typeof deviceAddress !== "string") throw new TypeError("deviceAddress must be a string");
+    engine.unlinkDevice(deviceAddress);
+  },
   // Signalling through Nostr (W11). The page holds the relay sockets; these
   // build and open what crosses them.
   signalNewRoom() {

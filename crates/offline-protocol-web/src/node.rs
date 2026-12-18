@@ -545,6 +545,47 @@ impl Node {
             .map_err(|e| NodeError(e.to_string()))
     }
 
+    // ------------------------------------------------------------------
+    // Device linking (ADR 0042)
+    // ------------------------------------------------------------------
+
+    /// Creates this device's personal space, or returns the one it has: a
+    /// group only this user's devices join, usable as a data space.
+    pub fn create_personal_space(&mut self) -> NodeResult<String> {
+        Ok(self.protocol.create_personal_space()?)
+    }
+
+    /// This device's personal space, when it is in one.
+    pub fn personal_space_id(&self) -> Option<String> {
+        self.protocol.personal_space_id()
+    }
+
+    /// Issues a one-time code another device of this user consumes to join
+    /// the personal space. `None` is the engine's default lifetime.
+    pub fn create_device_link_code(&mut self, ttl_secs: Option<u32>) -> NodeResult<String> {
+        Ok(self.protocol.create_device_link_code(ttl_secs)?)
+    }
+
+    /// Consumes a code another device issued; returns the issuer's address.
+    /// The outcome arrives as `device_linked` or `device_link_refused`.
+    pub fn link_device_with_code(&mut self, code: &str) -> NodeResult<String> {
+        Ok(self.protocol.link_device_with_code(code)?)
+    }
+
+    /// Every device in the personal space, this one included, as a JSON
+    /// array; empty when this device has none.
+    pub fn list_linked_devices(&mut self) -> NodeResult<String> {
+        let devices = self.protocol.list_linked_devices()?;
+        serde_json::to_string(&devices).map_err(|e| NodeError(e.to_string()))
+    }
+
+    /// Removes a device from the personal space; this device's own address
+    /// leaves it.
+    pub fn unlink_device(&mut self, device_address: &str) -> NodeResult<()> {
+        self.protocol.unlink_device(device_address)?;
+        Ok(())
+    }
+
     /// Sends to every member of `group_id`; returns the per-member ids as a
     /// JSON array. `ephemeral` as for [`Self::send_message`], to every member
     /// holding a live link.

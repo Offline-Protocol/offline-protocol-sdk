@@ -1631,6 +1631,66 @@ link that is already open, so whoever holds the link must close it then.
 **Why it stands:** hiding the timing means delaying or padding traffic whose
 whole purpose is to be on time.
 
+### R37. A device link code admits whoever presents it first
+
+A device link code
+([ADR 0042](../adr/0042-a-personal-space-links-one-users-devices.md),
+[Device linking](../spec/device-linking.md)) names the issuing device's
+address, when the code expires, and a 16-byte secret. Whoever sees it (over a
+shoulder, in a photo of a QR code, in a clipboard history or a screen share)
+and can reach the issuer before the intended device does is admitted to the
+user's personal space as one of the user's own devices, with every document
+in it and the power to link and unlink devices.
+
+**What the code does not give away:** the secret never travels after the
+code is shown. The joining device sends a MAC keyed by it and bound to both
+addresses, inside a connection request signed by its own identity key. A
+device on the path that sees the request learns a proof that admits only the
+device that made it, only at the issuer it was made for, and only while the
+code is unspent, which the request it saw spends. 128 bits of secret are past
+any online guess, since each guess is one signed frame the issuer has to
+receive and refuse, and past any offline search of a captured proof. The
+Welcome names the attempt by a hash of the secret, which says nothing about
+it.
+
+**What bounds it:** a code works once, until its expiry (600 seconds by
+default, at most an hour), and only while the issuing process runs: codes are
+never persisted, so a restart revokes them all. A device holds at most 8 live
+codes. Nobody is admitted on a wrong, expired or spent code, and a refusal
+tells the asker only that it was refused, so a code cannot be probed from
+the asking side. A joining device refuses a code claiming to live more than
+two hours, so a crafted code cannot hold it waiting for a Welcome from the
+crafter's device indefinitely. A device the issuer admitted that proves a live
+code on a later signed request has its member replaced, which touches no
+other device: the proof and the timestamp are bound to its own signed
+address. A device admitted by another device is never replaced, since a
+request queued before it was linked would otherwise evict it. A joining device joins a personal-space Welcome only when it
+is waiting on exactly that attempt from exactly that device, so a stranger
+cannot pull a device into the stranger's space by inviting it.
+
+**Seeing it happen:** every device in the space emits `device_linked` for each
+device added, and `list_linked_devices` names them all. An application
+should show the user both, and should show the issuing device's address
+beside a code it is about to consume, since a swapped code names the
+swapper's device and links the user's new device into the swapper's space.
+
+**Availability:** a peer that sends link requests costs the issuer one HMAC
+per remembered code per request (at most 32, spent and expired codes
+included), at most one refusal event per 5 seconds, and at most one answer
+per signed request it sends, so answering costs it what it costs the issuer;
+beyond 64 asking devices at once, refusals are silent. Any linked
+device can remove any other, so a stolen, unlocked device can remove the
+user's other devices from the space. They keep the documents they already
+hold, and the user starts a new space from one of them. It cannot demote
+them instead: a role change in the personal space is refused and ignored on
+receipt, so while they remain in the space any of them can unlink it.
+
+**Why it stands:** the code is the only channel two of a user's devices that
+have never exchanged anything share, and anything a person can scan can be
+photographed. An application should issue a code only when the user asks to
+add a device, with the shortest lifetime the user can work with, and never
+log it.
+
 ## Network egress
 
 Until 0.26 the Rust crates opened no socket: every byte that left a device

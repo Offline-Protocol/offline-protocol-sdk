@@ -7578,12 +7578,20 @@ module UniFFILib
     [:uint64, RustCallStatus.by_ref],
     :void
   
+  attach_function :uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_create_device_link_code,
+    [:uint64, RustBuffer.by_value, RustCallStatus.by_ref],
+    RustBuffer.by_value
+  
   attach_function :uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_create_group,
     [:uint64, RustBuffer.by_value, RustCallStatus.by_ref],
     RustBuffer.by_value
   
   attach_function :uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_create_invite,
     [:uint64, RustBuffer.by_value, :int8, RustCallStatus.by_ref],
+    RustBuffer.by_value
+  
+  attach_function :uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_create_personal_space,
+    [:uint64, RustCallStatus.by_ref],
     RustBuffer.by_value
   
   attach_function :uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_derive_user_id_from_public_key,
@@ -7838,7 +7846,15 @@ module UniFFILib
     [:uint64, RustBuffer.by_value, RustCallStatus.by_ref],
     :void
   
+  attach_function :uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_link_device_with_code,
+    [:uint64, RustBuffer.by_value, RustCallStatus.by_ref],
+    RustBuffer.by_value
+  
   attach_function :uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_list_groups,
+    [:uint64, RustCallStatus.by_ref],
+    RustBuffer.by_value
+  
+  attach_function :uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_list_linked_devices,
     [:uint64, RustCallStatus.by_ref],
     RustBuffer.by_value
   
@@ -7965,6 +7981,10 @@ module UniFFILib
   attach_function :uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_pause,
     [:uint64, RustCallStatus.by_ref],
     :void
+  
+  attach_function :uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_personal_space_id,
+    [:uint64, RustCallStatus.by_ref],
+    RustBuffer.by_value
   
   attach_function :uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_poll_event,
     [:uint64, RustCallStatus.by_ref],
@@ -8227,6 +8247,10 @@ module UniFFILib
     RustBuffer.by_value
   
   attach_function :uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_unblock_user,
+    [:uint64, RustBuffer.by_value, RustCallStatus.by_ref],
+    :void
+  
+  attach_function :uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_unlink_device,
     [:uint64, RustBuffer.by_value, RustCallStatus.by_ref],
     :void
   
@@ -8862,11 +8886,19 @@ module UniFFILib
     [],
     :uint16
   
+  attach_function :uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_create_device_link_code,
+    [],
+    :uint16
+  
   attach_function :uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_create_group,
     [],
     :uint16
   
   attach_function :uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_create_invite,
+    [],
+    :uint16
+  
+  attach_function :uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_create_personal_space,
     [],
     :uint16
   
@@ -9122,7 +9154,15 @@ module UniFFILib
     [],
     :uint16
   
+  attach_function :uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_link_device_with_code,
+    [],
+    :uint16
+  
   attach_function :uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_list_groups,
+    [],
+    :uint16
+  
+  attach_function :uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_list_linked_devices,
     [],
     :uint16
   
@@ -9247,6 +9287,10 @@ module UniFFILib
     :uint16
   
   attach_function :uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_pause,
+    [],
+    :uint16
+  
+  attach_function :uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_personal_space_id,
     [],
     :uint16
   
@@ -9511,6 +9555,10 @@ module UniFFILib
     :uint16
   
   attach_function :uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_unblock_user,
+    [],
+    :uint16
+  
+  attach_function :uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_unlink_device,
     [],
     :uint16
   
@@ -13015,6 +13063,12 @@ end
       ::OfflineProtocol.rust_call_with_error(ProtocolError,:uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_close_file_stores,uniffi_clone_handle(),)
   end
   
+  def create_device_link_code(ttl_secs)
+        ttl_secs = (ttl_secs ? ::OfflineProtocol::uniffi_in_range(ttl_secs, "u32", 0, 2**32) : nil)
+        RustBuffer.check_lower_Optionalu32(ttl_secs)
+    result = ::OfflineProtocol.rust_call_with_error(ProtocolError,:uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_create_device_link_code,uniffi_clone_handle(),RustBuffer.alloc_from_Optionalu32(ttl_secs))
+    return result.consume_into_string
+  end
   def create_group(group_name)
         group_name = ::OfflineProtocol::uniffi_utf8(group_name)
         
@@ -13027,6 +13081,10 @@ end
         sign = sign ? true : false
         
     result = ::OfflineProtocol.rust_call_with_error(ProtocolError,:uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_create_invite,uniffi_clone_handle(),RustBuffer.alloc_from_Optionalstring(petname),(sign ? 1 : 0))
+    return result.consume_into_string
+  end
+  def create_personal_space()
+    result = ::OfflineProtocol.rust_call_with_error(ProtocolError,:uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_create_personal_space,uniffi_clone_handle(),)
     return result.consume_into_string
   end
   def derive_user_id_from_public_key(public_key)
@@ -13377,8 +13435,18 @@ end
       ::OfflineProtocol.rust_call_with_error(ProtocolError,:uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_leave_group,uniffi_clone_handle(),RustBuffer.alloc_from_string(group_id))
   end
   
+  def link_device_with_code(code)
+        code = ::OfflineProtocol::uniffi_utf8(code)
+        
+    result = ::OfflineProtocol.rust_call_with_error(ProtocolError,:uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_link_device_with_code,uniffi_clone_handle(),RustBuffer.alloc_from_string(code))
+    return result.consume_into_string
+  end
   def list_groups()
     result = ::OfflineProtocol.rust_call_with_error(ProtocolError,:uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_list_groups,uniffi_clone_handle(),)
+    return result.consume_into_Sequencestring
+  end
+  def list_linked_devices()
+    result = ::OfflineProtocol.rust_call_with_error(ProtocolError,:uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_list_linked_devices,uniffi_clone_handle(),)
     return result.consume_into_Sequencestring
   end
   def local_address()
@@ -13563,6 +13631,10 @@ end
       ::OfflineProtocol.rust_call_with_error(ProtocolError,:uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_pause,uniffi_clone_handle(),)
   end
   
+  def personal_space_id()
+    result = ::OfflineProtocol.rust_call(:uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_personal_space_id,uniffi_clone_handle(),)
+    return result.consume_into_Optionalstring
+  end
   def poll_event()
     result = ::OfflineProtocol.rust_call(:uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_poll_event,uniffi_clone_handle(),)
     return result.consume_into_Optionalstring
@@ -14039,6 +14111,12 @@ end
         user_id = ::OfflineProtocol::uniffi_utf8(user_id)
         
       ::OfflineProtocol.rust_call_with_error(ProtocolError,:uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_unblock_user,uniffi_clone_handle(),RustBuffer.alloc_from_string(user_id))
+  end
+  
+  def unlink_device(device_address)
+        device_address = ::OfflineProtocol::uniffi_utf8(device_address)
+        
+      ::OfflineProtocol.rust_call_with_error(ProtocolError,:uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_unlink_device,uniffi_clone_handle(),RustBuffer.alloc_from_string(device_address))
   end
   
   def update_ack_config(config)

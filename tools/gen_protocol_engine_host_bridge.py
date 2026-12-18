@@ -21,7 +21,9 @@ METHODS = [
     "checkInternetPresence",
     "clearServiceTopic",
     "closeFastLink",
+    "createDeviceLinkCode",
     "createInvite",
+    "createPersonalSpace",
     "deriveAddress",
     "deriveUserIdFromPublicKey",
     "disableTransport",
@@ -69,6 +71,8 @@ METHODS = [
     "isMlsInitialized",
     "isRelay",
     "isUserBlocked",
+    "linkDeviceWithCode",
+    "listLinkedDevices",
     "mlsCreateSession",
     "mlsDecrypt",
     "mlsDecryptFromUser",
@@ -84,6 +88,7 @@ METHODS = [
     "mlsMarkKeyPackageSynced",
     "mlsProcessWelcome",
     "parseInvite",
+    "personalSpaceId",
     "processFileChunk",
     "publishServiceUpdate",
     "registerService",
@@ -117,6 +122,7 @@ METHODS = [
     "signDataBase64",
     "subscribeService",
     "unblockUser",
+    "unlinkDevice",
     "unregisterService",
     "unsubscribeService",
     "updateAckConfig",
@@ -464,6 +470,69 @@ IMPL["closeFastLink"] = """
     fun closeFastLink(host: ProtocolEngineHost, ctx: Context?, arguments: Any?): Any? {
         val map = mapFromAny(arguments)
         return host.requireProtocolBridge().closeFastLink(requireString(map, "peerId"))
+    }
+"""
+
+IMPL["createPersonalSpace"] = """
+    /** Creates this device's personal space, or returns the one it has (ADR 0042). */
+    fun createPersonalSpace(host: ProtocolEngineHost, ctx: Context?, arguments: Any?): Any? =
+        host.requireProtocolBridge().createPersonalSpace()
+"""
+
+IMPL["personalSpaceId"] = """
+    /** This device's personal space id, or null when it has none. */
+    fun personalSpaceId(host: ProtocolEngineHost, ctx: Context?, arguments: Any?): Any? =
+        host.requireProtocolBridge().personalSpaceId()
+"""
+
+IMPL["createDeviceLinkCode"] = """
+    /**
+     * Issues a one-time device link code. `ttlSecs` is optional: Flutter sends
+     * it beside the other arguments, React Native nests it in `options`.
+     * Absent means the core's default lifetime.
+     */
+    fun createDeviceLinkCode(host: ProtocolEngineHost, ctx: Context?, arguments: Any?): Any? {
+        val map = arguments?.let { mapFromAny(it) } ?: emptyMap()
+        return host.requireProtocolBridge().createDeviceLinkCode(deviceLinkTtl(map))
+    }
+
+    /**
+     * The optional link-code lifetime. A fraction, a negative or a value past
+     * 32 bits is refused by name: narrowing it would hand the core a
+     * lifetime the application never asked for.
+     */
+    internal fun deviceLinkTtl(map: Map<String, Any?>): UInt? {
+        val options = map["options"] as? Map<*, *>
+        val raw = map["ttlSecs"] ?: options?.get("ttlSecs") ?: return null
+        val value = (raw as? Number)?.toDouble()
+            ?: throw IllegalArgumentException("'ttlSecs' must be a number")
+        if (!value.isFinite() || value < 0 || value > UInt.MAX_VALUE.toDouble() || value != Math.floor(value)) {
+            throw IllegalArgumentException("'ttlSecs' must be a non-negative integer that fits in 32 bits")
+        }
+        return value.toLong().toUInt()
+    }
+"""
+
+IMPL["linkDeviceWithCode"] = """
+    /** Consumes a link code another device issued; returns the issuer's address. */
+    fun linkDeviceWithCode(host: ProtocolEngineHost, ctx: Context?, arguments: Any?): Any? {
+        val map = mapFromAny(arguments)
+        return host.requireProtocolBridge().linkDeviceWithCode(requireString(map, "code"))
+    }
+"""
+
+IMPL["listLinkedDevices"] = """
+    /** Every device in the personal space, this one included; empty without one. */
+    fun listLinkedDevices(host: ProtocolEngineHost, ctx: Context?, arguments: Any?): Any? =
+        host.requireProtocolBridge().listLinkedDevices()
+"""
+
+IMPL["unlinkDevice"] = """
+    /** Removes a device from the personal space; naming this device leaves it. */
+    fun unlinkDevice(host: ProtocolEngineHost, ctx: Context?, arguments: Any?): Any? {
+        val map = mapFromAny(arguments)
+        host.requireProtocolBridge().unlinkDevice(requireString(map, "deviceAddress"))
+        return null
     }
 """
 

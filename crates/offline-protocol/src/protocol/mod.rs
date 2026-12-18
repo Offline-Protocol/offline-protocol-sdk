@@ -9,6 +9,7 @@ pub(crate) mod data;
 #[cfg(feature = "data")]
 mod data_sync;
 mod decryption_queue;
+pub(crate) mod device_link;
 mod ephemeral;
 mod fast_link;
 pub(crate) mod mesh_relay;
@@ -1082,6 +1083,11 @@ pub struct OfflineProtocol {
     /// Bundled state for mesh group messaging (member cache, dedup, pending commits).
     pub(crate) group_mesh: crate::group_mesh::GroupMeshState,
 
+    /// This device's personal space and the link codes and attempts around
+    /// it (ADR 0042). The record half is persisted under
+    /// `storage_keys::PERSONAL_SPACE`; the codes are memory only.
+    pub(crate) device_link: device_link::DeviceLinkState,
+
     /// Set of blocked user IDs. Messages from blocked users are silently
     /// dropped (no ACK, no event). Persisted via `ProtocolStateStorage`.
     blocked_users: HashSet<String>,
@@ -1458,6 +1464,7 @@ impl OfflineProtocol {
             mesh_services: MeshServices::new(),
             service_subscriptions,
             group_mesh: crate::group_mesh::GroupMeshState::default(),
+            device_link: device_link::DeviceLinkState::default(),
             blocked_users: HashSet::new(),
             last_reconciliation_at: None,
             last_metrics_emit_at: None,
@@ -1681,6 +1688,7 @@ impl OfflineProtocol {
         self.restore_nostr_watermark();
         self.restore_nostr_publication_slots();
         self.restore_nostr_discovery_claim();
+        self.restore_personal_space();
 
         // The launch's whole durable-delete allowance, in one place because the
         // bound is on the launch. A device-barrier storm kills *this call*, not
@@ -1857,6 +1865,7 @@ impl OfflineProtocol {
         self.restore_nostr_watermark();
         self.restore_nostr_publication_slots();
         self.restore_nostr_discovery_claim();
+        self.restore_personal_space();
         // Same four pools as `initialize_mls_inner`, for the same reason.
         let mut advisory_prunes = PruneAllowance::pool();
         let mut pending_prunes = PruneAllowance::pool();
@@ -2368,6 +2377,16 @@ impl OfflineProtocol {
             }
         }
 
+        // The personal space is the one group space swept here (ADR 0042).
+        // It has a handful of members, all of them this user's devices, so
+        // the sweep costs a few offers; without it a device that returns
+        // after the outbox gave up on its frames stays stale until somebody
+        // edits. A record whose group is gone is dropped first, so the sweep
+        // never offers into a space this device is no longer in.
+        self.reconcile_personal_space();
+        #[cfg(feature = "data")]
+        self.kick_personal_space_data_sync("start");
+
         self.kick_pending_session_reconciliation("start");
         self.process_welcome_retry_queue()?;
 
@@ -2658,6 +2677,10 @@ impl OfflineProtocol {
         // has a fresh delivery opportunity over the carrier that surfaced this
         // peer — re-arm it. No-op when there is no pending Welcome for the peer.
         self.rearm_welcome_for_peer(peer_id, "peer_rediscovered");
+
+        // A device removed from the personal space that may have missed the
+        // notice is told again now that it is in front of us (ADR 0042).
+        self.renotify_unlinked_device(peer_id);
 
         // Offer document versions while the peer is in front of us. This has
         // to sit above the key-package guard below, which returns early for
@@ -3751,7 +3774,7 @@ impl OfflineProtocol {
 
         // Handle connection request messages
         if let Some(data) = content.strip_prefix(internal_prefixes::CONN_REQUEST) {
-            self.handle_connection_request(sender, data);
+            self.handle_connection_request(sender, data, signed);
             return Some(InternalMessageResult::Consumed);
         }
 
@@ -3762,11 +3785,8 @@ impl OfflineProtocol {
         }
 
         // Handle connection rejected messages
-        if content
-            .strip_prefix(internal_prefixes::CONN_REJECT)
-            .is_some()
-        {
-            self.handle_connection_rejected(sender);
+        if let Some(data) = content.strip_prefix(internal_prefixes::CONN_REJECT) {
+            self.handle_connection_rejected(sender, data);
             return Some(InternalMessageResult::Consumed);
         }
 

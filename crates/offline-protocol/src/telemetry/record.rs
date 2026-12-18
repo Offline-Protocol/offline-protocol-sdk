@@ -164,6 +164,9 @@ pub(crate) mod tests {
         "protocol.group.epoch_fork_resolved",
         "protocol.group.role_changed",
         "protocol.group.renamed",
+        "protocol.device.linked",
+        "protocol.device.unlinked",
+        "protocol.device.link_refused",
         "protocol.service.discovered",
         "protocol.service.request_received",
         "protocol.service.response_received",
@@ -358,6 +361,9 @@ pub(crate) mod tests {
             | Event::GroupEpochForkResolved { .. }
             | Event::GroupRoleChanged { .. }
             | Event::GroupRenamed { .. }
+            | Event::DeviceLinked { .. }
+            | Event::DeviceUnlinked { .. }
+            | Event::DeviceLinkRefused { .. }
             | Event::ServiceDiscovered { .. }
             | Event::ServiceRequestReceived { .. }
             | Event::ServiceResponseReceived { .. }
@@ -742,6 +748,20 @@ pub(crate) mod tests {
                 new_name: String::new(),
                 old_name: None,
                 renamed_by: String::new(),
+            },
+            Event::DeviceLinked {
+                space_id: String::new(),
+                device_address: String::new(),
+                linked_by: String::new(),
+            },
+            Event::DeviceUnlinked {
+                space_id: String::new(),
+                device_address: String::new(),
+                unlinked_by: String::new(),
+            },
+            Event::DeviceLinkRefused {
+                peer_id: String::new(),
+                reason: String::new(),
             },
             Event::ServiceDiscovered {
                 query_id: String::new(),

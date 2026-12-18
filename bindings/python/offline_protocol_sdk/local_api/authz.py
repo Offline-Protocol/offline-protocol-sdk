@@ -37,6 +37,21 @@ METHOD_GROUPS: dict[str, frozenset[str]] = {
             "mls_process_welcome",
         }
     ),
+    # Device linking (ADR 0042) admits a device to every document in the
+    # personal space, or removes one, on behalf of every application behind
+    # the shared identity. A `spaces` allow-list does not reach it, because
+    # it acts on the space rather than opening one, so it has a group of its
+    # own: one rule withholds the whole surface.
+    "device_linking": frozenset(
+        {
+            "create_personal_space",
+            "personal_space_id",
+            "create_device_link_code",
+            "link_device_with_code",
+            "list_linked_devices",
+            "unlink_device",
+        }
+    ),
     "tuning": frozenset(
         {
             "set_relay_priority",

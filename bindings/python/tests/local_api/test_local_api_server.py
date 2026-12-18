@@ -8,6 +8,7 @@ import base64
 import json
 import os
 import stat
+import time
 from pathlib import Path
 
 import pytest
@@ -481,6 +482,56 @@ async def test_method_groups_are_denied_by_application_id(harness):
     assert await admin.call("release_transport_lock") is None
 
 
+async def test_the_device_linking_group_withholds_the_whole_surface(harness):
+    policy = Policy(denied={"kiosk": ["device_linking"]}, applications=["admin"])
+    server = await harness.server(policy=policy)
+    kiosk = await harness.client(server)
+    admin = await harness.client(server)
+    await kiosk.hello("kiosk")
+    await admin.hello("admin")
+    for method, params in (
+        ("create_personal_space", None),
+        ("personal_space_id", None),
+        ("create_device_link_code", None),
+        ("link_device_with_code", {"code": "oplink1.x.1.y"}),
+        ("list_linked_devices", None),
+        ("unlink_device", {"device_address": "off1x"}),
+    ):
+        with pytest.raises(RpcFailure) as err:
+            await kiosk.call(method, params)
+        assert err.value.variant == "PermissionDenied", method
+        assert err.value.code != codec.METHOD_NOT_FOUND
+    # Not denied elsewhere: the admin issues a code.
+    assert (await admin.call("create_device_link_code")).startswith("oplink1.")
+
+
+async def test_a_link_code_lifetime_is_decoded_as_the_chapter_says(harness):
+    # `ttl_secs #?`: absent or null is the engine's default, a whole number
+    # is passed through for the engine to judge, and a fraction is refused
+    # at the codec rather than narrowed into a lifetime nobody asked for.
+    server = await harness.server()
+    client = await harness.client(server)
+    await client.hello("notes")
+
+    def expiry(code: str) -> int:
+        return int(code.split(".")[2])
+
+    now = int(time.time())
+    for params in (None, {"ttl_secs": None}):
+        assert abs(expiry(await client.call("create_device_link_code", params)) - (now + 600)) <= 5
+    assert abs(expiry(await client.call("create_device_link_code", {"ttl_secs": 120})) - (now + 120)) <= 5
+    space = await client.call("personal_space_id")
+    assert space is not None
+    assert await client.call("list_linked_devices") != []
+
+    with pytest.raises(RpcFailure) as err:
+        await client.call("create_device_link_code", {"ttl_secs": 600.5})
+    assert err.value.code == codec.INVALID_PARAMS
+    with pytest.raises(RpcFailure) as err:
+        await client.call("create_device_link_code", {"ttl_secs": 5})
+    assert err.value.variant == "InvalidArgument"
+
+
 async def test_once_rules_exist_an_unnamed_application_id_is_refused(harness):
     policy = Policy(denied={"kiosk": ["sign_data"]})
     server = await harness.server(policy=policy)
@@ -524,8 +575,9 @@ async def test_policy_from_dict_refuses_unknown_sections_and_names():
         Policy.from_dict({"denied": {"kiosk": ["sign_data", "tunning"]}})
     with pytest.raises(ValueError, match="process"):
         Policy.from_dict({"denied": {"kiosk": ["process"]}})
-    accepted = Policy.from_dict({"denied": {"kiosk": ["data.flush_all", "manual_mls", "sign_data"]}})
+    accepted = Policy.from_dict({"denied": {"kiosk": ["data.flush_all", "manual_mls", "sign_data", "device_linking"]}})
     assert accepted.denies("kiosk", "mls_decrypt") and accepted.denies("kiosk", "data.flush_all")
+    assert accepted.denies("kiosk", "link_device_with_code")
 
 
 # -- failures the decoders did not foresee ------------------------------------
