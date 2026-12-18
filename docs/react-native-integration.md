@@ -400,13 +400,18 @@ the user already has shows a one-time code; the new device consumes it.
 // On the device the user already has: show this as a QR code or text.
 const code = await protocol.createDeviceLinkCode(); // 600 s; 30 to 3600
 
-// On the new device, after scanning it:
-await protocol.linkDeviceWithCode(code);
+// On the new device, after scanning it. Listen first: the outcome can
+// arrive before the call returns.
+const me = await protocol.localAddress();
 protocol.on('device_linked', async (event) => {
+  // Fires on every linked device for every device that joins. Only the
+  // event naming this device says this device just joined.
+  if (event.device_address !== me) return;
   const spaceId = event.space_id; // also personalSpaceId() from now on
   await store.mapSet(spaceId, 'settings', 'fields', 'theme', { kind: 'text', value: 'dark' });
 });
 protocol.on('device_link_refused', (event) => showError(event.reason));
+await protocol.linkDeviceWithCode(code);
 ```
 
 Whoever presents a code first is admitted, so issue one only when the user
