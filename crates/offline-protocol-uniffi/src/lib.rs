@@ -7941,10 +7941,12 @@ impl OfflineProtocol {
 
     /// This device's personal space id, when it has one.
     ///
-    /// Infallible across the FFI: a poisoned engine lock reads as no
-    /// personal space, which is also what an application does about one.
+    /// Infallible across the FFI, so a poisoned engine lock is recovered as
+    /// in every other non-`Result` method. Reading it as `None` instead would
+    /// tell a linked device it has no personal space, and an application
+    /// that offers to link on `None` would then offer the wrong thing.
     pub fn personal_space_id(&self) -> Option<String> {
-        self.lock_inner().ok()?.personal_space_id()
+        self.lock_inner_recovering().personal_space_id()
     }
 
     /// Issue a one-time device link code.
