@@ -1,18 +1,55 @@
 use crate::error::MlsError;
+use crate::group_cache::GroupCache;
 use crate::storage::MlsStorage;
 use openmls_traits::storage::{traits, StorageProvider};
 use serde::{de::DeserializeOwned, Serialize};
 use std::sync::Arc;
+use zeroize::Zeroizing;
 
 /// Adapter to make MlsStorage compatible with OpenMLS StorageProvider.
 #[derive(Clone)]
 pub struct MlsStorageAdapter {
     storage: Arc<dyn MlsStorage>,
+    /// Shared by every clone, so that they cannot disagree.
+    cache: Arc<GroupCache>,
 }
 
 impl MlsStorageAdapter {
     pub fn new(storage: Arc<dyn MlsStorage>) -> Self {
-        Self { storage }
+        Self {
+            storage,
+            cache: Arc::default(),
+        }
+    }
+
+    /// Loads a group whose marker storage just returned as `marker`.
+    ///
+    /// The one way to load a group. Going to `MlsGroup::load` directly skips
+    /// the check that what is kept in memory is still what storage holds.
+    pub(crate) fn load_group(
+        &self,
+        group_id: &openmls::group::GroupId,
+        marker: &[u8],
+    ) -> Result<Option<openmls::group::MlsGroup>, MlsError> {
+        let key = Self::key_id(group_id)?;
+        self.cache.begin_load(&*self.storage, &key, marker)?;
+        let group = openmls::group::MlsGroup::load(self, group_id);
+        self.cache.end_load(&key);
+        group
+    }
+
+    /// Whether anything is kept in memory for a group, and whether a ratchet
+    /// is for any.
+    #[cfg(test)]
+    pub(crate) fn kept(&self, group_id: &openmls::group::GroupId) -> (bool, bool) {
+        let key = Self::key_id(group_id).unwrap();
+        (self.cache.keeps(&key), self.cache.holds_a_ratchet())
+    }
+
+    /// Drops what is kept in memory for a group.
+    pub(crate) fn forget_group(&self, group_id: &openmls::group::GroupId) -> Result<(), MlsError> {
+        self.cache.forget(&Self::key_id(group_id)?);
+        Ok(())
     }
 
     /// Maps an OpenMLS storage key to the `key_id` string this adapter stores
@@ -48,7 +85,8 @@ impl MlsStorageAdapter {
         let key_id = Self::key_id(key)?;
         let value_bytes =
             serde_json::to_vec(value).map_err(|e| MlsError::Serialization(e.to_string()))?;
-        self.storage.store(label, &key_id, &value_bytes)?;
+        self.cache
+            .store(&*self.storage, label, &key_id, Zeroizing::new(value_bytes))?;
         Ok(())
     }
 
@@ -58,7 +96,7 @@ impl MlsStorageAdapter {
         key: &K,
     ) -> Result<Option<V>, MlsError> {
         let key_id = Self::key_id(key)?;
-        let data = self.storage.load(label, &key_id)?;
+        let data = self.cache.load(&*self.storage, label, &key_id)?;
         match data {
             Some(bytes) => {
                 let v = serde_json::from_slice(&bytes)
@@ -71,7 +109,7 @@ impl MlsStorageAdapter {
 
     fn delete_generic<K: Serialize>(&self, label: &str, key: &K) -> Result<(), MlsError> {
         let key_id = Self::key_id(key)?;
-        self.storage.delete(label, &key_id)?;
+        self.cache.delete(&*self.storage, label, &key_id)?;
         Ok(())
     }
 }

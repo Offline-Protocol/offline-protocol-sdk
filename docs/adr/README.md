@@ -51,6 +51,7 @@ silently undo it. Decisions that follow from the obvious default do not need one
 | [0038](0038-a-fast-link-is-offered-inside-the-session.md) | Two devices that meet over Bluetooth bring up Wi-Fi through their session | Accepted |
 | [0039](0039-a-browser-dials-a-native-device-from-a-code.md) | A browser dials a native device on its network from a code the device shows | Proposed |
 | [0040](0040-a-real-time-link-keeps-nothing.md) | A real-time link keeps nothing, and its certificate is vouched for by the session | Proposed |
+| [0041](0041-a-groups-records-are-kept-while-storage-agrees.md) | A group's records are kept in memory while storage agrees | Accepted |
 
 ## Format
 
