@@ -1668,6 +1668,17 @@ request queued before it was linked would otherwise evict it. A joining device j
 is waiting on exactly that attempt from exactly that device, so a stranger
 cannot pull a device into the stranger's space by inviting it.
 
+**What a linked device can do to the others**
+([ADR 0043](../adr/0043-a-personal-space-shares-what-the-engine-knows.md)):
+besides reading and writing every document, it can unblock a person on
+every device of the user (the block list is shared), and name itself like
+another device. It cannot make a stranger one of the user's devices: who is
+linked is read from the MLS roster, never from a document, and a block on a
+linked device is never shared. Own devices exchange key packages with
+automatic exchange off, and a fast link one starts is taken without
+`accept_unrequested`, so a stolen device that is still linked can open a
+session and bring up Wi-Fi with the others. Unlinking it ends all of this.
+
 **Seeing it happen:** every device in the space emits `device_linked` for each
 device added, and `list_linked_devices` names them all. An application
 should show the user both, and should show the issuing device's address

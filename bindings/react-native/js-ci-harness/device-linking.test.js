@@ -146,6 +146,32 @@ test('unlinkDevice passes the address through', async () => {
   assert.deepEqual(onlyCall('unlinkDevice').args, [ISSUER]);
 });
 
+test('linkedDevices resolves the native entries unchanged', async () => {
+  const entries = [
+    { address: ISSUER, name: 'Phone', lastActiveMs: 1700000000000, thisDevice: false },
+    { address: 'off1me', name: null, lastActiveMs: null, thisDevice: true },
+  ];
+  nativeOverrides.linkedDevices = () => Promise.resolve(entries);
+  assert.deepEqual(await newSdk().linkedDevices(), entries);
+  assert.deepEqual(onlyCall('linkedDevices').args, []);
+});
+
+test('setDeviceName passes a name or null through', async () => {
+  await newSdk().setDeviceName('Laptop');
+  assert.deepEqual(onlyCall('setDeviceName').args, ['Laptop']);
+  nativeCalls = [];
+  await newSdk().setDeviceName(null);
+  assert.deepEqual(onlyCall('setDeviceName').args, [null]);
+});
+
+test('setDeviceName refuses anything else rather than clear the name', async () => {
+  const sdk = newSdk();
+  for (const bad of [undefined, 42, {}, ['Laptop']]) {
+    await assert.rejects(sdk.setDeviceName(bad), TypeError);
+  }
+  assert.equal(nativeCalls.length, 0);
+});
+
 (async () => {
   const outDir = compileSdk();
   try {

@@ -37,6 +37,38 @@ Questions about a release, or about upgrading to one? Ask in the
     exhaustive needs a case. Text beginning with `__REALTIME__` is now refused
     like the other reserved prefixes.
 
+- **Linked devices know each other: names, one block list, and trust**
+  ([ADR 0043](docs/adr/0043-a-personal-space-shares-what-the-engine-knows.md),
+  [spec](docs/spec/device-linking.md#what-the-space-carries-for-the-engine)).
+  On top of device linking below:
+  - **A device list with names.** `set_device_name(name)` sets what this
+    device calls itself (at most 64 UTF-8 bytes, kept across restarts, may be
+    set before linking), and `linked_devices()` returns every device in the
+    space with `address`, `name`, `last_active_ms` and `this_device`. A new
+    event, `linked_devices_changed`, fires when another device's entry
+    arrives, so a `switch` that must be exhaustive needs a case.
+  - **One block list.** A block on one device reaches the user's other
+    devices, and so does an unblock, including one made while they were
+    apart. Blocks made before linking are shared both ways. A block on one of
+    the user's own devices stays on the device that made it.
+  - **Own devices are not strangers.** Linked devices exchange key packages
+    even with `auto_key_exchange` off, so they can open the session a fast
+    link or a real-time link needs. A fast link one of them starts is taken
+    without `accept_unrequested`, and `realtime_link_offered` gains
+    `linked_device`.
+  - **Breaking for an application that already used the personal space:**
+    document names starting with `_op.` are the engine's there, and writing,
+    deleting or removing one returns `InvalidArgument`.
+  - Who is linked is still read from MLS, never from these documents, so a
+    linked device cannot make a stranger one of the user's devices. A stolen
+    device that is still linked can now unblock people everywhere
+    ([R37](docs/security/threat-model.md#r37-a-device-link-code-admits-whoever-presents-it-first));
+    unlinking it ends that.
+  - Every binding has both calls: the UniFFI bindings, the C API, C#, the
+    local API (in the `device_linking` group), React Native
+    (`linkedDevices()`, `setDeviceName(name)`), the browser (the same two on
+    `OfflineNode`) and Flutter through `MeshSdk`.
+
 - **One user's devices can share documents: device linking**
   ([ADR 0042](docs/adr/0042-a-personal-space-links-one-users-devices.md),
   [spec](docs/spec/device-linking.md)). A device creates its *personal

@@ -18,6 +18,7 @@ mod nostr_discovery;
 mod nostr_publication;
 mod observability;
 mod pending_queue;
+pub(crate) mod personal_space;
 mod prefixes;
 pub(crate) mod reachability;
 mod realtime;
@@ -34,6 +35,7 @@ mod types;
 pub use custody::{CustodyRefusal, CustodyStats};
 pub(crate) use decryption_queue::PendingDecryptionQueue;
 pub use decryption_queue::PendingQueueMetrics;
+pub use personal_space::{LinkedDevice, MAX_DEVICE_NAME_BYTES};
 pub(crate) use prefixes::*;
 pub use service_subscriptions::PublishReport;
 #[cfg(feature = "file-store")]
@@ -2384,6 +2386,10 @@ impl OfflineProtocol {
         // edits. A record whose group is gone is dropped first, so the sweep
         // never offers into a space this device is no longer in.
         self.reconcile_personal_space();
+        // Before the sweep, so the offers it makes carry this start's entry
+        // in the device list and any block made here while apart.
+        #[cfg(feature = "data")]
+        self.refresh_personal_space_docs();
         #[cfg(feature = "data")]
         self.kick_personal_space_data_sync("start");
 
@@ -2698,8 +2704,9 @@ impl OfflineProtocol {
         #[cfg(feature = "data")]
         self.kick_shared_group_data_sync(peer_id, "peer_rediscovered");
 
-        // Only send key package if encryption is enabled and auto key exchange is on
-        if !self.config.encryption.enabled || !self.config.encryption.auto_key_exchange {
+        // Only send key package if encryption is enabled and auto key exchange
+        // is on, or the peer is one of this user's own devices.
+        if !self.exchanges_keys_with(peer_id) {
             return;
         }
 

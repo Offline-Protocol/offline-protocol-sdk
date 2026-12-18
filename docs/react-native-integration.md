@@ -786,10 +786,19 @@ otherwise with `ERROR_DEVICE_LINK`, including before `create()`.
 | **linkDeviceWithCode** | `linkDeviceWithCode(code): Promise<string>` | Asks the issuing device to admit this one; resolves with its address once the request is queued. The outcome is `device_linked` or `device_link_refused`. |
 | **listLinkedDevices** | `listLinkedDevices(): Promise<string[]>` | Every device in the personal space, this one included, sorted. |
 | **unlinkDevice** | `unlinkDevice(deviceAddress): Promise<void>` | Removes a device from the space; this device's own address leaves it. |
+| **linkedDevices** | `linkedDevices(): Promise<LinkedDevice[]>` | Every device in the space with `address`, `name`, `lastActiveMs` and `thisDevice`; `name` and `lastActiveMs` are null until that device's entry arrives. |
+| **setDeviceName** | `setDeviceName(name: string \| null): Promise<void>` | What this device calls itself in every linked device's list; null clears it. At most 64 UTF-8 bytes once trimmed. May be called before linking. |
 
 Events: `device_linked` (`space_id`, `device_address`, `linked_by`),
-`device_unlinked` (`space_id`, `device_address`, `unlinked_by`) and
-`device_link_refused` (`peer_id`, `reason`).
+`device_unlinked` (`space_id`, `device_address`, `unlinked_by`),
+`device_link_refused` (`peer_id`, `reason`) and `linked_devices_changed`
+(`space_id`), when another device's name or activity arrives.
+
+A block made with `blockUser` reaches the user's other linked devices, and so
+does an unblock
+([ADR 0043](adr/0043-a-personal-space-shares-what-the-engine-knows.md)).
+Document names starting with `_op.` are the engine's in the personal space
+and refused to the application there.
 
 ---
 

@@ -405,6 +405,12 @@ enum ProtocolEngineHostBridgeReactNative {
         }
     }
 
+    static func linkedDevices(_ module: OfflineProtocolModule, resolver: @escaping RCTPromiseResolveBlock, rejecter: @escaping RCTPromiseRejectBlock) {
+        run(module, resolver: resolver, rejecter: rejecter, errorCode: "ERROR_DEVICE_LINK", errorMessage: "Failed to list linked devices", mapProtocolErrors: true) { host, env in
+            try ProtocolEngineHostBridge.linkedDevices(host: host, env: env, arguments: nil)
+        }
+    }
+
     static func listLinkedDevices(_ module: OfflineProtocolModule, resolver: @escaping RCTPromiseResolveBlock, rejecter: @escaping RCTPromiseRejectBlock) {
         run(module, resolver: resolver, rejecter: rejecter, errorCode: "ERROR_DEVICE_LINK", errorMessage: "Failed to list linked devices", mapProtocolErrors: true) { host, env in
             try ProtocolEngineHostBridge.listLinkedDevices(host: host, env: env, arguments: nil)
@@ -654,6 +660,12 @@ enum ProtocolEngineHostBridgeReactNative {
     static func setBatteryState(_ module: OfflineProtocolModule, _ level: Int, isCharging: Bool, resolver: @escaping RCTPromiseResolveBlock, rejecter: @escaping RCTPromiseRejectBlock) {
         run(module, resolver: resolver, rejecter: rejecter, errorCode: "ERROR_BATTERY", errorMessage: "Protocol not initialized") { host, env in
             try ProtocolEngineHostBridge.setBatteryState(host: host, env: env, arguments: ["level": level, "isCharging": isCharging])
+        }
+    }
+
+    static func setDeviceName(_ module: OfflineProtocolModule, _ name: String?, resolver: @escaping RCTPromiseResolveBlock, rejecter: @escaping RCTPromiseRejectBlock) {
+        run(module, resolver: resolver, rejecter: rejecter, errorCode: "ERROR_DEVICE_LINK", errorMessage: "Failed to set the device name", mapProtocolErrors: true) { host, env in
+            try ProtocolEngineHostBridge.setDeviceName(host: host, env: env, arguments: ["name": name])
         }
     }
 

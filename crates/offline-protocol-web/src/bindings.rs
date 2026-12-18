@@ -1025,6 +1025,20 @@ impl WebEngine {
         self.node.unlink_device(device_address).map_err(js)
     }
 
+    /// The devices in the personal space with their names and last
+    /// activity, as a JSON array.
+    #[wasm_bindgen(js_name = linkedDevices)]
+    pub fn linked_devices(&mut self) -> Result<String, JsError> {
+        self.node.linked_devices().map_err(js)
+    }
+
+    /// What this device calls itself in the personal space; `undefined`
+    /// clears it.
+    #[wasm_bindgen(js_name = setDeviceName)]
+    pub fn set_device_name(&mut self, name: Option<String>) -> Result<(), JsError> {
+        self.node.set_device_name(name).map_err(js)
+    }
+
     /// Sends to a group; returns the per-member message ids as JSON.
     /// `ephemeral` as for [`WebEngine::send_message`].
     #[wasm_bindgen(js_name = sendGroupMessage)]

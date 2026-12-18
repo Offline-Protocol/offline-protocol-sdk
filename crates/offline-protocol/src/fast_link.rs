@@ -735,7 +735,9 @@ impl FastLinks {
         true
     }
 
-    /// A frame from `peer`, who is its MLS-authenticated sender.
+    /// A frame from `peer`, who is its MLS-authenticated sender and not one
+    /// of this user's own devices.
+    #[cfg(test)]
     pub(crate) fn on_frame(
         &mut self,
         peer: &str,
@@ -744,6 +746,26 @@ impl FastLinks {
         fresh: FreshLink,
         now: Instant,
         now_ms: i64,
+    ) {
+        self.on_frame_from(peer, local, frame, fresh, now, now_ms, false);
+    }
+
+    /// [`Self::on_frame`], told whether `peer` is one of this user's own
+    /// devices. A link one of them starts is taken as though this device had
+    /// asked for it: `accept_unrequested` is the application's answer about
+    /// other people, and its own devices are not other people. Every other
+    /// check (the roles this device can play, the busy and backoff rules)
+    /// still applies.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn on_frame_from(
+        &mut self,
+        peer: &str,
+        local: &str,
+        frame: Frame,
+        fresh: FreshLink,
+        now: Instant,
+        now_ms: i64,
+        own_device: bool,
     ) {
         // A late offer still answers a request this device is waiting on now,
         // from the same peer: the user has just asked again, so the prompt is
@@ -773,8 +795,10 @@ impl FastLinks {
             return;
         }
         match frame.body {
-            FrameBody::Request => self.on_request(peer, &frame.link, fresh, now),
-            FrameBody::Offer(offer) => self.on_offer(peer, local, &frame.link, offer, now, now_ms),
+            FrameBody::Request => self.on_request(peer, &frame.link, fresh, now, own_device),
+            FrameBody::Offer(offer) => {
+                self.on_offer(peer, local, &frame.link, offer, now, now_ms, own_device)
+            }
             FrameBody::Close { reason } => {
                 if self
                     .link
@@ -842,7 +866,14 @@ impl FastLinks {
         ));
     }
 
-    fn on_request(&mut self, peer: &str, link_id: &str, fresh: FreshLink, now: Instant) {
+    fn on_request(
+        &mut self,
+        peer: &str,
+        link_id: &str,
+        fresh: FreshLink,
+        now: Instant,
+        own_device: bool,
+    ) {
         if let Some(link) = self.link.clone() {
             if link.peer != peer {
                 self.reply_close(peer, link_id, CloseReason::Busy);
@@ -879,7 +910,7 @@ impl FastLinks {
             self.reply_close(peer, link_id, CloseReason::CannotHost);
             return;
         }
-        if !self.roles.accept_unrequested {
+        if !self.roles.accept_unrequested && !own_device {
             self.reply_close(peer, link_id, CloseReason::Declined);
             return;
         }
@@ -901,6 +932,7 @@ impl FastLinks {
         self.start_host(peer, fresh, now, true);
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn on_offer(
         &mut self,
         peer: &str,
@@ -909,6 +941,7 @@ impl FastLinks {
         offer: Offer,
         now: Instant,
         now_ms: i64,
+        own_device: bool,
     ) {
         if !offer.is_valid(now_ms) {
             self.reply_close(peer, link_id, CloseReason::Invalid);
@@ -985,7 +1018,7 @@ impl FastLinks {
                 }
             }
         }
-        if !asked && !self.roles.accept_unrequested {
+        if !asked && !self.roles.accept_unrequested && !own_device {
             self.reply_close(peer, link_id, CloseReason::Declined);
             return;
         }
@@ -2633,6 +2666,93 @@ mod tests {
         assert!(
             !iphone.has_directives(),
             "no prompt for a request already answered"
+        );
+    }
+
+    #[test]
+    fn a_link_one_of_the_users_own_devices_starts_is_taken_without_accept_unrequested() {
+        let t0 = Instant::now();
+        let own_only = |roles: FastLinkRoles| FastLinkRoles {
+            accept_unrequested: false,
+            ..roles
+        };
+        let mut android = machine(own_only(host_roles()));
+        let mut iphone = machine(own_only(join_roles()));
+
+        // The request is hosted, as though this device had asked.
+        let id = fresh(1).link_id;
+        android.on_frame_from(
+            HIGH,
+            LOW,
+            Frame::new(&id, FrameBody::Request),
+            fresh(2),
+            t0,
+            0,
+            true,
+        );
+        assert!(
+            android.has_directives(),
+            "a request from the user's own device is hosted"
+        );
+
+        // The offer is joined, not declined.
+        let offer = Offer {
+            ssid: "DIRECT-ab-0123456789ab".to_string(),
+            passphrase: "b".repeat(32),
+            host: "192.168.49.1".to_string(),
+            port: 8988,
+            issued_at_ms: 0,
+            ttl_ms: 120_000,
+            re: None,
+        };
+        iphone.on_frame_from(
+            LOW,
+            HIGH,
+            Frame::new(&id, FrameBody::Offer(offer)),
+            fresh(3),
+            t0,
+            0,
+            true,
+        );
+        assert!(
+            iphone.has_directives(),
+            "an offer from the user's own device is joined"
+        );
+        assert!(
+            !iphone
+                .take_frames()
+                .iter()
+                .any(|(_, frame)| matches!(frame.body, FrameBody::Close { .. })),
+            "nothing is declined"
+        );
+    }
+
+    #[test]
+    fn a_link_from_the_users_own_device_still_needs_a_role_this_device_can_play() {
+        let t0 = Instant::now();
+        // Takes part in nothing: the user's own device does not change what
+        // the platform can do.
+        let mut neither = machine(FastLinkRoles {
+            can_host: false,
+            can_join: false,
+            accept_unrequested: false,
+        });
+        let id = fresh(1).link_id;
+        neither.on_frame_from(
+            HIGH,
+            LOW,
+            Frame::new(&id, FrameBody::Request),
+            fresh(2),
+            t0,
+            0,
+            true,
+        );
+        assert!(!neither.has_directives());
+        assert_eq!(
+            neither.take_frames()[0].1.body,
+            FrameBody::Close {
+                reason: "cannot_host".to_string()
+            }
         );
     }
 

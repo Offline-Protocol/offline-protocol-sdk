@@ -795,6 +795,9 @@ pub enum Event {
         peer_id: String,
         /// The link, 32 lowercase hex digits.
         link_id: String,
+        /// Whether the peer is one of this user's own devices in the
+        /// personal space, so the application may accept without asking.
+        linked_device: bool,
     },
 
     /// This device started acting as a relay — carrying traffic for other
@@ -1739,6 +1742,17 @@ pub enum Event {
         /// `space_full`, `unavailable`, `invalid_request`, `invite_failed` or
         /// `refused_by_device`.
         reason: String,
+    },
+
+    /// What a linked device says about itself changed: its name, or when it
+    /// was last active.
+    ///
+    /// Fires when another device's edit to the engine's device list in the
+    /// personal space reaches this one. `linked_devices` reads the new
+    /// state; the event says only that there is one.
+    LinkedDevicesChanged {
+        /// The personal space.
+        space_id: String,
     },
 
     // --- Service discovery ---
@@ -2852,6 +2866,11 @@ impl Event {
         }
     }
 
+    /// Creates a LinkedDevicesChanged event.
+    pub fn linked_devices_changed(space_id: String) -> Self {
+        Self::LinkedDevicesChanged { space_id }
+    }
+
     /// Creates a GroupInfo event.
     pub fn group_info(
         group_id: String,
@@ -3251,6 +3270,7 @@ impl Event {
             Self::DeviceLinked { .. } => "protocol.device.linked",
             Self::DeviceUnlinked { .. } => "protocol.device.unlinked",
             Self::DeviceLinkRefused { .. } => "protocol.device.link_refused",
+            Self::LinkedDevicesChanged { .. } => "protocol.device.linked_devices_changed",
             Self::ServiceDiscovered { .. } => "protocol.service.discovered",
             Self::ServiceRequestReceived { .. } => "protocol.service.request_received",
             Self::ServiceResponseReceived { .. } => "protocol.service.response_received",
@@ -3485,10 +3505,12 @@ impl fmt::Debug for Event {
             Self::RealtimeLinkOffered {
                 peer_id: _,
                 link_id,
+                linked_device,
             } => f
                 .debug_struct("RealtimeLinkOffered")
                 .field("peer_id", &"[REDACTED]")
                 .field("link_id", link_id)
+                .field("linked_device", linked_device)
                 .finish(),
             Self::FastLinkChanged {
                 peer_id: _,
@@ -4367,6 +4389,10 @@ impl fmt::Debug for Event {
                 .field("peer_id", &"[REDACTED]")
                 .field("reason", reason)
                 .finish(),
+            Self::LinkedDevicesChanged { space_id: _ } => f
+                .debug_struct("LinkedDevicesChanged")
+                .field("space_id", &"[REDACTED]")
+                .finish(),
         }
     }
 }
@@ -4864,6 +4890,7 @@ mod tests {
             Event::RealtimeLinkOffered {
                 peer_id: SENTINEL.to_string(),
                 link_id: "0".repeat(32),
+                linked_device: false,
             },
             Event::FastLinkChanged {
                 peer_id: SENTINEL.to_string(),
@@ -4956,6 +4983,9 @@ mod tests {
             Event::DeviceLinkRefused {
                 peer_id: SENTINEL.to_string(),
                 reason: "wrong_secret".to_string(),
+            },
+            Event::LinkedDevicesChanged {
+                space_id: SENTINEL.to_string(),
             },
         ];
 

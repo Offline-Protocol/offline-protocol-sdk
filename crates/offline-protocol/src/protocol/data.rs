@@ -272,7 +272,7 @@ impl OfflineProtocol {
     /// The application's override when it set one, and otherwise the store
     /// protocol state already uses — which is what makes the layer work with
     /// no storage configuration at all.
-    fn data_storage(&self) -> Option<Arc<dyn ProtocolStateStorage>> {
+    pub(crate) fn data_storage(&self) -> Option<Arc<dyn ProtocolStateStorage>> {
         self.config
             .data
             .storage
@@ -730,6 +730,22 @@ impl OfflineProtocol {
     where
         F: FnOnce(&mut DataDoc) -> std::result::Result<(), DataError>,
     {
+        self.refuse_engine_doc(space, doc)?;
+        self.with_engine_doc(space, doc, growth, edit)
+    }
+
+    /// [`Self::with_doc`] without the refusal of the engine's own documents,
+    /// for the engine writing them.
+    pub(crate) fn with_engine_doc<F>(
+        &mut self,
+        space: &str,
+        doc: &str,
+        growth: bool,
+        edit: F,
+    ) -> Result<()>
+    where
+        F: FnOnce(&mut DataDoc) -> std::result::Result<(), DataError>,
+    {
         Self::validate_ids(space, doc)?;
         let storage = self.require_data_storage()?;
         self.open_doc(storage.as_ref(), space, doc)?;
@@ -749,8 +765,22 @@ impl OfflineProtocol {
         edit(&mut entry.doc).map_err(map_data_error)
     }
 
+    /// The application may read the engine's documents in the personal
+    /// space but never write them: each one carries state the engine acts on
+    /// (who the user blocked, what each device is called), and an edit that
+    /// bypassed the engine would be acted on by the user's other devices
+    /// without this one ever having done it.
+    fn refuse_engine_doc(&self, space: &str, doc: &str) -> Result<()> {
+        if super::personal_space::is_engine_doc(doc) && self.is_personal_space(space) {
+            return Err(Error::InvalidArgument(format!(
+                "{doc} is kept by the engine in the personal space and is read-only"
+            )));
+        }
+        Ok(())
+    }
+
     /// Read from an open document.
-    fn read_doc<F, T>(&mut self, space: &str, doc: &str, read: F) -> Result<T>
+    pub(crate) fn read_doc<F, T>(&mut self, space: &str, doc: &str, read: F) -> Result<T>
     where
         F: FnOnce(&DataDoc) -> std::result::Result<T, DataError>,
     {
@@ -1226,7 +1256,14 @@ impl OfflineProtocol {
     }
 
     /// Whether this device wants `doc` in `space`.
+    ///
+    /// The engine's own documents in the personal space are always wanted:
+    /// an interest the application set for its own documents must not stop
+    /// the user's block list from reaching this device.
     pub(crate) fn data_wants(&self, space: &str, doc: &str) -> bool {
+        if super::personal_space::is_engine_doc(doc) && self.is_personal_space(space) {
+            return true;
+        }
         match self.data.interest.get(space) {
             None => true,
             Some(patterns) => patterns
@@ -1500,6 +1537,7 @@ impl OfflineProtocol {
     /// gone from the room, which is what [`Self::data_remove_doc`] is for.
     pub fn data_delete_doc(&mut self, space: &str, doc: &str) -> Result<()> {
         Self::validate_ids(space, doc)?;
+        self.refuse_engine_doc(space, doc)?;
         let storage = self.require_data_storage()?;
         self.load_space(storage.as_ref(), space)?;
 
@@ -1544,6 +1582,7 @@ impl OfflineProtocol {
     /// into its old copy. A name is cheap; a fresh one is the safe choice.
     pub fn data_remove_doc(&mut self, space: &str, doc: &str) -> Result<()> {
         Self::validate_ids(space, doc)?;
+        self.refuse_engine_doc(space, doc)?;
         let storage = self.require_data_storage()?;
         self.load_space(storage.as_ref(), space)?;
         if !self.removable(space, doc) {
@@ -1667,6 +1706,8 @@ impl OfflineProtocol {
             .data_list_docs(space)?
             .into_iter()
             .filter(|doc| self.removable(space, doc))
+            // The engine's documents stay: see `refuse_engine_doc`.
+            .filter(|doc| self.refuse_engine_doc(space, doc).is_ok())
             .collect();
         if docs.is_empty() {
             return Ok(());

@@ -1141,6 +1141,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_link_device_with_code(
     ): Int
+    external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_linked_devices(
+    ): Int
     external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_list_groups(
     ): Int
     external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_list_linked_devices(
@@ -1308,6 +1310,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_set_battery_state(
     ): Int
     external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_set_ble_transport_callback(
+    ): Int
+    external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_set_device_name(
     ): Int
     external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_set_event_callback(
     ): Int
@@ -1742,6 +1746,8 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_link_device_with_code(`ptr`: Long,`code`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_linked_devices(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_list_groups(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_list_linked_devices(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1909,6 +1915,8 @@ internal object UniffiLib {
     external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_set_battery_state(`ptr`: Long,`level`: Byte,`isCharging`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_set_ble_transport_callback(`ptr`: Long,`callback`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_set_device_name(`ptr`: Long,`name`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_set_event_callback(`ptr`: Long,`callback`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
@@ -2549,6 +2557,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_link_device_with_code() and 0xFFFF) != 63593) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_linked_devices() and 0xFFFF) != 30964) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_list_groups() and 0xFFFF) != 26113) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2799,6 +2810,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_set_ble_transport_callback() and 0xFFFF) != 15468) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_set_device_name() and 0xFFFF) != 39879) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_set_event_callback() and 0xFFFF) != 57350) {
@@ -5064,6 +5078,8 @@ public interface OfflineProtocolInterface {
     
     fun `linkDeviceWithCode`(`code`: kotlin.String): kotlin.String
     
+    fun `linkedDevices`(): List<LinkedDevice>
+    
     fun `listGroups`(): List<kotlin.String>
     
     fun `listLinkedDevices`(): List<kotlin.String>
@@ -5231,6 +5247,8 @@ public interface OfflineProtocolInterface {
     fun `setBatteryState`(`level`: kotlin.UByte, `isCharging`: kotlin.Boolean)
     
     fun `setBleTransportCallback`(`callback`: BleTransportCallback)
+    
+    fun `setDeviceName`(`name`: kotlin.String?)
     
     fun `setEventCallback`(`callback`: EventCallback)
     
@@ -6657,6 +6675,20 @@ open class OfflineProtocol: Disposable, AutoCloseable, OfflineProtocolInterface
     
 
     
+    @Throws(ProtocolException::class)override fun `linkedDevices`(): List<LinkedDevice> {
+            return FfiConverterSequenceTypeLinkedDevice.lift(
+    callWithHandle {
+    uniffiRustCallWithError(ProtocolException) { _status ->
+    UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_linked_devices(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
     @Throws(ProtocolException::class)override fun `listGroups`(): List<kotlin.String> {
             return FfiConverterSequenceString.lift(
     callWithHandle {
@@ -7880,6 +7912,20 @@ open class OfflineProtocol: Disposable, AutoCloseable, OfflineProtocolInterface
         it,
         
         FfiConverterTypeBleTransportCallback.lower(`callback`),_status)
+}
+    }
+    
+    
+
+    
+    @Throws(ProtocolException::class)override fun `setDeviceName`(`name`: kotlin.String?)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(ProtocolException) { _status ->
+    UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_set_device_name(
+        it,
+        
+        FfiConverterOptionalString.lower(`name`),_status)
 }
     }
     
@@ -9452,6 +9498,54 @@ public object FfiConverterTypeInviteInfo: FfiConverterRustBuffer<InviteInfo> {
             FfiConverterSequenceUByte.write(value.`publicKey`, buf)
             FfiConverterOptionalString.write(value.`petname`, buf)
             FfiConverterBoolean.write(value.`signed`, buf)
+    }
+}
+
+
+
+data class LinkedDevice (
+    var `address`: kotlin.String
+    , 
+    var `name`: kotlin.String?
+    , 
+    var `lastActiveMs`: kotlin.Long?
+    , 
+    var `thisDevice`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeLinkedDevice: FfiConverterRustBuffer<LinkedDevice> {
+    override fun read(buf: ByteBuffer): LinkedDevice {
+        return LinkedDevice(
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalLong.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: LinkedDevice) = (
+            FfiConverterString.allocationSize(value.`address`) +
+            FfiConverterOptionalString.allocationSize(value.`name`) +
+            FfiConverterOptionalLong.allocationSize(value.`lastActiveMs`) +
+            FfiConverterBoolean.allocationSize(value.`thisDevice`)
+    )
+
+    override fun write(value: LinkedDevice, buf: ByteBuffer) {
+            FfiConverterString.write(value.`address`, buf)
+            FfiConverterOptionalString.write(value.`name`, buf)
+            FfiConverterOptionalLong.write(value.`lastActiveMs`, buf)
+            FfiConverterBoolean.write(value.`thisDevice`, buf)
     }
 }
 
@@ -14620,6 +14714,34 @@ public object FfiConverterSequenceString: FfiConverterRustBuffer<List<kotlin.Str
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterString.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeLinkedDevice: FfiConverterRustBuffer<List<LinkedDevice>> {
+    override fun read(buf: ByteBuffer): List<LinkedDevice> {
+        val len = buf.getInt()
+        return List<LinkedDevice>(len) {
+            FfiConverterTypeLinkedDevice.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<LinkedDevice>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeLinkedDevice.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<LinkedDevice>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeLinkedDevice.write(it, buf)
         }
     }
 }

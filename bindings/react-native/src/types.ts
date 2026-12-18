@@ -1621,6 +1621,11 @@ export interface RealtimeLinkOfferedEvent extends BaseEvent {
   peer_id: string;
   /** The link, 32 lowercase hex digits. */
   link_id: string;
+  /**
+   * Whether the peer is one of this user's own devices in the personal space
+   * (ADR 0043), so the application may accept without asking.
+   */
+  linked_device: boolean;
 }
 
 /**
@@ -2645,6 +2650,27 @@ export interface DeviceUnlinkedEvent extends BaseEvent {
  * A device link attempt was refused and nobody was admitted. Never carries a
  * code or a secret.
  */
+/**
+ * What a linked device says about itself changed: its name, or when it was
+ * last active (ADR 0043). Read the new state with `linkedDevices()`.
+ */
+export interface LinkedDevicesChangedEvent extends BaseEvent {
+  type: 'linked_devices_changed';
+  space_id: string;
+}
+
+/** One device in the personal space, as `linkedDevices()` reports it. */
+export interface LinkedDevice {
+  /** The device's address (`off1…`). */
+  address: string;
+  /** What the device calls itself, or null when it has not said. */
+  name: string | null;
+  /** When it last started with the space, wall-clock ms by its own clock. */
+  lastActiveMs: number | null;
+  /** Whether this is the device answering. */
+  thisDevice: boolean;
+}
+
 export interface DeviceLinkRefusedEvent extends BaseEvent {
   type: 'device_link_refused';
   /** The other device in the attempt (`off1…`). */
@@ -3506,6 +3532,7 @@ export type ProtocolEvent =
   | DeviceLinkedEvent
   | DeviceUnlinkedEvent
   | DeviceLinkRefusedEvent
+  | LinkedDevicesChangedEvent
   | DorsScoreUpdatedEvent
   | DorsTransportSelectedEvent
   | DorsTransportSwitchedEvent

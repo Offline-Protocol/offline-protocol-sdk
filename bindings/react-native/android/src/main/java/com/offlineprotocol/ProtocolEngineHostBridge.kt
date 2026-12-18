@@ -792,6 +792,17 @@ object ProtocolEngineHostBridge {
         return host.requireProtocolBridge().linkDeviceWithCode(requireString(map, "code"))
     }
 
+    /** Every device in the personal space with its name and last activity (ADR 0043). */
+    fun linkedDevices(host: ProtocolEngineHost, ctx: Context?, arguments: Any?): Any? =
+        host.requireProtocolBridge().linkedDevices().map { device ->
+            mapOf(
+                "address" to device.address,
+                "name" to device.name,
+                "lastActiveMs" to device.lastActiveMs?.toDouble(),
+                "thisDevice" to device.thisDevice,
+            )
+        }
+
     /** Every device in the personal space, this one included; empty without one. */
     fun listLinkedDevices(host: ProtocolEngineHost, ctx: Context?, arguments: Any?): Any? =
         host.requireProtocolBridge().listLinkedDevices()
@@ -1224,6 +1235,25 @@ object ProtocolEngineHostBridge {
         return null
 
     }
+
+    /**
+     * What this device calls itself in the personal space; null or absent
+     * clears it. Anything else is refused by name rather than read as a
+     * clear, which would erase the name the user gave.
+     */
+    fun setDeviceName(host: ProtocolEngineHost, ctx: Context?, arguments: Any?): Any? {
+        val map = arguments?.let { mapFromAny(it) } ?: emptyMap()
+        host.requireProtocolBridge().setDeviceName(deviceNameArgument(map))
+        return null
+    }
+
+    /** The device name argument: a string, or null for absent or null. */
+    internal fun deviceNameArgument(map: Map<String, Any?>): String? =
+        when (val raw = map["name"]) {
+            null -> null
+            is String -> raw
+            else -> throw IllegalArgumentException("'name' must be a string or null")
+        }
 
     fun setRelayPriority(host: ProtocolEngineHost, ctx: Context?, arguments: Any?): Any? {
 

@@ -400,7 +400,7 @@ with the one you changed.
 
 ## C9b. Shared engine bridge generators and RN promise codes
 
-React Native delegates the 127 methods listed in
+React Native delegates the 129 methods listed in
 `tools/gen_protocol_engine_host_bridge.py` through
 `ProtocolEngineHostBridge` plus thin adapters
 (`ProtocolEngineHostBridgeReactNative.{swift,kt}`). Both adapters and the
@@ -447,7 +447,7 @@ JS harness stubs the native module and cannot see either property; the Rust
 guards `react_native_engine_bridge_error_codes_match_manifest`,
 `react_native_engine_bridge_keeps_typed_error_codes_where_they_always_were` and
 `react_native_engine_bridge_resolves_strings_javascript_parses_as_strings` hold
-them. After you change how one of the 127 methods resolves or rejects:
+them. After you change how one of the 129 methods resolves or rejects:
 
 ```bash
 python3 tools/extract_rn_bridge_error_manifest.py   # merges; keeps hand-set fields

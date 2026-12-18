@@ -1576,6 +1576,26 @@ pub struct MessageStats {
     pub status: String,
 }
 
+/// One device in the personal space (ADR 0043)
+#[derive(Debug, Clone)]
+pub struct LinkedDevice {
+    pub address: String,
+    pub name: Option<String>,
+    pub last_active_ms: Option<i64>,
+    pub this_device: bool,
+}
+
+impl From<offline_protocol::LinkedDevice> for LinkedDevice {
+    fn from(device: offline_protocol::LinkedDevice) -> Self {
+        Self {
+            address: device.address,
+            name: device.name,
+            last_active_ms: device.last_active_ms,
+            this_device: device.this_device,
+        }
+    }
+}
+
 /// Network topology node
 #[derive(Debug, Clone)]
 pub struct NetworkNode {
@@ -7976,6 +7996,23 @@ impl OfflineProtocol {
         let mut guard = self.lock_inner()?;
         // map_send_error, as `leave_group`: the removal fan-out is a send.
         guard.unlink_device(&device_address).map_err(map_send_error)
+    }
+
+    /// Every device in the personal space with its name and last activity.
+    pub fn linked_devices(&self) -> Result<Vec<LinkedDevice>, ProtocolError> {
+        let mut guard = self.lock_inner()?;
+        Ok(guard
+            .linked_devices()
+            .map_err(ProtocolError::from)?
+            .into_iter()
+            .map(LinkedDevice::from)
+            .collect())
+    }
+
+    /// What this device calls itself in the personal space's device list.
+    pub fn set_device_name(&self, name: Option<String>) -> Result<(), ProtocolError> {
+        let mut guard = self.lock_inner()?;
+        guard.set_device_name(name).map_err(ProtocolError::from)
     }
 
     /// Get information about an MLS group.
@@ -20302,6 +20339,11 @@ mod tests {
             "linkDeviceWithCode",
             "listLinkedDevices",
             "unlinkDevice",
+            // The device list (ADR 0043), typed like the rest of linking: an
+            // over-long name is `InvalidArgument`, which an app shows its
+            // user, not a generic failure.
+            "linkedDevices",
+            "setDeviceName",
         ];
         let mut expected: Vec<&str> = MAPPED_BEFORE_THE_SHARED_BRIDGE
             .iter()

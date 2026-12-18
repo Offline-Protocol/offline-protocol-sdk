@@ -1853,8 +1853,7 @@ impl OfflineProtocol {
     /// leaves in place; without the check the tick would advertise our
     /// presence and key package to the blocked peer every window.
     pub(super) fn rearm_key_package_for_peer(&mut self, peer_id: &str) {
-        if !self.config.encryption.enabled
-            || !self.config.encryption.auto_key_exchange
+        if !self.exchanges_keys_with(peer_id)
             || self.confirmed_sessions.contains(peer_id)
             || self.is_user_blocked(peer_id)
         {
