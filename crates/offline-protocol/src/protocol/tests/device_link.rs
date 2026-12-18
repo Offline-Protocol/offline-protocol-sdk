@@ -1941,6 +1941,122 @@ fn a_device_whose_welcome_was_lost_links_again_with_a_new_code() {
 }
 
 #[test]
+fn a_device_whose_admission_failed_after_the_add_links_again_with_a_new_code() {
+    // The phone adds the laptop in MLS, then fails to send the Welcome, and
+    // refuses the request as `invite_failed`. The laptop is on the phone's
+    // roster as a member nobody can use, and the laptop deleted the key
+    // package it was built on when it heard the refusal. A newer code must
+    // replace that member, after a restart of the phone as well: the
+    // admission was recorded before the invite, and durably.
+    let mut room = Room::new(&["phone", "laptop"]);
+    room.run(10);
+    let phone = room.devices[PHONE].address.clone();
+    let laptop = room.devices[LAPTOP].address.clone();
+    room.devices[PHONE]
+        .protocol
+        .group_mesh
+        .fail_next_welcome_for_testing = true;
+    room.link(PHONE, LAPTOP);
+    assert_eq!(
+        room.devices[PHONE].refusals(),
+        vec![(laptop.clone(), "invite_failed".to_string())]
+    );
+    assert_eq!(
+        room.devices[LAPTOP].refusals(),
+        vec![(phone, "refused_by_device".to_string())]
+    );
+    assert!(roster(&mut room.devices[PHONE]).contains(&laptop));
+    assert!(room.devices[LAPTOP].protocol.personal_space_id().is_none());
+
+    room.devices[PHONE].restart();
+    room.meet(PHONE, LAPTOP);
+    room.run(10);
+    room.link(PHONE, LAPTOP);
+
+    assert_eq!(
+        room.devices[LAPTOP].protocol.personal_space_id().as_deref(),
+        Some(space_of(&room.devices[PHONE]).as_str())
+    );
+    assert_eq!(roster(&mut room.devices[PHONE]).len(), 2);
+    assert!(room.devices[PHONE].refusals().is_empty());
+    assert_documents_flow(&mut room, "after");
+}
+
+#[test]
+fn an_admission_this_device_never_made_cannot_replace_a_member_another_device_admitted() {
+    // The phone recorded the tablet as admitted and never added it, as a
+    // crash between the record and the add leaves it. The laptop then links
+    // the tablet. A request from the tablet to the phone, queued before that
+    // and on a code still live, arrives afterwards and is later than the
+    // phone's entry. The phone did not admit the member it would replace,
+    // so it refuses rather than evicting a device that works.
+    const TABLET: usize = 2;
+    let mut room = Room::new(&["phone", "laptop", "tablet"]);
+    room.run(10);
+    room.link(PHONE, LAPTOP);
+    let phone = room.devices[PHONE].address.clone();
+    let tablet = room.devices[TABLET].address.clone();
+    room.devices[PHONE]
+        .protocol
+        .device_link
+        .record
+        .admitted
+        .push(crate::protocol::device_link::AdmittedDevice {
+            address: tablet.clone(),
+            requested_at_ms: 0,
+        });
+    room.devices[PHONE]
+        .protocol
+        .persist_personal_space_for_testing();
+
+    let from_phone = room.devices[PHONE]
+        .protocol
+        .create_device_link_code(None)
+        .expect("phone code");
+    room.devices[TABLET]
+        .protocol
+        .link_device_with_code(&from_phone)
+        .expect("phone code");
+    let held: Vec<Message> = room.devices[TABLET]
+        .transport
+        .sent_messages()
+        .into_iter()
+        .filter(|frame| frame.recipient.as_str() == phone)
+        .collect();
+    room.devices[TABLET].transport.clear_sent_messages();
+    assert_eq!(held.len(), 1, "one link request to the phone");
+
+    room.link(LAPTOP, TABLET);
+    let space = space_of(&room.devices[PHONE]);
+    assert_eq!(
+        room.devices[TABLET].protocol.personal_space_id().as_deref(),
+        Some(space.as_str())
+    );
+    assert!(!room.devices[PHONE]
+        .protocol
+        .device_link
+        .record
+        .admitted
+        .iter()
+        .any(|device| device.address == tablet));
+
+    for frame in held {
+        room.devices[PHONE]
+            .transport
+            .queue_message_from(frame, tablet.clone());
+    }
+    room.run(30);
+
+    assert_eq!(
+        room.devices[PHONE].refusals(),
+        vec![(tablet, "already_linked".to_string())]
+    );
+    assert!(room.devices[PHONE].unlinked().is_empty());
+    assert_eq!(roster(&mut room.devices[PHONE]).len(), 3);
+    assert_documents_flow(&mut room, "after");
+}
+
+#[test]
 fn a_late_request_with_an_older_code_does_not_displace_the_linked_device() {
     // The second request arrives first and links; the first, carrying an
     // older code, arrives afterwards. It is refused as already linked, and

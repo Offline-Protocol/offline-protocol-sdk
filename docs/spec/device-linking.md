@@ -59,7 +59,8 @@ sealed by the state record key. It holds:
   32, each with the removal's epoch and time and how often it was told again.
 - `admitted`: devices this device admitted that are still in the space, each
   with the `timestamp_ms` of the request that admitted it (see
-  [Linking again](#linking-again)).
+  [Linking again](#linking-again)). An entry is written before the
+  admission's invite, not after it (see [Judging a request](#judging-a-request)).
 
 The device also marks the group itself, in its own MLS metadata for the
 group (custom key `offline-protocol.personal-space`), when it creates or
@@ -277,6 +278,17 @@ A request refused before step 9 teaches the issuer nothing.
 On success the device is added as an admin, the Welcome carries the link id
 (below), and the issuer emits `device_linked`. Every other device in the
 space emits `device_linked` when it applies the add commit.
+
+The issuer records the device in `admitted` just before step 9, durably. The
+invite adds the member in MLS before it builds and sends the Welcome, and
+either of those can still fail. A device refused as `invite_failed` after
+that point is on the roster as a member it cannot use, and it deleted the key
+package that member was built on when it heard the refusal. Without the entry
+every later code from it would be refused as `already_linked`; with it, the
+device's next request on a newer code replaces that member, across a restart
+of the issuer as well (see [Linking again](#linking-again)). The entry is
+dropped when the roster shows the add never happened, and when another
+device's commit adds the device, since that device admitted it.
 
 ### Linking again
 

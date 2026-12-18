@@ -943,8 +943,39 @@ impl OfflineProtocol {
             role: GroupRole::Admin,
             device_link: Some(link_id.clone()),
         };
+        // Recorded before the invite, and durably. The invite adds the member
+        // in MLS before it builds and sends the Welcome, and either of those
+        // can still fail. A member this device added and did not record could
+        // never be replaced: the device is refused, deletes the key package
+        // the member was built on, and every later code from it would be
+        // refused as `already_linked`. A crash between the add and a later
+        // write would leave the same member.
+        let before = self.device_link.record.admitted.clone();
+        let admitted = &mut self.device_link.record.admitted;
+        // Bounded by the space: a device no longer in it needs no entry.
+        admitted.retain(|device| device.address != sender && roster.contains(&device.address));
+        admitted.push(AdmittedDevice {
+            address: sender.to_string(),
+            requested_at_ms,
+        });
+        self.persist_personal_space();
         if let Err(e) = self.invite_to_group_with(&space, sender, invite) {
             warn!(error = %e, "Adding a device to the personal space failed");
+            // The entry stays when MLS added the member before the failure,
+            // so the device's next request on a newer code replaces it. It
+            // stays too when the roster cannot be read: an entry for a device
+            // that is not a member is never acted on, and one that joins
+            // through another device loses it (`note_personal_space_roster`).
+            // Read from MLS, not the member cache: the failure may be the
+            // refresh that follows the add, which leaves the cache naming the
+            // roster from before it.
+            let added = self
+                .refresh_group_members(&space)
+                .map_or(true, |roster| roster.iter().any(|member| member == sender));
+            if !added {
+                self.device_link.record.admitted = before;
+                self.persist_personal_space();
+            }
             self.refuse_device_link(sender, refusal::INVITE_FAILED, Some(&tag));
             return;
         }
@@ -954,13 +985,6 @@ impl OfflineProtocol {
         }) {
             code.admitted = true;
         }
-        // Bounded by the space: a device no longer in it needs no entry.
-        let admitted = &mut self.device_link.record.admitted;
-        admitted.retain(|device| device.address != sender && roster.contains(&device.address));
-        admitted.push(AdmittedDevice {
-            address: sender.to_string(),
-            requested_at_ms,
-        });
         self.device_link
             .record
             .unlinked
@@ -1126,9 +1150,13 @@ impl OfflineProtocol {
         }
         // A removed device that comes back in through another device was
         // admitted by that one, and only that one may replace its member.
-        record
-            .admitted
-            .retain(|admitted| !removed.contains(&admitted.address));
+        // The adds reported here are other devices' commits (this device's
+        // own invites do not come through here), so an entry this device
+        // still holds for an added device is stale: an admission whose
+        // invite failed before MLS added anyone, or a crash before it did.
+        record.admitted.retain(|admitted| {
+            !removed.contains(&admitted.address) && !added.contains(&admitted.address)
+        });
         for device in removed.iter().filter(|device| **device != local) {
             record
                 .unlinked

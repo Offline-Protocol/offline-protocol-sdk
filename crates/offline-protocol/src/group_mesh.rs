@@ -498,6 +498,12 @@ pub(crate) struct GroupMeshState {
     /// because `handle_group_mls_welcome` returns early for a group already
     /// joined — would hide that guarantee in a different function.
     pub(crate) unproven_leaf_reports: HashMap<(String, String, UnprovenLeafSite), Instant>,
+
+    /// Fails the next invite's Welcome send, after MLS has added the member:
+    /// the one failure a transport cannot produce, because a failed transport
+    /// send only defers the frame.
+    #[cfg(test)]
+    pub(crate) fail_next_welcome_for_testing: bool,
 }
 
 /// Outcome of attempting to process an MLS Commit.
@@ -3669,6 +3675,10 @@ impl OfflineProtocol {
             serde_json::to_string(&welcome_payload)
                 .map_err(|e| Error::Serialization(format!("Serialize welcome: {}", e)))?
         );
+        #[cfg(test)]
+        if std::mem::take(&mut self.group_mesh.fail_next_welcome_for_testing) {
+            return Err(Error::Other("Welcome send failed (test)".to_string()));
+        }
         // Alerting: being added to a group is something the invitee hears about.
         self.send_internal_message_alerting(
             invitee_user_id,
