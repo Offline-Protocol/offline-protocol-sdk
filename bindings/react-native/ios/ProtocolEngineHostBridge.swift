@@ -159,7 +159,10 @@ enum ProtocolEngineHostBridge {
         let options = m["options"].flatMap { try? A.map($0) }
         let present: (Any?) -> Any? = { value in value is NSNull ? nil : value }
         guard let raw = present(m["ttlSecs"]) ?? present(options?["ttlSecs"]) else { return nil }
-        guard let number = raw as? NSNumber else {
+        // A Bool arrives as an NSNumber too, and would read as 0 or 1.
+        // Refused here as Android refuses it, so the two platforms answer
+        // `true` with the same error rather than one leaving it to the core.
+        guard let number = raw as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else {
             throw HostError.invalidArgument("'ttlSecs' must be a number")
         }
         let value = number.doubleValue
