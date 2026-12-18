@@ -73,7 +73,10 @@ Questions about a release, or about upgrading to one? Ask in the
   and Flutter through its method channel (`MeshSdk`). A device
   waiting on an issuer that never answers takes a space of its own with
   `create_personal_space()`, which abandons the attempt, and a device whose
-  Welcome never arrived links again with a new code. The connection
+  Welcome never arrived, or whose admission failed after the issuer added
+  it, links again with a new code. The local API exposes the six methods,
+  and an operator withholds all of them from an application id with the
+  new `device_linking` method group. The connection
   request and the group Welcome each gain one optional field, and the
   removal notice gains the removal's epoch; an older build reads them as an
   ordinary request, an ordinary invite and an ordinary notice, and admits

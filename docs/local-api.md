@@ -236,7 +236,7 @@ denied. `--policy policy.json` adds rules per application id:
 | Section | What it does | The failure it prevents |
 |---|---|---|
 | `spaces` | Glob patterns over document space ids. A `data.*` call outside them is refused, `data.list_spaces` is filtered, and document events for other spaces are not delivered. | Two applications picking the same space name by accident and merging each other's documents; the engine cannot notice, because to it there is one member. |
-| `denied` | Method groups (`sign_data`, `manual_mls`, `tuning`) or single wire names an application may not call. Refused with `PermissionDenied`, not "method not found", so the client can read the refusal. | Every application holding a signing oracle over the shared identity key. |
+| `denied` | Method groups (`sign_data`, `manual_mls`, `tuning`, `device_linking`) or single wire names an application may not call. Refused with `PermissionDenied`, not "method not found", so the client can read the refusal. | Every application holding a signing oracle over the shared identity key. |
 | `applications` | Ids with no rule of their own that are still admitted. | An application locked out by the rule below because it needs no restriction. |
 
 **Once `spaces` or `denied` names anyone, an id no section names is refused

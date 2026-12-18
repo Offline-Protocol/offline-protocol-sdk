@@ -413,7 +413,11 @@ other client's sessions too.
 Device linking ([ADR 0042](../adr/0042-a-personal-space-links-one-users-devices.md))
 acts on the shared identity, as the group methods do: the personal space is
 the device's, not the connection's, and a link code a client issues admits a
-device every client then shares documents with.
+device every client then shares documents with. A `spaces` allow-list does
+not reach these methods, since they act on the personal space rather than
+opening it; an operator who does not want every application linking and
+unlinking the user's devices denies the `device_linking` group by application
+id (see server-side rules).
 
 | Method | Params | Result |
 |---|---|---|
@@ -992,7 +996,7 @@ member.
 
 **Method groups.** The operator's configuration MAY deny a named group of
 methods to an application id: `sign_data`, the manual MLS group, the
-instance-wide tuning group, or any single method. A denied method is refused
+instance-wide tuning group, the device linking group, or any single method. A denied method is refused
 with `PermissionDenied`, not `-32601`, because the method exists and the
 refusal is a policy the client should be able to read. Nothing is denied by
 default.
