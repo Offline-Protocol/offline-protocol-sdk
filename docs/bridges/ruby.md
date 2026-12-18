@@ -112,18 +112,15 @@ so nothing enforces this. A wrapper that adds a lifecycle should report
 `end_telemetry_session` or `flush_telemetry_blocking` belongs on a thread that
 must not block.
 
-## R5. Callbacks are duck-typed, and the two storage providers take different bytes
+## R5. Callbacks are duck-typed, and storage providers carry binary strings
 
 A callback is any object that responds to the interface's methods, and the
-generated code checks no type. The two storage interfaces differ only in how
-they carry bytes, and the difference is not checked:
+generated code checks no type. Both storage interfaces have the same four
+methods. `store` receives a binary `String`, and `load` returns a binary
+`String` or `nil`. An `Array` of integers, which `MlsStorageProvider` used
+before, is not converted.
 
-| Interface | `store` receives | `load` returns |
-|---|---|---|
-| Key material (`MlsStorageProvider`) | An `Array` of `Integer`, signed (R8) | An `Array` of `Integer` from 0 to 255, or `nil` |
-| Protocol state (`ProtocolStateStorageProvider`) | A binary `String` | A binary `String`, or `nil` |
-
-An adapter that returns the wrong one fails inside the library, not where it
+An adapter that returns anything else fails inside the library, not where it
 was written. A failure is reported by raising a `MlsStorageError` variant; any
 other exception reaches the engine as an unexpected error.
 
@@ -200,10 +197,9 @@ is corrupted: the engine never sees the refused call, and every value fits a
 byte once masked.
 
 Mask such an array with `map { |b| b & 0xFF }` before handing it on, or before
-treating it as bytes (`pack("C*")` wraps a signed value correctly, which is why
-the consumer check's key-material store works unmasked). The same applies to
-the `data` an `MlsStorageProvider` receives in `store`. Byte arrays inside
-event JSON are not affected: the JSON carries them as 0 to 255.
+treating it as bytes (`pack("C*")` wraps a signed value correctly). The storage
+providers are not affected, because both carry a binary `String` (R5), nor are
+byte arrays inside event JSON, which carries them as 0 to 255.
 
 The defect is in the Ruby generator up to and including UniFFI 0.32.2, and in
 its upstream main when this was written. The generated file cannot be patched

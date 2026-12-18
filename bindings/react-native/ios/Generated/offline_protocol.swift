@@ -10173,9 +10173,9 @@ public func FfiConverterCallbackInterfaceEventCallback_lower(_ v: EventCallback)
 
 public protocol MlsStorageProvider: AnyObject, Sendable {
     
-    func store(keyType: String, keyId: String, data: [UInt8]) throws 
+    func store(keyType: String, keyId: String, data: Data) throws 
     
-    func load(keyType: String, keyId: String) throws  -> [UInt8]?
+    func load(keyType: String, keyId: String) throws  -> Data?
     
     func delete(keyType: String, keyId: String) throws 
     
@@ -10222,7 +10222,7 @@ fileprivate struct UniffiCallbackInterfaceMlsStorageProvider {
                 return try uniffiObj.store(
                      keyType: try FfiConverterString.lift(keyType),
                      keyId: try FfiConverterString.lift(keyId),
-                     data: try FfiConverterSequenceUInt8.lift(data)
+                     data: try FfiConverterData.lift(data)
                 )
             }
 
@@ -10243,7 +10243,7 @@ fileprivate struct UniffiCallbackInterfaceMlsStorageProvider {
             uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
         ) in
             let makeCall = {
-                () throws -> [UInt8]? in
+                () throws -> Data? in
                 guard let uniffiObj = try? FfiConverterCallbackInterfaceMlsStorageProvider.handleMap.get(handle: uniffiHandle) else {
                     throw UniffiInternalError.unexpectedStaleHandle
                 }
@@ -10254,7 +10254,7 @@ fileprivate struct UniffiCallbackInterfaceMlsStorageProvider {
             }
 
             
-            let writeReturn = { uniffiOutReturn.pointee = FfiConverterOptionSequenceUInt8.lower($0) }
+            let writeReturn = { uniffiOutReturn.pointee = FfiConverterOptionData.lower($0) }
             uniffiTraitInterfaceCallWithError(
                 callStatus: uniffiCallStatus,
                 makeCall: makeCall,
@@ -12922,10 +12922,10 @@ private let initializationResult: InitializationResult = {
     if (uniffi_offline_protocol_uniffi_checksum_method_eventcallback_on_event() != 15485) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_offline_protocol_uniffi_checksum_method_mlsstorageprovider_store() != 9534) {
+    if (uniffi_offline_protocol_uniffi_checksum_method_mlsstorageprovider_store() != 3293) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_offline_protocol_uniffi_checksum_method_mlsstorageprovider_load() != 33472) {
+    if (uniffi_offline_protocol_uniffi_checksum_method_mlsstorageprovider_load() != 37992) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_offline_protocol_uniffi_checksum_method_mlsstorageprovider_delete() != 40050) {

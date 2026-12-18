@@ -83,7 +83,7 @@ class ConsumerCheckTest {
 
     @Test
     void aJavaStorageProviderPassesTheConformanceSuite() {
-        String report = OfflineProtocolLib.runStorageConformance(new MemoryStorage().state);
+        String report = OfflineProtocolLib.runStorageConformance(new MemoryStorage());
         assertTrue(report.contains("\"failures\":[]"), report);
     }
 
@@ -92,7 +92,7 @@ class ConsumerCheckTest {
         MemoryStorage secure = new MemoryStorage();
         MemoryStorage state = new MemoryStorage();
         try (OfflineProtocol engine = new OfflineProtocol(config())) {
-            engine.initializeMls(secure.mls, state.state);
+            engine.initializeMls(secure, state);
             assertTrue(engine.localAddress().startsWith("off1"));
             assertTrue(secure.size() > 0, "nothing reached the secure provider");
             engine.start();

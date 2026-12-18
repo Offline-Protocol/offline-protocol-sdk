@@ -3,6 +3,7 @@ package com.offlineprotocol
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Base64
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -187,7 +188,7 @@ class MlsSecureStorageTest {
         val namespaced = preferences("ns-$account")
         val legacy = preferences("legacy-$account")
         val storage = adoptedStore(namespaced, legacy, account)
-        storage.store("key_package", "peer-2", listOf<UByte>(2u))
+        storage.store("key_package", "peer-2", byteArrayOf(2))
 
         legacy.failRemovals = true
         storage.delete("key_package", "peer-1")
@@ -209,9 +210,9 @@ class MlsSecureStorageTest {
 
         legacy.failRemovals = true
         storage.delete("key_package", "peer-1")
-        storage.store("key_package", "peer-1", listOf<UByte>(9u, 9u))
+        storage.store("key_package", "peer-1", byteArrayOf(9, 9))
 
-        assertEquals(listOf<UByte>(9u, 9u), storage.load("key_package", "peer-1"))
+        assertArrayEquals(byteArrayOf(9, 9), storage.load("key_package", "peer-1"))
         assertEquals(listOf("peer-1"), storage.listKeys("key_package"))
     }
 

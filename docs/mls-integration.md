@@ -691,14 +691,11 @@ survives indefinitely. See
 [UPGRADING §10](./UPGRADING.md#logging-out-and-switching-accounts) for what the
 built-in wipe covers and in what order, which is the behaviour to mirror.
 
-**Protocol-state values are `ByteArray` / `Data` / `bytes`**, not the
-element-wise sequence `MlsStorageProvider` uses. That interface mostly carries
-key material of a few hundred bytes, though a group's ratchet tree grows with
-the roster and reaches about 270 KiB at the default 256-member cap;
-protocol-state records reach megabytes, where a boxed-per-element
-representation costs on the order of a million short-lived objects per call on
-Kotlin. Store and return the bytes verbatim: never inspect,
-re-encode, or truncate them, since the sensitive categories arrive sealed.
+**Values are `ByteArray` / `Data` / `bytes` in both interfaces.** Store and
+return them verbatim: never inspect, re-encode, or truncate them, since the
+sensitive categories arrive sealed. A group's ratchet tree grows with the
+roster and reaches about 270 KiB at the default 256-member cap, and
+protocol-state records reach megabytes.
 
 **Writes must be atomic *and* durable before `store` returns.** The SDK treats a
 successful `store` as persisted and immediately writes state that depends on it

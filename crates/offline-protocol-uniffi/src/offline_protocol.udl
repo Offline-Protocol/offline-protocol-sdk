@@ -110,11 +110,11 @@ enum MlsStorageError {
 callback interface MlsStorageProvider {
     // Store data with the given key type and ID
     [Throws=MlsStorageError]
-    void store(string key_type, string key_id, sequence<u8> data);
+    void store(string key_type, string key_id, bytes data);
     
     // Load data for the given key type and ID (returns null if not found)
     [Throws=MlsStorageError]
-    sequence<u8>? load(string key_type, string key_id);
+    bytes? load(string key_type, string key_id);
     
     // Delete data for the given key type and ID
     [Throws=MlsStorageError]
@@ -144,13 +144,11 @@ callback interface MlsStorageProvider {
 // restore. Reserve CorruptedData for permanent losses; a transient read failure
 // is LoadFailed, which leaves the record in place for a later launch.
 //
-// Values are `bytes`, not the `sequence<u8>` MlsStorageProvider uses above.
-// That interface carries key material a few hundred bytes at a time, where the
-// difference does not matter; these records reach megabytes. `sequence<u8>`
-// generates List<UByte> on Kotlin, which boxes every element with no valueOf
-// cache — on the order of two million short-lived objects per call for a 2 MiB
-// record, on the way in and again on the way out — and [UInt8] rather than Data
-// on Swift. `bytes` maps to ByteArray / Data / bytes with no per-element cost.
+// Values are `bytes`, never `sequence<u8>`, in both storage interfaces.
+// `sequence<u8>` generates List<UByte> on Kotlin, which boxes every element
+// with no valueOf cache: on the order of two million short-lived objects per
+// call for a 2 MiB record, on the way in and again on the way out. On Python it
+// costs over a microsecond a byte, and key material crosses on every message.
 callback interface ProtocolStateStorageProvider {
     [Throws=MlsStorageError]
     void store(string key_type, string key_id, bytes data);

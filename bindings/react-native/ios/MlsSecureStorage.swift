@@ -93,7 +93,7 @@ final class MlsSecureStorage: MlsStorageProvider {
     }
 
     /// Stores data securely in the Keychain.
-    func store(keyType: String, keyId: String, data: [UInt8]) throws {
+    func store(keyType: String, keyId: String, data: Data) throws {
         try Self.store(
             keyType: keyType,
             keyId: keyId,
@@ -132,7 +132,7 @@ final class MlsSecureStorage: MlsStorageProvider {
     /// A tombstoned key reads as absent without consulting the legacy store at
     /// all: its copy there outlived a delete, and promoting it would resurrect
     /// key material the caller was told was gone.
-    func load(keyType: String, keyId: String) throws -> [UInt8]? {
+    func load(keyType: String, keyId: String) throws -> Data? {
         if LegacyStoreAdoption.isReservedEntry(keyType: keyType) {
             return nil
         }
@@ -324,7 +324,7 @@ final class MlsSecureStorage: MlsStorageProvider {
     /// Value written for a tombstone. Only its *presence* is the signal —
     /// nothing reads the bytes back — so it stays one byte rather than
     /// restating the key.
-    private static let tombstoneValue: [UInt8] = [0x01]
+    private static let tombstoneValue = Data([0x01])
 
     // MARK: - Account wipe
 
@@ -472,7 +472,7 @@ final class MlsSecureStorage: MlsStorageProvider {
             try Self.store(
                 keyType: LegacyStoreAdoption.claimKeyType,
                 keyId: LegacyStoreAdoption.claimKeyId,
-                data: Array(namespace.utf8),
+                data: Data(namespace.utf8),
                 in: legacy,
                 accessGroup: accessGroup
             )
@@ -558,7 +558,7 @@ final class MlsSecureStorage: MlsStorageProvider {
     private static func store(
         keyType: String,
         keyId: String,
-        data: [UInt8],
+        data: Data,
         in service: String,
         accessGroup: String?
     ) throws {
@@ -568,7 +568,7 @@ final class MlsSecureStorage: MlsStorageProvider {
         let key = makeKey(keyType: keyType, keyId: keyId)
 
         var addQuery = baseQuery(for: key, in: service, accessGroup: accessGroup)
-        addQuery[kSecValueData as String] = Data(data)
+        addQuery[kSecValueData as String] = data
         addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
 
         let addStatus = SecItemAdd(addQuery as CFDictionary, nil)
@@ -602,7 +602,7 @@ final class MlsSecureStorage: MlsStorageProvider {
         keyId: String,
         from service: String,
         accessGroup: String?
-    ) throws -> [UInt8]? {
+    ) throws -> Data? {
         lock.lock()
         defer { lock.unlock() }
 
@@ -620,7 +620,7 @@ final class MlsSecureStorage: MlsStorageProvider {
             guard let data = result as? Data else {
                 return nil
             }
-            return [UInt8](data)
+            return data
         case errSecItemNotFound:
             return nil
         default:

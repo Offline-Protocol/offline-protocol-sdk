@@ -36,7 +36,7 @@ public class UniffiCallbackInterfaceMlsStorageProvider {
                 _uniffiObj.store(
                     FfiConverterString.INSTANCE.lift(keyType),
                     FfiConverterString.INSTANCE.lift(keyId),
-                    FfiConverterSequenceByte.INSTANCE.lift(data)
+                    FfiConverterByteArray.INSTANCE.lift(data)
                 );
                 return null;
             };
@@ -59,16 +59,16 @@ public class UniffiCallbackInterfaceMlsStorageProvider {
         public void callback(long uniffiHandle,java.lang.foreign.MemorySegment keyType,java.lang.foreign.MemorySegment keyId,java.lang.foreign.MemorySegment uniffiOutReturn,java.lang.foreign.MemorySegment _uniffiCallStatus) {
             _uniffiCallStatus = _uniffiCallStatus.reinterpret(UniffiRustCallStatus.LAYOUT.byteSize());
             var _uniffiObj = FfiConverterTypeMlsStorageProvider.INSTANCE.handleMap.get(uniffiHandle);
-            java.util.concurrent.Callable<java.util.List<java.lang.Byte>> _uniffiMakeCall = () -> {
+            java.util.concurrent.Callable<byte[]> _uniffiMakeCall = () -> {
                 return _uniffiObj.load(
                     FfiConverterString.INSTANCE.lift(keyType),
                     FfiConverterString.INSTANCE.lift(keyId)
                 );
                 
             };
-            java.util.function.Consumer<java.util.List<java.lang.Byte>> _uniffiWriteReturn = (java.util.List<java.lang.Byte> _uniffiValue) -> {
+            java.util.function.Consumer<byte[]> _uniffiWriteReturn = (byte[] _uniffiValue) -> {
                 java.lang.foreign.MemorySegment _uniffiOut = uniffiOutReturn.reinterpret(RustBuffer.LAYOUT.byteSize());
-                java.lang.foreign.MemorySegment _uniffiLowered = FfiConverterOptionalSequenceByte.INSTANCE.lower(_uniffiValue);
+                java.lang.foreign.MemorySegment _uniffiLowered = FfiConverterOptionalByteArray.INSTANCE.lower(_uniffiValue);
                 java.lang.foreign.MemorySegment.copy(_uniffiLowered, 0, _uniffiOut, 0, RustBuffer.LAYOUT.byteSize());
             };
             UniffiHelpers.uniffiTraitInterfaceCallWithError(
