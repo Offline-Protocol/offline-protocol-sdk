@@ -16,8 +16,10 @@ mod build_profile_tests;
 #[cfg(feature = "capi")]
 pub mod capi;
 mod host_log;
+mod realtime;
 mod webrtc_direct;
 
+pub use realtime::{RealtimeEvent, RealtimeEventKind};
 pub use webrtc_direct::{
     WebrtcDirectCode, WebrtcDirectDatagram, WebrtcDirectEvent, WebrtcDirectEventKind,
 };
@@ -2825,6 +2827,9 @@ pub struct OfflineProtocol {
     /// while [`Self::inner`] is taken: `webrtc_direct_open` reads the
     /// identity before taking it.
     webrtc_direct: webrtc_direct::WebrtcDirect,
+    /// The real-time links (ADR 0040). Its own lock, never held while
+    /// [`Self::inner`] is taken.
+    realtime: realtime::Realtime,
 }
 
 /// The transport callbacks an app registered, kept so they can be re-applied
@@ -2942,6 +2947,8 @@ impl OfflineProtocol {
             deliver_event(&event_callback_clone, &event_queue_clone, &event);
         });
 
+        let realtime = realtime::Realtime::new(&mut protocol);
+
         Ok(Self {
             inner: Mutex::new(protocol),
             lock_telemetry: LockTelemetry::default(),
@@ -2983,6 +2990,7 @@ impl OfflineProtocol {
             transport_callbacks: Arc::new(RwLock::new(TransportCallbacks::default())),
             file_stores: Mutex::new(FileStoreState::default()),
             webrtc_direct: webrtc_direct::WebrtcDirect::new(),
+            realtime,
         })
     }
 
@@ -8157,6 +8165,103 @@ impl OfflineProtocol {
         self.webrtc_direct.tick()
     }
 
+    /// Seals one step of a real-time link to its peer.
+    fn signal_realtime(
+        &self,
+        peer: &str,
+        link: &str,
+        body: offline_protocol::realtime::RealtimeBody,
+    ) -> Result<(), ProtocolError> {
+        Ok(self.lock_inner()?.send_realtime_signal(peer, link, body)?)
+    }
+
+    /// Offers a real-time link to a peer on the platform's socket and
+    /// returns its id (ADR 0040). See the interface definition.
+    ///
+    /// # Errors
+    ///
+    /// When the library was built without `webrtc-direct`, the address is
+    /// not private, the peer has not advertised real-time links, or there is
+    /// no confirmed session or live direct link with it.
+    pub fn realtime_open(
+        &self,
+        peer_id: String,
+        local_ip: String,
+        local_port: u16,
+    ) -> Result<String, ProtocolError> {
+        self.realtime
+            .open(&peer_id, &local_ip, local_port, |peer, link, body| {
+                self.signal_realtime(peer, link, body)
+            })
+    }
+
+    /// Accepts a link a peer offered.
+    pub fn realtime_accept(
+        &self,
+        link_id: String,
+        local_ip: String,
+        local_port: u16,
+    ) -> Result<(), ProtocolError> {
+        self.realtime
+            .accept(&link_id, &local_ip, local_port, |peer, link, body| {
+                self.signal_realtime(peer, link, body)
+            })
+    }
+
+    /// Declines an offer or ends a link.
+    pub fn realtime_close(&self, link_id: String) {
+        self.realtime.close(&link_id, |peer, link, body| {
+            self.signal_realtime(peer, link, body)
+        });
+    }
+
+    /// Sends the current value for a key; a newer one replaces it.
+    pub fn realtime_send_latest(
+        &self,
+        link_id: String,
+        key: u8,
+        data: Vec<u8>,
+    ) -> Result<(), ProtocolError> {
+        self.realtime.send_latest(&link_id, key, &data)
+    }
+
+    /// Sends a message that arrives once and in order.
+    pub fn realtime_send_reliable(
+        &self,
+        link_id: String,
+        data: Vec<u8>,
+    ) -> Result<(), ProtocolError> {
+        self.realtime.send_reliable(&link_id, &data)
+    }
+
+    /// One datagram a link's socket received.
+    pub fn realtime_datagram_received(
+        &self,
+        link_id: String,
+        source_ip: String,
+        source_port: u16,
+        data: Vec<u8>,
+    ) -> Result<(), ProtocolError> {
+        self.realtime
+            .datagram_received(&link_id, &source_ip, source_port, &data)
+    }
+
+    /// The next datagram to send from a link's socket.
+    pub fn realtime_next_datagram(&self, link_id: String) -> Option<WebrtcDirectDatagram> {
+        self.realtime.next_datagram(&link_id)
+    }
+
+    /// A link's next event.
+    pub fn realtime_next_event(&self, link_id: String) -> Option<RealtimeEvent> {
+        self.realtime.next_event(&link_id)
+    }
+
+    /// Fires a link's due timers; milliseconds until the next call, or `None`
+    /// when the link is gone.
+    pub fn realtime_tick(&self, link_id: String) -> Option<u32> {
+        self.realtime.tick(&link_id)
+    }
+
     /// Unblock a previously blocked user.
     pub fn unblock_user(&self, user_id: String) -> Result<(), ProtocolError> {
         let mut guard = self.lock_inner()?;
@@ -9090,6 +9195,7 @@ mod tests {
     mod csharp_bridge_guards;
     mod file_stores;
     mod flutter_bridge_guards;
+    mod realtime;
     mod webrtc_direct;
 
     use super::*;

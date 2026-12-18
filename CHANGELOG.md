@@ -18,13 +18,24 @@ Questions about a release, or about upgrading to one? Ask in the
 
 ### Added
 
-- **A real-time link between two devices on one network**, for pointers,
-  game input and other traffic that is worthless late
-  ([ADR 0040](docs/adr/0040-a-real-time-link-keeps-nothing.md)). It is a Rust
-  API in `offline-protocol-webrtc-direct` for now: no binding exposes it yet.
-  It measures its network and follows it, so that values become fewer on a
-  slow or lossy one and not late. ADR 0040 gives what it measured and the
-  slowest network it is for.
+- **Real-time links between two devices on one network**, for pointers, game
+  input and other traffic that is worthless late
+  ([ADR 0040](docs/adr/0040-a-real-time-link-keeps-nothing.md)). A *latest*
+  value may be dropped and a newer one replaces it, and a *reliable* message
+  always arrives, in order. Nothing on a link is stored or waits for the
+  message engine. A link opens through the peers' encrypted session and
+  accepts only the certificate exchanged there. A link measures its network
+  and follows it, so that values become fewer on a slow or lossy one and not
+  late. ADR 0040 gives what it measured and the slowest network it is for.
+  - **Every binding** has the `realtime_*` calls, for an application that owns
+    the UDP socket. A library built without the `webrtc-direct` feature
+    refuses them.
+  - **Python** has `RealtimeChannel`, which owns the socket too. On one Mac,
+    125 values a second arrived in 1.4 ms at the median and 4 ms at worst. No
+    radio was involved.
+  - **A new event**, `realtime_link_offered`, so a `switch` that must be
+    exhaustive needs a case. Text beginning with `__REALTIME__` is now refused
+    like the other reserved prefixes.
 
 ### Changed
 

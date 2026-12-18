@@ -140,6 +140,15 @@ pause
 process
 process_file_chunk
 protocol_lock_diagnostics
+realtime_accept
+realtime_close
+realtime_datagram_received
+realtime_next_datagram
+realtime_next_event
+realtime_open
+realtime_send_latest
+realtime_send_reliable
+realtime_tick
 receive_message
 reject_connection_request
 rekey_session

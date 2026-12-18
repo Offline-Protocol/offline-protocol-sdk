@@ -1207,6 +1207,24 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_protocol_lock_diagnostics(
     ): Int
+    external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_accept(
+    ): Int
+    external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_close(
+    ): Int
+    external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_datagram_received(
+    ): Int
+    external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_next_datagram(
+    ): Int
+    external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_next_event(
+    ): Int
+    external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_open(
+    ): Int
+    external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_send_latest(
+    ): Int
+    external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_send_reliable(
+    ): Int
+    external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_tick(
+    ): Int
     external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_receive_message(
     ): Int
     external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_reject_connection_request(
@@ -1777,6 +1795,24 @@ internal object UniffiLib {
     external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_process_file_chunk(`ptr`: Long,`fileId`: RustBuffer.ByValue,`chunkIndex`: Int,`totalChunks`: Int,`fileSize`: Long,`fileName`: RustBuffer.ByValue,`fileChecksum`: RustBuffer.ByValue,`data`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_protocol_lock_diagnostics(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_accept(`ptr`: Long,`linkId`: RustBuffer.ByValue,`localIp`: RustBuffer.ByValue,`localPort`: Short,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_close(`ptr`: Long,`linkId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_datagram_received(`ptr`: Long,`linkId`: RustBuffer.ByValue,`sourceIp`: RustBuffer.ByValue,`sourcePort`: Short,`data`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_next_datagram(`ptr`: Long,`linkId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_next_event(`ptr`: Long,`linkId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_open(`ptr`: Long,`peerId`: RustBuffer.ByValue,`localIp`: RustBuffer.ByValue,`localPort`: Short,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_send_latest(`ptr`: Long,`linkId`: RustBuffer.ByValue,`key`: Byte,`data`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_send_reliable(`ptr`: Long,`linkId`: RustBuffer.ByValue,`data`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_tick(`ptr`: Long,`linkId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_receive_message(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -2586,6 +2622,33 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_protocol_lock_diagnostics() and 0xFFFF) != 63421) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_accept() and 0xFFFF) != 16626) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_close() and 0xFFFF) != 63674) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_datagram_received() and 0xFFFF) != 13754) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_next_datagram() and 0xFFFF) != 4495) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_next_event() and 0xFFFF) != 57547) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_open() and 0xFFFF) != 7449) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_send_latest() and 0xFFFF) != 39263) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_send_reliable() and 0xFFFF) != 35026) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_tick() and 0xFFFF) != 23832) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_receive_message() and 0xFFFF) != 24572) {
@@ -5025,6 +5088,24 @@ public interface OfflineProtocolInterface {
     
     fun `protocolLockDiagnostics`(): ProtocolLockDiagnostics
     
+    fun `realtimeAccept`(`linkId`: kotlin.String, `localIp`: kotlin.String, `localPort`: kotlin.UShort)
+    
+    fun `realtimeClose`(`linkId`: kotlin.String)
+    
+    fun `realtimeDatagramReceived`(`linkId`: kotlin.String, `sourceIp`: kotlin.String, `sourcePort`: kotlin.UShort, `data`: List<kotlin.UByte>)
+    
+    fun `realtimeNextDatagram`(`linkId`: kotlin.String): WebrtcDirectDatagram?
+    
+    fun `realtimeNextEvent`(`linkId`: kotlin.String): RealtimeEvent?
+    
+    fun `realtimeOpen`(`peerId`: kotlin.String, `localIp`: kotlin.String, `localPort`: kotlin.UShort): kotlin.String
+    
+    fun `realtimeSendLatest`(`linkId`: kotlin.String, `key`: kotlin.UByte, `data`: List<kotlin.UByte>)
+    
+    fun `realtimeSendReliable`(`linkId`: kotlin.String, `data`: List<kotlin.UByte>)
+    
+    fun `realtimeTick`(`linkId`: kotlin.String): kotlin.UInt?
+    
     fun `receiveMessage`(): kotlin.String?
     
     fun `rejectConnectionRequest`(`recipient`: kotlin.String): kotlin.String
@@ -6979,6 +7060,142 @@ open class OfflineProtocol: Disposable, AutoCloseable, OfflineProtocolInterface
     UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_protocol_lock_diagnostics(
         it,
         _status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(ProtocolException::class)override fun `realtimeAccept`(`linkId`: kotlin.String, `localIp`: kotlin.String, `localPort`: kotlin.UShort)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(ProtocolException) { _status ->
+    UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_accept(
+        it,
+        
+        FfiConverterString.lower(`linkId`),
+        FfiConverterString.lower(`localIp`),
+        FfiConverterUShort.lower(`localPort`),_status)
+}
+    }
+    
+    
+
+    override fun `realtimeClose`(`linkId`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_close(
+        it,
+        
+        FfiConverterString.lower(`linkId`),_status)
+}
+    }
+    
+    
+
+    
+    @Throws(ProtocolException::class)override fun `realtimeDatagramReceived`(`linkId`: kotlin.String, `sourceIp`: kotlin.String, `sourcePort`: kotlin.UShort, `data`: List<kotlin.UByte>)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(ProtocolException) { _status ->
+    UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_datagram_received(
+        it,
+        
+        FfiConverterString.lower(`linkId`),
+        FfiConverterString.lower(`sourceIp`),
+        FfiConverterUShort.lower(`sourcePort`),
+        FfiConverterSequenceUByte.lower(`data`),_status)
+}
+    }
+    
+    
+
+    override fun `realtimeNextDatagram`(`linkId`: kotlin.String): WebrtcDirectDatagram? {
+            return FfiConverterOptionalTypeWebrtcDirectDatagram.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_next_datagram(
+        it,
+        
+        FfiConverterString.lower(`linkId`),_status)
+}
+    }
+    )
+    }
+    
+
+    override fun `realtimeNextEvent`(`linkId`: kotlin.String): RealtimeEvent? {
+            return FfiConverterOptionalTypeRealtimeEvent.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_next_event(
+        it,
+        
+        FfiConverterString.lower(`linkId`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(ProtocolException::class)override fun `realtimeOpen`(`peerId`: kotlin.String, `localIp`: kotlin.String, `localPort`: kotlin.UShort): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(ProtocolException) { _status ->
+    UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_open(
+        it,
+        
+        FfiConverterString.lower(`peerId`),
+        FfiConverterString.lower(`localIp`),
+        FfiConverterUShort.lower(`localPort`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(ProtocolException::class)override fun `realtimeSendLatest`(`linkId`: kotlin.String, `key`: kotlin.UByte, `data`: List<kotlin.UByte>)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(ProtocolException) { _status ->
+    UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_send_latest(
+        it,
+        
+        FfiConverterString.lower(`linkId`),
+        FfiConverterUByte.lower(`key`),
+        FfiConverterSequenceUByte.lower(`data`),_status)
+}
+    }
+    
+    
+
+    
+    @Throws(ProtocolException::class)override fun `realtimeSendReliable`(`linkId`: kotlin.String, `data`: List<kotlin.UByte>)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(ProtocolException) { _status ->
+    UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_send_reliable(
+        it,
+        
+        FfiConverterString.lower(`linkId`),
+        FfiConverterSequenceUByte.lower(`data`),_status)
+}
+    }
+    
+    
+
+    override fun `realtimeTick`(`linkId`: kotlin.String): kotlin.UInt? {
+            return FfiConverterOptionalUInt.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_tick(
+        it,
+        
+        FfiConverterString.lower(`linkId`),_status)
 }
     }
     )
@@ -10476,6 +10693,54 @@ public object FfiConverterTypeProtocolLockDiagnostics: FfiConverterRustBuffer<Pr
 
 
 
+data class RealtimeEvent (
+    var `kind`: RealtimeEventKind
+    , 
+    var `key`: kotlin.UByte?
+    , 
+    var `data`: List<kotlin.UByte>?
+    , 
+    var `reason`: kotlin.String?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeRealtimeEvent: FfiConverterRustBuffer<RealtimeEvent> {
+    override fun read(buf: ByteBuffer): RealtimeEvent {
+        return RealtimeEvent(
+            FfiConverterTypeRealtimeEventKind.read(buf),
+            FfiConverterOptionalUByte.read(buf),
+            FfiConverterOptionalSequenceUByte.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: RealtimeEvent) = (
+            FfiConverterTypeRealtimeEventKind.allocationSize(value.`kind`) +
+            FfiConverterOptionalUByte.allocationSize(value.`key`) +
+            FfiConverterOptionalSequenceUByte.allocationSize(value.`data`) +
+            FfiConverterOptionalString.allocationSize(value.`reason`)
+    )
+
+    override fun write(value: RealtimeEvent, buf: ByteBuffer) {
+            FfiConverterTypeRealtimeEventKind.write(value.`kind`, buf)
+            FfiConverterOptionalUByte.write(value.`key`, buf)
+            FfiConverterOptionalSequenceUByte.write(value.`data`, buf)
+            FfiConverterOptionalString.write(value.`reason`, buf)
+    }
+}
+
+
+
 data class RelayConfig (
     var `minBatteryForRelay`: kotlin.UByte
     , 
@@ -12138,6 +12403,42 @@ public object FfiConverterTypeProtocolState: FfiConverterRustBuffer<ProtocolStat
 
 
 
+enum class RealtimeEventKind {
+    
+    OPEN,
+    LATEST,
+    RELIABLE,
+    ENDED;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeRealtimeEventKind: FfiConverterRustBuffer<RealtimeEventKind> {
+    override fun read(buf: ByteBuffer) = try {
+        RealtimeEventKind.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: RealtimeEventKind) = 4UL
+
+    override fun write(value: RealtimeEventKind, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
 enum class RelayPriority {
     
     NEVER,
@@ -13708,6 +14009,38 @@ public object FfiConverterOptionalTypeNostrQuery: FfiConverterRustBuffer<NostrQu
         } else {
             buf.put(1)
             FfiConverterTypeNostrQuery.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeRealtimeEvent: FfiConverterRustBuffer<RealtimeEvent?> {
+    override fun read(buf: ByteBuffer): RealtimeEvent? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeRealtimeEvent.read(buf)
+    }
+
+    override fun allocationSize(value: RealtimeEvent?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeRealtimeEvent.allocationSize(value)
+        }
+    }
+
+    override fun write(value: RealtimeEvent?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeRealtimeEvent.write(value, buf)
         }
     }
 }

@@ -118,6 +118,7 @@ are listed in the registry so application content can never impersonate them.
 | `__RICH_V1__` | Inside the decrypted MLS plaintext | The sealed rich payload body |
 | `__DATA_V1__` | Inside the decrypted MLS plaintext | Replicated-document sync frames, negotiated as `data_versions`. See [Document sync frames](#document-sync-frames) |
 | `__FAST_LINK__` | Inside the decrypted plaintext of a 1:1 session only | A request for, offer of, or close of a Wi-Fi network for the pair, negotiated as `link_versions`. See [Fast link frames](#fast-link-frames) |
+| `__REALTIME__` | Inside the decrypted plaintext of a 1:1 session only | An offer, an answer or the close of a real-time link, negotiated as `link_versions`. See [Real-time link frames](#real-time-link-frames) |
 
 ### Connection lifecycle
 
@@ -469,6 +470,29 @@ fetch, and what travels over the media path.
 The prefix itself is registered above, and is subject to every rule in this
 document: it is an internal prefix, it never appears as an outer wire prefix,
 and a message body a caller supplies may not begin with it.
+
+## Real-time link frames
+
+`__REALTIME__` carries one step of opening a
+[real-time link](realtime-link.md). The body is JSON:
+
+```json
+{ "v": 1, "link": "<32 lowercase hex>", "kind": "offer",
+  "host": "192.168.1.4", "port": 40000, "certhash": "<64 lowercase hex>",
+  "ufrag": "<16 characters>", "password": "<32 characters>" }
+```
+
+`kind` is `offer`, `answer` (the same fields) or `close` (no further fields).
+The offerer chooses `link`, and the answer and the close repeat it.
+
+- A frame is sealed in the confirmed 1:1 session, sent once over a live direct
+  link, and never queued, acknowledged or resent.
+- A receiver MUST drop one that arrives bare, inside a group, or after waiting
+  for the session. A bare description names a certificate nobody vouched for.
+- A receiver MUST match `link` together with the authenticated sender. Peers
+  choose link ids, so an id alone proves nothing.
+- An offer lasts 30 seconds. A receiver SHOULD hold one offer for each peer,
+  the newest.
 
 ## Fast link frames
 

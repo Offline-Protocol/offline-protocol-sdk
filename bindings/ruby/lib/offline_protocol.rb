@@ -1141,6 +1141,28 @@ private_constant :UniffiHandleMap
     end
   end
 
+  # The Record type RealtimeEvent.
+
+  def self.check_lower_TypeRealtimeEvent(v)
+    RustBuffer.check_lower_TypeRealtimeEventKind(v.kind)
+    RustBuffer.check_lower_Optionalu8(v.key)
+    RustBuffer.check_lower_OptionalSequenceu8(v.data)
+    RustBuffer.check_lower_Optionalstring(v.reason)
+  end
+
+  def self.alloc_from_TypeRealtimeEvent(v)
+    RustBuffer.allocWithBuilder do |builder|
+      builder.write_TypeRealtimeEvent(v)
+      return builder.finalize
+    end
+  end
+
+  def consume_into_TypeRealtimeEvent
+    consumeWithStream do |stream|
+      return stream.read_TypeRealtimeEvent
+    end
+  end
+
   # The Record type RelayConfig.
 
   def self.check_lower_TypeRelayConfig(v)
@@ -1763,6 +1785,25 @@ private_constant :UniffiHandleMap
   def consume_into_TypeProtocolState
     consumeWithStream do |stream|
       return stream.read_TypeProtocolState
+    end
+  end
+  
+
+  # The Enum type RealtimeEventKind.
+
+  def self.check_lower_TypeRealtimeEventKind(v)
+  end
+
+  def self.alloc_from_TypeRealtimeEventKind(v)
+    RustBuffer.allocWithBuilder do |builder|
+      builder.write_TypeRealtimeEventKind(v)
+      return builder.finalize
+    end
+  end
+
+  def consume_into_TypeRealtimeEventKind
+    consumeWithStream do |stream|
+      return stream.read_TypeRealtimeEventKind
     end
   end
   
@@ -2397,6 +2438,27 @@ private_constant :UniffiHandleMap
   def consume_into_OptionalTypeNostrQuery
     consumeWithStream do |stream|
       return stream.read_OptionalTypeNostrQuery
+    end
+  end
+
+  # The Optional<T> type for TypeRealtimeEvent.
+
+  def self.check_lower_OptionalTypeRealtimeEvent(v)
+    if !v.nil?
+      RustBuffer.check_lower_TypeRealtimeEvent(v)
+    end
+  end
+
+  def self.alloc_from_OptionalTypeRealtimeEvent(v)
+    RustBuffer.allocWithBuilder do |builder|
+      builder.write_OptionalTypeRealtimeEvent(v)
+      return builder.finalize()
+    end
+  end
+
+  def consume_into_OptionalTypeRealtimeEvent
+    consumeWithStream do |stream|
+      return stream.read_OptionalTypeRealtimeEvent
     end
   end
 
@@ -3479,6 +3541,17 @@ class RustBufferStream
     )
   end
 
+  # The Record type RealtimeEvent.
+
+  def read_TypeRealtimeEvent
+    RealtimeEvent.new(
+      kind: read_TypeRealtimeEventKind,
+      key: read_Optionalu8,
+      data: read_OptionalSequenceu8,
+      reason: read_Optionalstring
+    )
+  end
+
   # The Record type RelayConfig.
 
   def read_TypeRelayConfig
@@ -4100,6 +4173,31 @@ class RustBufferStream
 
   
   
+  # The Enum type RealtimeEventKind.
+
+  def read_TypeRealtimeEventKind
+    variant = unpack_from 4, 'l>'
+    
+    if variant == 1
+      return RealtimeEventKind::OPEN
+    end
+    if variant == 2
+      return RealtimeEventKind::LATEST
+    end
+    if variant == 3
+      return RealtimeEventKind::RELIABLE
+    end
+    if variant == 4
+      return RealtimeEventKind::ENDED
+    end
+
+    raise InternalError, 'Unexpected variant tag for TypeRealtimeEventKind'
+  end
+
+  
+
+  
+  
   # The Enum type RelayPriority.
 
   def read_TypeRelayPriority
@@ -4663,6 +4761,21 @@ class RustBufferStream
       return read_TypeNostrQuery
     else
       raise InternalError, 'Unexpected flag byte for OptionalTypeNostrQuery'
+    end
+  end
+
+  
+  # The Optional<T> type for TypeRealtimeEvent.
+
+  def read_OptionalTypeRealtimeEvent
+    flag = unpack_from 1, 'c'
+
+    if flag == 0
+      return nil
+    elsif flag == 1
+      return read_TypeRealtimeEvent
+    else
+      raise InternalError, 'Unexpected flag byte for OptionalTypeRealtimeEvent'
     end
   end
 
@@ -5552,6 +5665,15 @@ class RustBufferBuilder
     self.write_u64(v.held_for_ms)
   end
 
+  # The Record type RealtimeEvent.
+
+  def write_TypeRealtimeEvent(v)
+    self.write_TypeRealtimeEventKind(v.kind)
+    self.write_Optionalu8(v.key)
+    self.write_OptionalSequenceu8(v.data)
+    self.write_Optionalstring(v.reason)
+  end
+
   # The Record type RelayConfig.
 
   def write_TypeRelayConfig(v)
@@ -6033,6 +6155,24 @@ class RustBufferBuilder
  end
   
 
+  # The Enum type RealtimeEventKind.
+
+  def write_TypeRealtimeEventKind(v)
+    if v == RealtimeEventKind::OPEN
+      pack_into(4, 'l>', 1)
+    end
+    if v == RealtimeEventKind::LATEST
+      pack_into(4, 'l>', 2)
+    end
+    if v == RealtimeEventKind::RELIABLE
+      pack_into(4, 'l>', 3)
+    end
+    if v == RealtimeEventKind::ENDED
+      pack_into(4, 'l>', 4)
+    end
+ end
+  
+
   # The Enum type RelayPriority.
 
   def write_TypeRelayPriority(v)
@@ -6450,6 +6590,17 @@ class RustBufferBuilder
     end
   end
 
+  # The Optional<T> type for TypeRealtimeEvent.
+
+  def write_OptionalTypeRealtimeEvent(v)
+    if v.nil?
+      pack_into(1, 'c', 0)
+    else
+      pack_into(1, 'c', 1)
+      self.write_TypeRealtimeEvent(v)
+    end
+  end
+
   # The Optional<T> type for TypeReplyContext.
 
   def write_OptionalTypeReplyContext(v)
@@ -6766,6 +6917,7 @@ class ProtocolError
     TelemetryConfigInvalid = Class.new StandardError
 
 end
+
 
 
 
@@ -7828,6 +7980,42 @@ module UniFFILib
   
   attach_function :uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_protocol_lock_diagnostics,
     [:uint64, RustCallStatus.by_ref],
+    RustBuffer.by_value
+  
+  attach_function :uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_accept,
+    [:uint64, RustBuffer.by_value, RustBuffer.by_value, :uint16, RustCallStatus.by_ref],
+    :void
+  
+  attach_function :uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_close,
+    [:uint64, RustBuffer.by_value, RustCallStatus.by_ref],
+    :void
+  
+  attach_function :uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_datagram_received,
+    [:uint64, RustBuffer.by_value, RustBuffer.by_value, :uint16, RustBuffer.by_value, RustCallStatus.by_ref],
+    :void
+  
+  attach_function :uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_next_datagram,
+    [:uint64, RustBuffer.by_value, RustCallStatus.by_ref],
+    RustBuffer.by_value
+  
+  attach_function :uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_next_event,
+    [:uint64, RustBuffer.by_value, RustCallStatus.by_ref],
+    RustBuffer.by_value
+  
+  attach_function :uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_open,
+    [:uint64, RustBuffer.by_value, RustBuffer.by_value, :uint16, RustCallStatus.by_ref],
+    RustBuffer.by_value
+  
+  attach_function :uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_send_latest,
+    [:uint64, RustBuffer.by_value, :uint8, RustBuffer.by_value, RustCallStatus.by_ref],
+    :void
+  
+  attach_function :uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_send_reliable,
+    [:uint64, RustBuffer.by_value, RustBuffer.by_value, RustCallStatus.by_ref],
+    :void
+  
+  attach_function :uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_tick,
+    [:uint64, RustBuffer.by_value, RustCallStatus.by_ref],
     RustBuffer.by_value
   
   attach_function :uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_receive_message,
@@ -9078,6 +9266,42 @@ module UniFFILib
     [],
     :uint16
   
+  attach_function :uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_accept,
+    [],
+    :uint16
+  
+  attach_function :uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_close,
+    [],
+    :uint16
+  
+  attach_function :uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_datagram_received,
+    [],
+    :uint16
+  
+  attach_function :uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_next_datagram,
+    [],
+    :uint16
+  
+  attach_function :uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_next_event,
+    [],
+    :uint16
+  
+  attach_function :uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_open,
+    [],
+    :uint16
+  
+  attach_function :uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_send_latest,
+    [],
+    :uint16
+  
+  attach_function :uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_send_reliable,
+    [],
+    :uint16
+  
+  attach_function :uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_tick,
+    [],
+    :uint16
+  
   attach_function :uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_receive_message,
     [],
     :uint16
@@ -9589,6 +9813,19 @@ class ProtocolState
   STOPPED = 0
   RUNNING = 1
   PAUSED = 2
+  
+end
+
+
+  
+  
+  
+
+class RealtimeEventKind
+  OPEN = 0
+  LATEST = 1
+  RELIABLE = 2
+  ENDED = 3
   
 end
 
@@ -11250,6 +11487,36 @@ class ProtocolLockDiagnostics
       return false
     end
     if @held_for_ms != other.held_for_ms
+      return false
+    end
+
+    true
+  end
+  
+end
+  
+  # Record type RealtimeEvent
+class RealtimeEvent
+  attr_reader :kind, :key, :data, :reason
+
+  def initialize(kind:, key:, data:, reason:)
+    @kind = kind
+    @key = key
+    @data = data
+    @reason = reason
+  end
+
+  def ==(other)
+    if @kind != other.kind
+      return false
+    end
+    if @key != other.key
+      return false
+    end
+    if @data != other.data
+      return false
+    end
+    if @reason != other.reason
       return false
     end
 
@@ -13325,6 +13592,80 @@ end
   def protocol_lock_diagnostics()
     result = ::OfflineProtocol.rust_call(:uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_protocol_lock_diagnostics,uniffi_clone_handle(),)
     return result.consume_into_TypeProtocolLockDiagnostics
+  end
+  def realtime_accept(link_id, local_ip, local_port)
+        link_id = ::OfflineProtocol::uniffi_utf8(link_id)
+        
+        local_ip = ::OfflineProtocol::uniffi_utf8(local_ip)
+        
+        local_port = ::OfflineProtocol::uniffi_in_range(local_port, "u16", 0, 2**16)
+        
+      ::OfflineProtocol.rust_call_with_error(ProtocolError,:uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_accept,uniffi_clone_handle(),RustBuffer.alloc_from_string(link_id),RustBuffer.alloc_from_string(local_ip),local_port)
+  end
+  
+  def realtime_close(link_id)
+        link_id = ::OfflineProtocol::uniffi_utf8(link_id)
+        
+      ::OfflineProtocol.rust_call(:uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_close,uniffi_clone_handle(),RustBuffer.alloc_from_string(link_id))
+  end
+  
+  def realtime_datagram_received(link_id, source_ip, source_port, data)
+        link_id = ::OfflineProtocol::uniffi_utf8(link_id)
+        
+        source_ip = ::OfflineProtocol::uniffi_utf8(source_ip)
+        
+        source_port = ::OfflineProtocol::uniffi_in_range(source_port, "u16", 0, 2**16)
+        
+        data = data.map { |v| ::OfflineProtocol::uniffi_in_range(v, "u8", 0, 2**8) }
+        RustBuffer.check_lower_Sequenceu8(data)
+      ::OfflineProtocol.rust_call_with_error(ProtocolError,:uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_datagram_received,uniffi_clone_handle(),RustBuffer.alloc_from_string(link_id),RustBuffer.alloc_from_string(source_ip),source_port,RustBuffer.alloc_from_Sequenceu8(data))
+  end
+  
+  def realtime_next_datagram(link_id)
+        link_id = ::OfflineProtocol::uniffi_utf8(link_id)
+        
+    result = ::OfflineProtocol.rust_call(:uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_next_datagram,uniffi_clone_handle(),RustBuffer.alloc_from_string(link_id))
+    return result.consume_into_OptionalTypeWebrtcDirectDatagram
+  end
+  def realtime_next_event(link_id)
+        link_id = ::OfflineProtocol::uniffi_utf8(link_id)
+        
+    result = ::OfflineProtocol.rust_call(:uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_next_event,uniffi_clone_handle(),RustBuffer.alloc_from_string(link_id))
+    return result.consume_into_OptionalTypeRealtimeEvent
+  end
+  def realtime_open(peer_id, local_ip, local_port)
+        peer_id = ::OfflineProtocol::uniffi_utf8(peer_id)
+        
+        local_ip = ::OfflineProtocol::uniffi_utf8(local_ip)
+        
+        local_port = ::OfflineProtocol::uniffi_in_range(local_port, "u16", 0, 2**16)
+        
+    result = ::OfflineProtocol.rust_call_with_error(ProtocolError,:uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_open,uniffi_clone_handle(),RustBuffer.alloc_from_string(peer_id),RustBuffer.alloc_from_string(local_ip),local_port)
+    return result.consume_into_string
+  end
+  def realtime_send_latest(link_id, key, data)
+        link_id = ::OfflineProtocol::uniffi_utf8(link_id)
+        
+        key = ::OfflineProtocol::uniffi_in_range(key, "u8", 0, 2**8)
+        
+        data = data.map { |v| ::OfflineProtocol::uniffi_in_range(v, "u8", 0, 2**8) }
+        RustBuffer.check_lower_Sequenceu8(data)
+      ::OfflineProtocol.rust_call_with_error(ProtocolError,:uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_send_latest,uniffi_clone_handle(),RustBuffer.alloc_from_string(link_id),key,RustBuffer.alloc_from_Sequenceu8(data))
+  end
+  
+  def realtime_send_reliable(link_id, data)
+        link_id = ::OfflineProtocol::uniffi_utf8(link_id)
+        
+        data = data.map { |v| ::OfflineProtocol::uniffi_in_range(v, "u8", 0, 2**8) }
+        RustBuffer.check_lower_Sequenceu8(data)
+      ::OfflineProtocol.rust_call_with_error(ProtocolError,:uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_send_reliable,uniffi_clone_handle(),RustBuffer.alloc_from_string(link_id),RustBuffer.alloc_from_Sequenceu8(data))
+  end
+  
+  def realtime_tick(link_id)
+        link_id = ::OfflineProtocol::uniffi_utf8(link_id)
+        
+    result = ::OfflineProtocol.rust_call(:uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_tick,uniffi_clone_handle(),RustBuffer.alloc_from_string(link_id))
+    return result.consume_into_Optionalu32
   end
   def receive_message()
     result = ::OfflineProtocol.rust_call(:uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_receive_message,uniffi_clone_handle(),)

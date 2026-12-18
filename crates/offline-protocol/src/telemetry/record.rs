@@ -114,6 +114,7 @@ pub(crate) mod tests {
         "protocol.message.decryption_failed",
         "protocol.transport.switched",
         "protocol.fast_link.changed",
+        "protocol.realtime_link.offered",
         "protocol.relay.promoted",
         "protocol.relay.demoted",
         "protocol.neighbor.discovered",
@@ -307,6 +308,7 @@ pub(crate) mod tests {
             | Event::MessageDecryptionFailed { .. }
             | Event::TransportSwitched { .. }
             | Event::FastLinkChanged { .. }
+            | Event::RealtimeLinkOffered { .. }
             | Event::RelayPromoted { .. }
             | Event::RelayDemoted { .. }
             | Event::NeighborDiscovered { .. }
@@ -455,6 +457,10 @@ pub(crate) mod tests {
                 from: None,
                 to: String::new(),
                 reason: String::new(),
+            },
+            Event::RealtimeLinkOffered {
+                peer_id: String::new(),
+                link_id: String::new(),
             },
             Event::FastLinkChanged {
                 peer_id: String::new(),

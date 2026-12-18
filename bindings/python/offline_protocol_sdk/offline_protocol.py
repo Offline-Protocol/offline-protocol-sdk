@@ -903,6 +903,24 @@ def _uniffi_check_api_checksums(lib):
         raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     if lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_protocol_lock_diagnostics() != 63421:
         raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    if lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_accept() != 16626:
+        raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    if lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_close() != 63674:
+        raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    if lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_datagram_received() != 13754:
+        raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    if lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_next_datagram() != 4495:
+        raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    if lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_next_event() != 57547:
+        raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    if lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_open() != 7449:
+        raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    if lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_send_latest() != 39263:
+        raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    if lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_send_reliable() != 35026:
+        raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    if lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_tick() != 23832:
+        raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     if lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_receive_message() != 24572:
         raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     if lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_reject_connection_request() != 17619:
@@ -1612,6 +1630,33 @@ _UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_proces
 _UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_protocol_lock_diagnostics.argtypes = (
 )
 _UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_protocol_lock_diagnostics.restype = ctypes.c_uint16
+_UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_accept.argtypes = (
+)
+_UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_accept.restype = ctypes.c_uint16
+_UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_close.argtypes = (
+)
+_UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_close.restype = ctypes.c_uint16
+_UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_datagram_received.argtypes = (
+)
+_UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_datagram_received.restype = ctypes.c_uint16
+_UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_next_datagram.argtypes = (
+)
+_UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_next_datagram.restype = ctypes.c_uint16
+_UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_next_event.argtypes = (
+)
+_UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_next_event.restype = ctypes.c_uint16
+_UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_open.argtypes = (
+)
+_UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_open.restype = ctypes.c_uint16
+_UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_send_latest.argtypes = (
+)
+_UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_send_latest.restype = ctypes.c_uint16
+_UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_send_reliable.argtypes = (
+)
+_UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_send_reliable.restype = ctypes.c_uint16
+_UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_tick.argtypes = (
+)
+_UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_tick.restype = ctypes.c_uint16
 _UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_receive_message.argtypes = (
 )
 _UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_receive_message.restype = ctypes.c_uint16
@@ -2941,6 +2986,70 @@ _UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_protocol_loc
     ctypes.POINTER(_UniffiRustCallStatus),
 )
 _UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_protocol_lock_diagnostics.restype = _UniffiRustBuffer
+_UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_accept.argtypes = (
+    ctypes.c_uint64,
+    _UniffiRustBuffer,
+    _UniffiRustBuffer,
+    ctypes.c_uint16,
+    ctypes.POINTER(_UniffiRustCallStatus),
+)
+_UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_accept.restype = None
+_UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_close.argtypes = (
+    ctypes.c_uint64,
+    _UniffiRustBuffer,
+    ctypes.POINTER(_UniffiRustCallStatus),
+)
+_UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_close.restype = None
+_UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_datagram_received.argtypes = (
+    ctypes.c_uint64,
+    _UniffiRustBuffer,
+    _UniffiRustBuffer,
+    ctypes.c_uint16,
+    _UniffiRustBuffer,
+    ctypes.POINTER(_UniffiRustCallStatus),
+)
+_UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_datagram_received.restype = None
+_UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_next_datagram.argtypes = (
+    ctypes.c_uint64,
+    _UniffiRustBuffer,
+    ctypes.POINTER(_UniffiRustCallStatus),
+)
+_UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_next_datagram.restype = _UniffiRustBuffer
+_UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_next_event.argtypes = (
+    ctypes.c_uint64,
+    _UniffiRustBuffer,
+    ctypes.POINTER(_UniffiRustCallStatus),
+)
+_UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_next_event.restype = _UniffiRustBuffer
+_UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_open.argtypes = (
+    ctypes.c_uint64,
+    _UniffiRustBuffer,
+    _UniffiRustBuffer,
+    ctypes.c_uint16,
+    ctypes.POINTER(_UniffiRustCallStatus),
+)
+_UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_open.restype = _UniffiRustBuffer
+_UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_send_latest.argtypes = (
+    ctypes.c_uint64,
+    _UniffiRustBuffer,
+    ctypes.c_uint8,
+    _UniffiRustBuffer,
+    ctypes.POINTER(_UniffiRustCallStatus),
+)
+_UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_send_latest.restype = None
+_UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_send_reliable.argtypes = (
+    ctypes.c_uint64,
+    _UniffiRustBuffer,
+    _UniffiRustBuffer,
+    ctypes.POINTER(_UniffiRustCallStatus),
+)
+_UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_send_reliable.restype = None
+_UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_tick.argtypes = (
+    ctypes.c_uint64,
+    _UniffiRustBuffer,
+    ctypes.POINTER(_UniffiRustCallStatus),
+)
+_UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_tick.restype = _UniffiRustBuffer
 _UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_receive_message.argtypes = (
     ctypes.c_uint64,
     ctypes.POINTER(_UniffiRustCallStatus),
@@ -7023,6 +7132,135 @@ class _UniffiFfiConverterTypeProtocolLockDiagnostics(_UniffiConverterRustBuffer)
 
 
 
+class RealtimeEventKind(enum.Enum):
+    
+    OPEN = 0
+    
+    LATEST = 1
+    
+    RELIABLE = 2
+    
+    ENDED = 3
+    
+
+
+class _UniffiFfiConverterTypeRealtimeEventKind(_UniffiConverterRustBuffer):
+    @staticmethod
+    def read(buf):
+        variant = buf.read_i32()
+        if variant == 1:
+            return RealtimeEventKind.OPEN
+        if variant == 2:
+            return RealtimeEventKind.LATEST
+        if variant == 3:
+            return RealtimeEventKind.RELIABLE
+        if variant == 4:
+            return RealtimeEventKind.ENDED
+        raise InternalError("Raw enum value doesn't match any cases")
+
+    @staticmethod
+    def check_lower(value):
+        if value == RealtimeEventKind.OPEN:
+            return
+        if value == RealtimeEventKind.LATEST:
+            return
+        if value == RealtimeEventKind.RELIABLE:
+            return
+        if value == RealtimeEventKind.ENDED:
+            return
+        raise ValueError(value)
+
+    @staticmethod
+    def write(value, buf):
+        if value == RealtimeEventKind.OPEN:
+            buf.write_i32(1)
+        if value == RealtimeEventKind.LATEST:
+            buf.write_i32(2)
+        if value == RealtimeEventKind.RELIABLE:
+            buf.write_i32(3)
+        if value == RealtimeEventKind.ENDED:
+            buf.write_i32(4)
+
+
+
+class _UniffiFfiConverterOptionalSequenceUInt8(_UniffiConverterRustBuffer):
+    @classmethod
+    def check_lower(cls, value):
+        if value is not None:
+            _UniffiFfiConverterSequenceUInt8.check_lower(value)
+
+    @classmethod
+    def write(cls, value, buf):
+        if value is None:
+            buf.write_u8(0)
+            return
+
+        buf.write_u8(1)
+        _UniffiFfiConverterSequenceUInt8.write(value, buf)
+
+    @classmethod
+    def read(cls, buf):
+        flag = buf.read_u8()
+        if flag == 0:
+            return None
+        elif flag == 1:
+            return _UniffiFfiConverterSequenceUInt8.read(buf)
+        else:
+            raise InternalError("Unexpected flag byte for optional type")
+
+@dataclass
+class RealtimeEvent:
+    def __init__(self, *, kind:RealtimeEventKind, key:typing.Optional[int], data:typing.Optional[typing.List[int]], reason:typing.Optional[str]):
+        self.kind = kind
+        self.key = key
+        self.data = data
+        self.reason = reason
+        
+        
+
+    
+    def __str__(self):
+        return "RealtimeEvent(kind={}, key={}, data={}, reason={})".format(self.kind, self.key, self.data, self.reason)
+    def __eq__(self, other):
+        if self.kind != other.kind:
+            return False
+        if self.key != other.key:
+            return False
+        if self.data != other.data:
+            return False
+        if self.reason != other.reason:
+            return False
+        return True
+
+class _UniffiFfiConverterTypeRealtimeEvent(_UniffiConverterRustBuffer):
+    @staticmethod
+    def read(buf):
+        return RealtimeEvent(
+            kind=_UniffiFfiConverterTypeRealtimeEventKind.read(buf),
+            key=_UniffiFfiConverterOptionalUInt8.read(buf),
+            data=_UniffiFfiConverterOptionalSequenceUInt8.read(buf),
+            reason=_UniffiFfiConverterOptionalString.read(buf),
+        )
+
+    @staticmethod
+    def check_lower(value):
+        _UniffiFfiConverterTypeRealtimeEventKind.check_lower(value.kind)
+        _UniffiFfiConverterOptionalUInt8.check_lower(value.key)
+        _UniffiFfiConverterOptionalSequenceUInt8.check_lower(value.data)
+        _UniffiFfiConverterOptionalString.check_lower(value.reason)
+
+    @staticmethod
+    def write(value, buf):
+        _UniffiFfiConverterTypeRealtimeEventKind.write(value.kind, buf)
+        _UniffiFfiConverterOptionalUInt8.write(value.key, buf)
+        _UniffiFfiConverterOptionalSequenceUInt8.write(value.data, buf)
+        _UniffiFfiConverterOptionalString.write(value.reason, buf)
+
+
+
+
+
+
 class RelayPriority(enum.Enum):
     
     NEVER = 0
@@ -8580,31 +8818,6 @@ class _UniffiFfiConverterTypeWebrtcDirectEventKind(_UniffiConverterRustBuffer):
             buf.write_i32(3)
 
 
-
-class _UniffiFfiConverterOptionalSequenceUInt8(_UniffiConverterRustBuffer):
-    @classmethod
-    def check_lower(cls, value):
-        if value is not None:
-            _UniffiFfiConverterSequenceUInt8.check_lower(value)
-
-    @classmethod
-    def write(cls, value, buf):
-        if value is None:
-            buf.write_u8(0)
-            return
-
-        buf.write_u8(1)
-        _UniffiFfiConverterSequenceUInt8.write(value, buf)
-
-    @classmethod
-    def read(cls, buf):
-        flag = buf.read_u8()
-        if flag == 0:
-            return None
-        elif flag == 1:
-            return _UniffiFfiConverterSequenceUInt8.read(buf)
-        else:
-            raise InternalError("Unexpected flag byte for optional type")
 
 @dataclass
 class WebrtcDirectEvent:
@@ -11199,6 +11412,56 @@ class _UniffiFfiConverterOptionalTypeNostrQuery(_UniffiConverterRustBuffer):
         else:
             raise InternalError("Unexpected flag byte for optional type")
 
+class _UniffiFfiConverterOptionalTypeWebrtcDirectDatagram(_UniffiConverterRustBuffer):
+    @classmethod
+    def check_lower(cls, value):
+        if value is not None:
+            _UniffiFfiConverterTypeWebrtcDirectDatagram.check_lower(value)
+
+    @classmethod
+    def write(cls, value, buf):
+        if value is None:
+            buf.write_u8(0)
+            return
+
+        buf.write_u8(1)
+        _UniffiFfiConverterTypeWebrtcDirectDatagram.write(value, buf)
+
+    @classmethod
+    def read(cls, buf):
+        flag = buf.read_u8()
+        if flag == 0:
+            return None
+        elif flag == 1:
+            return _UniffiFfiConverterTypeWebrtcDirectDatagram.read(buf)
+        else:
+            raise InternalError("Unexpected flag byte for optional type")
+
+class _UniffiFfiConverterOptionalTypeRealtimeEvent(_UniffiConverterRustBuffer):
+    @classmethod
+    def check_lower(cls, value):
+        if value is not None:
+            _UniffiFfiConverterTypeRealtimeEvent.check_lower(value)
+
+    @classmethod
+    def write(cls, value, buf):
+        if value is None:
+            buf.write_u8(0)
+            return
+
+        buf.write_u8(1)
+        _UniffiFfiConverterTypeRealtimeEvent.write(value, buf)
+
+    @classmethod
+    def read(cls, buf):
+        flag = buf.read_u8()
+        if flag == 0:
+            return None
+        elif flag == 1:
+            return _UniffiFfiConverterTypeRealtimeEvent.read(buf)
+        else:
+            raise InternalError("Unexpected flag byte for optional type")
+
 class _UniffiFfiConverterOptionalTypeReticulumMessage(_UniffiConverterRustBuffer):
     @classmethod
     def check_lower(cls, value):
@@ -11497,31 +11760,6 @@ class _UniffiFfiConverterOptionalTypeTelemetryStats(_UniffiConverterRustBuffer):
             return None
         elif flag == 1:
             return _UniffiFfiConverterTypeTelemetryStats.read(buf)
-        else:
-            raise InternalError("Unexpected flag byte for optional type")
-
-class _UniffiFfiConverterOptionalTypeWebrtcDirectDatagram(_UniffiConverterRustBuffer):
-    @classmethod
-    def check_lower(cls, value):
-        if value is not None:
-            _UniffiFfiConverterTypeWebrtcDirectDatagram.check_lower(value)
-
-    @classmethod
-    def write(cls, value, buf):
-        if value is None:
-            buf.write_u8(0)
-            return
-
-        buf.write_u8(1)
-        _UniffiFfiConverterTypeWebrtcDirectDatagram.write(value, buf)
-
-    @classmethod
-    def read(cls, buf):
-        flag = buf.read_u8()
-        if flag == 0:
-            return None
-        elif flag == 1:
-            return _UniffiFfiConverterTypeWebrtcDirectDatagram.read(buf)
         else:
             raise InternalError("Unexpected flag byte for optional type")
 
@@ -11844,6 +12082,24 @@ class OfflineProtocolProtocol(typing.Protocol):
     def process_file_chunk(self, file_id: str,chunk_index: int,total_chunks: int,file_size: int,file_name: str,file_checksum: str,data: typing.List[int]) -> None:
         raise NotImplementedError
     def protocol_lock_diagnostics(self, ) -> ProtocolLockDiagnostics:
+        raise NotImplementedError
+    def realtime_accept(self, link_id: str,local_ip: str,local_port: int) -> None:
+        raise NotImplementedError
+    def realtime_close(self, link_id: str) -> None:
+        raise NotImplementedError
+    def realtime_datagram_received(self, link_id: str,source_ip: str,source_port: int,data: typing.List[int]) -> None:
+        raise NotImplementedError
+    def realtime_next_datagram(self, link_id: str) -> typing.Optional[WebrtcDirectDatagram]:
+        raise NotImplementedError
+    def realtime_next_event(self, link_id: str) -> typing.Optional[RealtimeEvent]:
+        raise NotImplementedError
+    def realtime_open(self, peer_id: str,local_ip: str,local_port: int) -> str:
+        raise NotImplementedError
+    def realtime_send_latest(self, link_id: str,key: int,data: typing.List[int]) -> None:
+        raise NotImplementedError
+    def realtime_send_reliable(self, link_id: str,data: typing.List[int]) -> None:
+        raise NotImplementedError
+    def realtime_tick(self, link_id: str) -> typing.Optional[int]:
         raise NotImplementedError
     def receive_message(self, ) -> typing.Optional[str]:
         raise NotImplementedError
@@ -13807,6 +14063,171 @@ class OfflineProtocol(OfflineProtocolProtocol):
             *_uniffi_lowered_args,
         )
         return _uniffi_lift_return(_uniffi_ffi_result)
+    def realtime_accept(self, link_id: str,local_ip: str,local_port: int) -> None:
+        
+        _UniffiFfiConverterString.check_lower(link_id)
+
+        _UniffiFfiConverterString.check_lower(local_ip)
+
+        _UniffiFfiConverterUInt16.check_lower(local_port)
+        _uniffi_lowered_args = (
+            self._uniffi_clone_handle(),
+            _UniffiFfiConverterString.lower(link_id),
+            _UniffiFfiConverterString.lower(local_ip),
+            _UniffiFfiConverterUInt16.lower(local_port),
+        )
+        _uniffi_lift_return = lambda val: None
+        _uniffi_error_converter = _UniffiFfiConverterTypeProtocolError
+        _uniffi_ffi_result = _uniffi_rust_call_with_error(
+            _uniffi_error_converter,
+            _UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_accept,
+            *_uniffi_lowered_args,
+        )
+        return _uniffi_lift_return(_uniffi_ffi_result)
+    def realtime_close(self, link_id: str) -> None:
+        
+        _UniffiFfiConverterString.check_lower(link_id)
+        _uniffi_lowered_args = (
+            self._uniffi_clone_handle(),
+            _UniffiFfiConverterString.lower(link_id),
+        )
+        _uniffi_lift_return = lambda val: None
+        _uniffi_error_converter = None
+        _uniffi_ffi_result = _uniffi_rust_call_with_error(
+            _uniffi_error_converter,
+            _UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_close,
+            *_uniffi_lowered_args,
+        )
+        return _uniffi_lift_return(_uniffi_ffi_result)
+    def realtime_datagram_received(self, link_id: str,source_ip: str,source_port: int,data: typing.List[int]) -> None:
+        
+        _UniffiFfiConverterString.check_lower(link_id)
+
+        _UniffiFfiConverterString.check_lower(source_ip)
+
+        _UniffiFfiConverterUInt16.check_lower(source_port)
+
+        _UniffiFfiConverterSequenceUInt8.check_lower(data)
+        _uniffi_lowered_args = (
+            self._uniffi_clone_handle(),
+            _UniffiFfiConverterString.lower(link_id),
+            _UniffiFfiConverterString.lower(source_ip),
+            _UniffiFfiConverterUInt16.lower(source_port),
+            _UniffiFfiConverterSequenceUInt8.lower(data),
+        )
+        _uniffi_lift_return = lambda val: None
+        _uniffi_error_converter = _UniffiFfiConverterTypeProtocolError
+        _uniffi_ffi_result = _uniffi_rust_call_with_error(
+            _uniffi_error_converter,
+            _UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_datagram_received,
+            *_uniffi_lowered_args,
+        )
+        return _uniffi_lift_return(_uniffi_ffi_result)
+    def realtime_next_datagram(self, link_id: str) -> typing.Optional[WebrtcDirectDatagram]:
+        
+        _UniffiFfiConverterString.check_lower(link_id)
+        _uniffi_lowered_args = (
+            self._uniffi_clone_handle(),
+            _UniffiFfiConverterString.lower(link_id),
+        )
+        _uniffi_lift_return = _UniffiFfiConverterOptionalTypeWebrtcDirectDatagram.lift
+        _uniffi_error_converter = None
+        _uniffi_ffi_result = _uniffi_rust_call_with_error(
+            _uniffi_error_converter,
+            _UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_next_datagram,
+            *_uniffi_lowered_args,
+        )
+        return _uniffi_lift_return(_uniffi_ffi_result)
+    def realtime_next_event(self, link_id: str) -> typing.Optional[RealtimeEvent]:
+        
+        _UniffiFfiConverterString.check_lower(link_id)
+        _uniffi_lowered_args = (
+            self._uniffi_clone_handle(),
+            _UniffiFfiConverterString.lower(link_id),
+        )
+        _uniffi_lift_return = _UniffiFfiConverterOptionalTypeRealtimeEvent.lift
+        _uniffi_error_converter = None
+        _uniffi_ffi_result = _uniffi_rust_call_with_error(
+            _uniffi_error_converter,
+            _UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_next_event,
+            *_uniffi_lowered_args,
+        )
+        return _uniffi_lift_return(_uniffi_ffi_result)
+    def realtime_open(self, peer_id: str,local_ip: str,local_port: int) -> str:
+        
+        _UniffiFfiConverterString.check_lower(peer_id)
+
+        _UniffiFfiConverterString.check_lower(local_ip)
+
+        _UniffiFfiConverterUInt16.check_lower(local_port)
+        _uniffi_lowered_args = (
+            self._uniffi_clone_handle(),
+            _UniffiFfiConverterString.lower(peer_id),
+            _UniffiFfiConverterString.lower(local_ip),
+            _UniffiFfiConverterUInt16.lower(local_port),
+        )
+        _uniffi_lift_return = _UniffiFfiConverterString.lift
+        _uniffi_error_converter = _UniffiFfiConverterTypeProtocolError
+        _uniffi_ffi_result = _uniffi_rust_call_with_error(
+            _uniffi_error_converter,
+            _UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_open,
+            *_uniffi_lowered_args,
+        )
+        return _uniffi_lift_return(_uniffi_ffi_result)
+    def realtime_send_latest(self, link_id: str,key: int,data: typing.List[int]) -> None:
+        
+        _UniffiFfiConverterString.check_lower(link_id)
+
+        _UniffiFfiConverterUInt8.check_lower(key)
+
+        _UniffiFfiConverterSequenceUInt8.check_lower(data)
+        _uniffi_lowered_args = (
+            self._uniffi_clone_handle(),
+            _UniffiFfiConverterString.lower(link_id),
+            _UniffiFfiConverterUInt8.lower(key),
+            _UniffiFfiConverterSequenceUInt8.lower(data),
+        )
+        _uniffi_lift_return = lambda val: None
+        _uniffi_error_converter = _UniffiFfiConverterTypeProtocolError
+        _uniffi_ffi_result = _uniffi_rust_call_with_error(
+            _uniffi_error_converter,
+            _UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_send_latest,
+            *_uniffi_lowered_args,
+        )
+        return _uniffi_lift_return(_uniffi_ffi_result)
+    def realtime_send_reliable(self, link_id: str,data: typing.List[int]) -> None:
+        
+        _UniffiFfiConverterString.check_lower(link_id)
+
+        _UniffiFfiConverterSequenceUInt8.check_lower(data)
+        _uniffi_lowered_args = (
+            self._uniffi_clone_handle(),
+            _UniffiFfiConverterString.lower(link_id),
+            _UniffiFfiConverterSequenceUInt8.lower(data),
+        )
+        _uniffi_lift_return = lambda val: None
+        _uniffi_error_converter = _UniffiFfiConverterTypeProtocolError
+        _uniffi_ffi_result = _uniffi_rust_call_with_error(
+            _uniffi_error_converter,
+            _UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_send_reliable,
+            *_uniffi_lowered_args,
+        )
+        return _uniffi_lift_return(_uniffi_ffi_result)
+    def realtime_tick(self, link_id: str) -> typing.Optional[int]:
+        
+        _UniffiFfiConverterString.check_lower(link_id)
+        _uniffi_lowered_args = (
+            self._uniffi_clone_handle(),
+            _UniffiFfiConverterString.lower(link_id),
+        )
+        _uniffi_lift_return = _UniffiFfiConverterOptionalUInt32.lift
+        _uniffi_error_converter = None
+        _uniffi_ffi_result = _uniffi_rust_call_with_error(
+            _uniffi_error_converter,
+            _UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_tick,
+            *_uniffi_lowered_args,
+        )
+        return _uniffi_lift_return(_uniffi_ffi_result)
     def receive_message(self, ) -> typing.Optional[str]:
         _uniffi_lowered_args = (
             self._uniffi_clone_handle(),
@@ -15178,6 +15599,7 @@ __all__ = [
     "InternalError",
     "OverflowPolicy",
     "MessagePriority",
+    "RealtimeEventKind",
     "RelayPriority",
     "ContentType",
     "SubscriptionMode",
@@ -15232,6 +15654,7 @@ __all__ = [
     "PeerDevice",
     "ProtocolConfig",
     "ProtocolLockDiagnostics",
+    "RealtimeEvent",
     "RelayConfig",
     "RetryConfig",
     "ReliabilityConfig",

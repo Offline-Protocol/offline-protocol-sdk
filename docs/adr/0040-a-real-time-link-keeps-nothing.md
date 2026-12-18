@@ -202,7 +202,17 @@ None is from a radio.
   5% loss, 75 ms each way made up to 2,273 packets a second and 125 ms up to
   3,456. Fewer values go further: at 125 a second and 5% loss, a 200 ms round
   trip stayed under 420. One Wi-Fi network is a few milliseconds.
-- The platform owns the UDP socket and the clock, as for ADR 0039.
+- The platform owns the UDP socket and the clock, as for ADR 0039. Python has
+  a driver. The other bindings have the calls and no driver yet.
+- The descriptions travel as `__REALTIME__` frames, under the fast link's
+  rules: sealed, sent once over a live direct link, never queued. Opening a
+  link therefore needs the peer to be in direct reach already.
+- A link's traffic never takes the engine's lock, which may be held while a
+  message is saved. The engine passes setup frames out through a queue with
+  its own lock. Routing traffic through the engine would put the save back in
+  the pointer's way.
+- The capability is entry 2 of `link_versions`, and a library built without
+  WebRTC does not advertise it.
 - The cost grows with the group. When every member links to every other, *n*
   members hold *n(n - 1)/2* links, and each sends a copy of every value to
   each peer. One member that links to all and passes values on needs only

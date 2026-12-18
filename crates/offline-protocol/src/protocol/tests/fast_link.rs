@@ -16,11 +16,11 @@ use crate::protocol::tests::{create_test_config_for_user, id};
 use crate::protocol::{OfflineProtocol, SessionState, TestProtocolStateStorage};
 use crate::{Error, Event};
 
-struct Node {
-    protocol: OfflineProtocol,
-    transport: MockTransport,
-    address: String,
-    events: Arc<Mutex<Vec<Event>>>,
+pub(super) struct Node {
+    pub(super) protocol: OfflineProtocol,
+    pub(super) transport: MockTransport,
+    pub(super) address: String,
+    pub(super) events: Arc<Mutex<Vec<Event>>>,
 }
 
 impl Node {
@@ -54,13 +54,13 @@ impl Node {
         }
     }
 
-    fn take_sent(&self) -> Vec<Message> {
+    pub(super) fn take_sent(&self) -> Vec<Message> {
         let sent = self.transport.sent_messages();
         self.transport.clear_sent_messages();
         sent
     }
 
-    fn deliver(&mut self, frames: Vec<Message>) {
+    pub(super) fn deliver(&mut self, frames: Vec<Message>) {
         for frame in frames {
             self.transport.queue_message(frame);
         }
@@ -86,7 +86,7 @@ impl Node {
 /// Two engines with a confirmed session, a live Bluetooth link between them,
 /// and the fast-link capability recorded on both sides. `alice` can host and
 /// join, as an Android phone can; `bob` can only join, as an iPhone.
-fn pair() -> (Node, Node) {
+pub(super) fn pair() -> (Node, Node) {
     let mut alice = Node::new("alice");
     let mut bob = Node::new("bob");
     let bob_kp = {

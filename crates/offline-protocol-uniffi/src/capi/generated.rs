@@ -2382,6 +2382,66 @@ impl Codec for Vec<crate::WebrtcDirectEvent> {
     }
 }
 
+impl Codec for crate::RealtimeEventKind {
+    fn decode(value: &Value, at: &str) -> Decoded<Self> {
+        match value.as_str() {
+            Some("Open") => Ok(Self::Open),
+            Some("Latest") => Ok(Self::Latest),
+            Some("Reliable") => Ok(Self::Reliable),
+            Some("Ended") => Ok(Self::Ended),
+            _ => Err(variant_error(at, "RealtimeEventKind", &["Open", "Latest", "Reliable", "Ended"])),
+        }
+    }
+    fn encode(&self) -> Value {
+        Value::from(match self {
+            Self::Open => "Open",
+            Self::Latest => "Latest",
+            Self::Reliable => "Reliable",
+            Self::Ended => "Ended",
+        })
+    }
+}
+
+impl Codec for Vec<crate::RealtimeEventKind> {
+    fn decode(value: &Value, at: &str) -> Decoded<Self> {
+        decode_array(value, at)
+    }
+    fn encode(&self) -> Value {
+        encode_array(self)
+    }
+}
+
+impl Codec for crate::RealtimeEvent {
+    fn decode(value: &Value, at: &str) -> Decoded<Self> {
+        let mut f = Fields::new(value, at, "RealtimeEvent")?;
+        let out = Self {
+            kind: f.take("kind")?,
+            key: f.take("key")?,
+            data: f.take("data")?,
+            reason: f.take("reason")?,
+        };
+        f.finish()?;
+        Ok(out)
+    }
+    fn encode(&self) -> Value {
+        object(vec![
+            ("kind", self.kind.encode()),
+            ("key", self.key.encode()),
+            ("data", self.data.encode()),
+            ("reason", self.reason.encode()),
+        ])
+    }
+}
+
+impl Codec for Vec<crate::RealtimeEvent> {
+    fn decode(value: &Value, at: &str) -> Decoded<Self> {
+        decode_array(value, at)
+    }
+    fn encode(&self) -> Value {
+        encode_array(self)
+    }
+}
+
 impl Codec for crate::GatewayAddressDeclaration {
     fn decode(value: &Value, at: &str) -> Decoded<Self> {
         let mut f = Fields::new(value, at, "GatewayAddressDeclaration")?;
@@ -2963,6 +3023,70 @@ pub fn call_engine(target: &crate::OfflineProtocol, method: &str, mut args: Fiel
         "webrtc_direct_tick" => {
             args.finish()?;
             let result = target.webrtc_direct_tick();
+            Ok(result.encode())
+        }
+        "realtime_open" => {
+            let arg_peer_id = args.take("peer_id")?;
+            let arg_local_ip = args.take("local_ip")?;
+            let arg_local_port = args.take("local_port")?;
+            args.finish()?;
+            let result = target.realtime_open(arg_peer_id, arg_local_ip, arg_local_port)?;
+            Ok(result.encode())
+        }
+        "realtime_accept" => {
+            let arg_link_id = args.take("link_id")?;
+            let arg_local_ip = args.take("local_ip")?;
+            let arg_local_port = args.take("local_port")?;
+            args.finish()?;
+            target.realtime_accept(arg_link_id, arg_local_ip, arg_local_port)?;
+            Ok(Value::Null)
+        }
+        "realtime_close" => {
+            let arg_link_id = args.take("link_id")?;
+            args.finish()?;
+            target.realtime_close(arg_link_id);
+            Ok(Value::Null)
+        }
+        "realtime_send_latest" => {
+            let arg_link_id = args.take("link_id")?;
+            let arg_key = args.take("key")?;
+            let arg_data = args.take("data")?;
+            args.finish()?;
+            target.realtime_send_latest(arg_link_id, arg_key, arg_data)?;
+            Ok(Value::Null)
+        }
+        "realtime_send_reliable" => {
+            let arg_link_id = args.take("link_id")?;
+            let arg_data = args.take("data")?;
+            args.finish()?;
+            target.realtime_send_reliable(arg_link_id, arg_data)?;
+            Ok(Value::Null)
+        }
+        "realtime_datagram_received" => {
+            let arg_link_id = args.take("link_id")?;
+            let arg_source_ip = args.take("source_ip")?;
+            let arg_source_port = args.take("source_port")?;
+            let arg_data = args.take("data")?;
+            args.finish()?;
+            target.realtime_datagram_received(arg_link_id, arg_source_ip, arg_source_port, arg_data)?;
+            Ok(Value::Null)
+        }
+        "realtime_next_datagram" => {
+            let arg_link_id = args.take("link_id")?;
+            args.finish()?;
+            let result = target.realtime_next_datagram(arg_link_id);
+            Ok(result.encode())
+        }
+        "realtime_next_event" => {
+            let arg_link_id = args.take("link_id")?;
+            args.finish()?;
+            let result = target.realtime_next_event(arg_link_id);
+            Ok(result.encode())
+        }
+        "realtime_tick" => {
+            let arg_link_id = args.take("link_id")?;
+            args.finish()?;
+            let result = target.realtime_tick(arg_link_id);
             Ok(result.encode())
         }
         "reticulum_status_changed" => {

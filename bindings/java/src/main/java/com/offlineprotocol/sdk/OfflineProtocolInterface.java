@@ -122,6 +122,15 @@ public interface OfflineProtocolInterface {
     public void process() throws ProtocolException;
     public void processFileChunk(java.lang.String fileId, int chunkIndex, int totalChunks, long fileSize, java.lang.String fileName, java.lang.String fileChecksum, java.util.List<java.lang.Byte> data) throws ProtocolException;
     public ProtocolLockDiagnostics protocolLockDiagnostics();
+    public void realtimeAccept(java.lang.String linkId, java.lang.String localIp, short localPort) throws ProtocolException;
+    public void realtimeClose(java.lang.String linkId);
+    public void realtimeDatagramReceived(java.lang.String linkId, java.lang.String sourceIp, short sourcePort, java.util.List<java.lang.Byte> data) throws ProtocolException;
+    public WebrtcDirectDatagram realtimeNextDatagram(java.lang.String linkId);
+    public RealtimeEvent realtimeNextEvent(java.lang.String linkId);
+    public java.lang.String realtimeOpen(java.lang.String peerId, java.lang.String localIp, short localPort) throws ProtocolException;
+    public void realtimeSendLatest(java.lang.String linkId, byte key, java.util.List<java.lang.Byte> data) throws ProtocolException;
+    public void realtimeSendReliable(java.lang.String linkId, java.util.List<java.lang.Byte> data) throws ProtocolException;
+    public java.lang.Integer realtimeTick(java.lang.String linkId);
     public java.lang.String receiveMessage();
     public java.lang.String rejectConnectionRequest(java.lang.String recipient) throws ProtocolException;
     public boolean rekeySession(java.lang.String peerId) throws ProtocolException;

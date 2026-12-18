@@ -340,6 +340,15 @@ pub const ACK_COALESCED_V1: u8 = 2;
 /// [`prefixes::FAST_LINK`]: crate::prefixes::FAST_LINK
 pub const FAST_LINK_V1: u8 = 1;
 
+/// Real-time link version advertised in [`KeyPackagePayload::link_versions`]:
+/// the sender runs real-time links and routes the `offer`, `answer` and
+/// `close` frames it finds inside a decrypted 1:1 MLS plaintext under
+/// [`prefixes::REALTIME`] (ADR 0040). Unlike [`FAST_LINK_V1`] it depends on
+/// the build: a library without WebRTC does not advertise it.
+///
+/// [`prefixes::REALTIME`]: crate::prefixes::REALTIME
+pub const REALTIME_V1: u8 = 2;
+
 /// The conformance vectors for the key package payload.
 ///
 /// The chapter these pin is `docs/spec/capability-negotiation.md`, and they pin

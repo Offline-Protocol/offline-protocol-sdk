@@ -305,6 +305,12 @@ fn scrub_in_place(event: &mut Event, scrubber: &Scrubber) {
             reason: _,
         } => {}
         // The link id is random per link and names nobody.
+        Event::RealtimeLinkOffered {
+            peer_id,
+            link_id: _,
+        } => {
+            hash_string(peer_id, scrubber);
+        }
         Event::FastLinkChanged {
             peer_id,
             link_id: _,
@@ -952,6 +958,7 @@ fn event_variant_exhaustiveness_ward(e: &Event) {
         | Event::MessageDecryptionFailed { .. }
         | Event::TransportSwitched { .. }
         | Event::FastLinkChanged { .. }
+        | Event::RealtimeLinkOffered { .. }
         | Event::RelayPromoted { .. }
         | Event::RelayDemoted { .. }
         | Event::NeighborDiscovered { .. }

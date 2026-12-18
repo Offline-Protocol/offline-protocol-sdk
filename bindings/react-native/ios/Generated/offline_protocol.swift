@@ -1765,6 +1765,24 @@ public protocol OfflineProtocolProtocol: AnyObject, Sendable {
     
     func protocolLockDiagnostics()  -> ProtocolLockDiagnostics
     
+    func realtimeAccept(linkId: String, localIp: String, localPort: UInt16) throws 
+    
+    func realtimeClose(linkId: String) 
+    
+    func realtimeDatagramReceived(linkId: String, sourceIp: String, sourcePort: UInt16, data: [UInt8]) throws 
+    
+    func realtimeNextDatagram(linkId: String)  -> WebrtcDirectDatagram?
+    
+    func realtimeNextEvent(linkId: String)  -> RealtimeEvent?
+    
+    func realtimeOpen(peerId: String, localIp: String, localPort: UInt16) throws  -> String
+    
+    func realtimeSendLatest(linkId: String, key: UInt8, data: [UInt8]) throws 
+    
+    func realtimeSendReliable(linkId: String, data: [UInt8]) throws 
+    
+    func realtimeTick(linkId: String)  -> UInt32?
+    
     func receiveMessage()  -> String?
     
     func rejectConnectionRequest(recipient: String) throws  -> String
@@ -3126,6 +3144,101 @@ open func protocolLockDiagnostics() -> ProtocolLockDiagnostics  {
         uniffiCallStatus in
     uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_protocol_lock_diagnostics(
             self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+open func realtimeAccept(linkId: String, localIp: String, localPort: UInt16)throws   {try rustCallWithError(FfiConverterTypeProtocolError_lift) {
+        uniffiCallStatus in
+    uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_accept(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(linkId),
+        FfiConverterString.lower(localIp),
+        FfiConverterUInt16.lower(localPort),uniffiCallStatus
+    )
+}
+}
+    
+open func realtimeClose(linkId: String)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_close(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(linkId),uniffiCallStatus
+    )
+}
+}
+    
+open func realtimeDatagramReceived(linkId: String, sourceIp: String, sourcePort: UInt16, data: [UInt8])throws   {try rustCallWithError(FfiConverterTypeProtocolError_lift) {
+        uniffiCallStatus in
+    uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_datagram_received(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(linkId),
+        FfiConverterString.lower(sourceIp),
+        FfiConverterUInt16.lower(sourcePort),
+        FfiConverterSequenceUInt8.lower(data),uniffiCallStatus
+    )
+}
+}
+    
+open func realtimeNextDatagram(linkId: String) -> WebrtcDirectDatagram?  {
+    return try!  FfiConverterOptionTypeWebrtcDirectDatagram.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_next_datagram(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(linkId),uniffiCallStatus
+    )
+})
+}
+    
+open func realtimeNextEvent(linkId: String) -> RealtimeEvent?  {
+    return try!  FfiConverterOptionTypeRealtimeEvent.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_next_event(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(linkId),uniffiCallStatus
+    )
+})
+}
+    
+open func realtimeOpen(peerId: String, localIp: String, localPort: UInt16)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeProtocolError_lift) {
+        uniffiCallStatus in
+    uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_open(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(peerId),
+        FfiConverterString.lower(localIp),
+        FfiConverterUInt16.lower(localPort),uniffiCallStatus
+    )
+})
+}
+    
+open func realtimeSendLatest(linkId: String, key: UInt8, data: [UInt8])throws   {try rustCallWithError(FfiConverterTypeProtocolError_lift) {
+        uniffiCallStatus in
+    uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_send_latest(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(linkId),
+        FfiConverterUInt8.lower(key),
+        FfiConverterSequenceUInt8.lower(data),uniffiCallStatus
+    )
+}
+}
+    
+open func realtimeSendReliable(linkId: String, data: [UInt8])throws   {try rustCallWithError(FfiConverterTypeProtocolError_lift) {
+        uniffiCallStatus in
+    uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_send_reliable(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(linkId),
+        FfiConverterSequenceUInt8.lower(data),uniffiCallStatus
+    )
+}
+}
+    
+open func realtimeTick(linkId: String) -> UInt32?  {
+    return try!  FfiConverterOptionUInt32.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_realtime_tick(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(linkId),uniffiCallStatus
     )
 })
 }
@@ -6654,6 +6767,68 @@ public func FfiConverterTypeProtocolLockDiagnostics_lower(_ value: ProtocolLockD
 }
 
 
+public struct RealtimeEvent: Equatable, Hashable {
+    public var kind: RealtimeEventKind
+    public var key: UInt8?
+    public var data: [UInt8]?
+    public var reason: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(kind: RealtimeEventKind, key: UInt8?, data: [UInt8]?, reason: String?) {
+        self.kind = kind
+        self.key = key
+        self.data = data
+        self.reason = reason
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension RealtimeEvent: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeRealtimeEvent: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> RealtimeEvent {
+        return
+            try RealtimeEvent(
+                kind: FfiConverterTypeRealtimeEventKind.read(from: &buf), 
+                key: FfiConverterOptionUInt8.read(from: &buf), 
+                data: FfiConverterOptionSequenceUInt8.read(from: &buf), 
+                reason: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: RealtimeEvent, into buf: inout [UInt8]) {
+        FfiConverterTypeRealtimeEventKind.write(value.kind, into: &buf)
+        FfiConverterOptionUInt8.write(value.key, into: &buf)
+        FfiConverterOptionSequenceUInt8.write(value.data, into: &buf)
+        FfiConverterOptionString.write(value.reason, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRealtimeEvent_lift(_ buf: RustBuffer) throws -> RealtimeEvent {
+    return try FfiConverterTypeRealtimeEvent.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRealtimeEvent_lower(_ value: RealtimeEvent) -> RustBuffer {
+    return FfiConverterTypeRealtimeEvent.lower(value)
+}
+
+
 public struct RelayConfig: Equatable, Hashable {
     public var minBatteryForRelay: UInt8
     public var allowRelay: Bool
@@ -8957,6 +9132,86 @@ public func FfiConverterTypeProtocolState_lift(_ buf: RustBuffer) throws -> Prot
 #endif
 public func FfiConverterTypeProtocolState_lower(_ value: ProtocolState) -> RustBuffer {
     return FfiConverterTypeProtocolState.lower(value)
+}
+
+
+
+
+public enum RealtimeEventKind: Equatable, Hashable {
+    
+    case `open`
+    case latest
+    case reliable
+    case ended
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension RealtimeEventKind: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeRealtimeEventKind: FfiConverterRustBuffer {
+    typealias SwiftType = RealtimeEventKind
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> RealtimeEventKind {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .`open`
+        
+        case 2: return .latest
+        
+        case 3: return .reliable
+        
+        case 4: return .ended
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: RealtimeEventKind, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .`open`:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .latest:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .reliable:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .ended:
+            writeInt(&buf, Int32(4))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRealtimeEventKind_lift(_ buf: RustBuffer) throws -> RealtimeEventKind {
+    return try FfiConverterTypeRealtimeEventKind.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRealtimeEventKind_lower(_ value: RealtimeEventKind) -> RustBuffer {
+    return FfiConverterTypeRealtimeEventKind.lower(value)
 }
 
 
@@ -11293,6 +11548,30 @@ fileprivate struct FfiConverterOptionTypeNostrQuery: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeRealtimeEvent: FfiConverterRustBuffer {
+    typealias SwiftType = RealtimeEvent?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeRealtimeEvent.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeRealtimeEvent.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeReplyContext: FfiConverterRustBuffer {
     typealias SwiftType = ReplyContext?
 
@@ -12362,6 +12641,33 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_protocol_lock_diagnostics() != 63421) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_accept() != 16626) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_close() != 63674) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_datagram_received() != 13754) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_next_datagram() != 4495) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_next_event() != 57547) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_open() != 7449) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_send_latest() != 39263) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_send_reliable() != 35026) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_realtime_tick() != 23832) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_receive_message() != 24572) {

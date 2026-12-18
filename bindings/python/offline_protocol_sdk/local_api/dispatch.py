@@ -275,6 +275,18 @@ PLATFORM: frozenset[str] = frozenset(
         "webrtc_direct_send",
         "webrtc_direct_close_stream",
         "webrtc_direct_tick",
+        # real-time links (ADR 0040): the process that owns each link's UDP
+        # socket drives it, and 125 values a second are not for a local HTTP
+        # API
+        "realtime_open",
+        "realtime_accept",
+        "realtime_close",
+        "realtime_send_latest",
+        "realtime_send_reliable",
+        "realtime_datagram_received",
+        "realtime_next_datagram",
+        "realtime_next_event",
+        "realtime_tick",
         # gateway client
         "reticulum_status_changed",
         "reticulum_message_received",

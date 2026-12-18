@@ -87,7 +87,7 @@ mechanisms below and breaks one of these is not a conforming server.
   definition has two kinds of method: what an application calls, and what
   the platform layer that drives a radio, a relay socket or the run loop
   calls. The second kind (every `ble_*`, `internet_*`, `wifi_direct_*`,
-  `webrtc_direct_*`, `reticulum_*` and `nostr_*` operation, every callback
+  `webrtc_direct_*`, `realtime_*`, `reticulum_*` and `nostr_*` operation, every callback
   installer, the lifecycle, the storage attach, the telemetry pipe and the
   host feeds) is the server's own and is not reachable from a client under
   any name. A client that could inject an inbound frame or announce a peer
@@ -571,6 +571,7 @@ this chapter asserts it.
 | `internet_status_changed`, `internet_message_received`, `internet_get_next_message`, `internet_confirm_sent`, `internet_send_failed`, `internet_send_failed_with_reason`, `internet_peer_presence`, `internet_presence_watchlist`, `internet_relay_capabilities`, `internet_group_report_received`, `internet_address_declared`, `internet_address_declaration_refused` | The relay client's feed and drain, including the dedicated entry points the threat model's boundary 2 requires |
 | `wifi_direct_status_changed`, `wifi_direct_message_received`, `wifi_direct_get_next_message`, `wifi_direct_peer_connected`, `wifi_direct_peer_disconnected`, `wifi_direct_set_fast_link_roles`, `wifi_direct_next_fast_link_directive`, `wifi_direct_fast_link_hosting`, `wifi_direct_fast_link_ended` | The peer-stream driver's feed and drain, and the networks it brings up or joins for a fast link, whose directives carry a passphrase |
 | `webrtc_direct_open`, `webrtc_direct_close`, `webrtc_direct_datagram_received`, `webrtc_direct_next_datagram`, `webrtc_direct_next_event`, `webrtc_direct_send`, `webrtc_direct_close_stream`, `webrtc_direct_tick` | The WebRTC Direct listener's socket feed and drain ([ADR 0039](../adr/0039-a-browser-dials-a-native-device-from-a-code.md)), driven by the process that owns the UDP socket and the peer-stream driver its streams feed. Its dial code carries the listener's ICE password, which admits a dial |
+| `realtime_open`, `realtime_accept`, `realtime_close`, `realtime_send_latest`, `realtime_send_reliable`, `realtime_datagram_received`, `realtime_next_datagram`, `realtime_next_event`, `realtime_tick` | Real-time links ([ADR 0040](../adr/0040-a-real-time-link-keeps-nothing.md)), driven by the process that owns each link's UDP socket |
 | `reticulum_status_changed`, `reticulum_message_received`, `reticulum_get_next_message`, `reticulum_confirm_sent`, `reticulum_send_failed`, `reticulum_send_failed_with_reason`, `reticulum_address_declared`, `reticulum_address_declaration_refused`, `reticulum_gateway_capabilities`, `reticulum_peer_presence`, `reticulum_presence_watchlist` | The gateway client's feed and drain |
 | `nostr_status_changed`, `nostr_message_received`, `nostr_message_received_at`, `nostr_get_next_message`, `nostr_confirm_sent`, `nostr_send_failed`, `nostr_send_failed_with_reason`, `nostr_get_public_key`, `nostr_get_subscription_filter`, `nostr_get_next_query`, `nostr_query_event_received`, `nostr_query_completed` | The Nostr client's feed and drain |
 | `update_transport_metrics`, `remove_transport`, `set_battery_level`, `set_battery_state` | Facts about the host that only the host process knows |
@@ -671,6 +672,7 @@ and is the one a client is written against.
 | `message_decryption_failed` | `message_id`, `sender`, `code <DecryptionFailureCode>`, `reason`, `sealed_at_ms #?`, `session_established_at_ms #?` | `all` |
 | `transport_switched` | `from?`, `to`, `reason` | `all` |
 | `fast_link_changed` | `peer_id`, `link_id`, `role`, `state`, `reason?` | `all` |
+| `realtime_link_offered` | `peer_id`, `link_id` | `all` |
 | `relay_promoted` | `connection_count #`, `battery_level #?` | `all` |
 | `relay_demoted` | `reason` | `all` |
 | `neighbor_discovered` | `peer_id`, `transport`, `rssi #?` | `all` |

@@ -19,6 +19,7 @@ mod observability;
 mod pending_queue;
 mod prefixes;
 pub(crate) mod reachability;
+mod realtime;
 mod receive;
 mod security;
 mod send;
@@ -449,6 +450,14 @@ pub struct OfflineProtocol {
     ///
     /// [`FAST_LINK_V1`]: offline_protocol_sealed::FAST_LINK_V1
     pub(crate) peer_fast_link: std::collections::HashSet<String>,
+
+    /// Peers that run real-time links (`REALTIME_V1` in `link_versions`, ADR
+    /// 0040). Same lifecycle as `peer_fast_link`.
+    pub(crate) peer_realtime: std::collections::HashSet<String>,
+
+    /// Whether this build runs real-time links, and where their signals go.
+    pub(crate) realtime_enabled: bool,
+    pub(crate) realtime_inbox: crate::realtime::RealtimeInbox,
 
     /// The fast link in progress, if any, and what it has queued for the
     /// peer, the platform and the application (ADR 0038). Memory only: a
@@ -1359,6 +1368,9 @@ impl OfflineProtocol {
             peer_undecryptable_ack: std::collections::HashSet::new(),
             peer_coalesced_ack: std::collections::HashSet::new(),
             peer_fast_link: std::collections::HashSet::new(),
+            peer_realtime: std::collections::HashSet::new(),
+            realtime_enabled: false,
+            realtime_inbox: crate::realtime::RealtimeInbox::default(),
             fast_links: crate::fast_link::FastLinks::default(),
             draining_pending_decryption: false,
             coalesced_acks_out: HashMap::new(),
@@ -1582,6 +1594,7 @@ impl OfflineProtocol {
         let previous_peer_undecryptable_ack = self.peer_undecryptable_ack.clone();
         let previous_peer_coalesced_ack = self.peer_coalesced_ack.clone();
         let previous_peer_fast_link = self.peer_fast_link.clone();
+        let previous_peer_realtime = self.peer_realtime.clone();
         // Snapshotted with its siblings so a failed re-initialize restores it
         // too. It is a ratchet, so the direction that matters is that a
         // rollback must not *lose* it: a peer we hold to the newer payload has
@@ -1760,6 +1773,7 @@ impl OfflineProtocol {
             self.peer_undecryptable_ack = previous_peer_undecryptable_ack;
             self.peer_coalesced_ack = previous_peer_coalesced_ack;
             self.peer_fast_link = previous_peer_fast_link;
+            self.peer_realtime = previous_peer_realtime;
             self.control_freshness_peers = previous_control_freshness_peers;
             self.control_reset_watermark = previous_control_reset_watermark;
             self.peer_rich_payload = previous_peer_rich_payload;
@@ -3808,6 +3822,12 @@ impl OfflineProtocol {
         // acted on: acting on it would teach a sender that a plaintext offer
         // works. Never surfaced either, since it is not application text.
         if content.starts_with(internal_prefixes::FAST_LINK) {
+            return Some(InternalMessageResult::Consumed);
+        }
+
+        // A real-time frame (ADR 0040), on the same terms: a description that
+        // did not arrive sealed names a certificate nobody vouched for.
+        if content.starts_with(internal_prefixes::REALTIME) {
             return Some(InternalMessageResult::Consumed);
         }
 
