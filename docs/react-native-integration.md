@@ -393,7 +393,7 @@ await services.subscribeService(providerAddress, 'home.v1', 'rooms/*', 'latest',
 A user's phone and tablet are two addresses. Linking puts them in one
 *personal space*, a group only that user's devices join, and any document in
 it reaches every linked device ([device linking](spec/device-linking.md),
-[ADR 0041](adr/0041-a-personal-space-links-one-users-devices.md)). The device
+[ADR 0042](adr/0042-a-personal-space-links-one-users-devices.md)). The device
 the user already has shows a one-time code; the new device consumes it.
 
 ```ts

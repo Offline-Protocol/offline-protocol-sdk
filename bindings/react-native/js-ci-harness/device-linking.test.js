@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Device linking (ADR 0041) through the JS SDK (`src/index.ts`): each method
+ * Device linking (ADR 0042) through the JS SDK (`src/index.ts`): each method
  * reaches the native method of the same name with the argument shape the
  * shared bridges read (`ttlSecs` nested in an options map, which Android's
  * `@ReactMethod` needs because it has no nullable number), and the one

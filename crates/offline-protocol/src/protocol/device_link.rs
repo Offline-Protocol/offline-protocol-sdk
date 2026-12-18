@@ -1,4 +1,4 @@
-//! Device linking: one user's devices in one personal space (ADR 0040).
+//! Device linking: one user's devices in one personal space (ADR 0042).
 //!
 //! Every install has its own identity and address, and nothing in the
 //! protocol says that two of them belong to one person. A personal space is

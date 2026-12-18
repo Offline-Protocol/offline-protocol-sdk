@@ -311,7 +311,7 @@ export class OfflineNode extends EventTarget {
   /** The group's members and epoch, or null for a group this device does not hold. */
   groupInfo(groupId: string): Promise<GroupInfo | null>;
   /**
-   * Creates this device's personal space (ADR 0041), or resolves with the
+   * Creates this device's personal space (ADR 0042), or resolves with the
    * one it has: a group only this user's devices join, whose id is a data
    * space on every one of them. Abandons a link attempt this device is
    * waiting on.

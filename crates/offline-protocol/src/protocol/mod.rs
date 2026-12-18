@@ -1084,7 +1084,7 @@ pub struct OfflineProtocol {
     pub(crate) group_mesh: crate::group_mesh::GroupMeshState,
 
     /// This device's personal space and the link codes and attempts around
-    /// it (ADR 0040). The record half is persisted under
+    /// it (ADR 0042). The record half is persisted under
     /// `storage_keys::PERSONAL_SPACE`; the codes are memory only.
     pub(crate) device_link: device_link::DeviceLinkState,
 
@@ -2377,7 +2377,7 @@ impl OfflineProtocol {
             }
         }
 
-        // The personal space is the one group space swept here (ADR 0040).
+        // The personal space is the one group space swept here (ADR 0042).
         // It has a handful of members, all of them this user's devices, so
         // the sweep costs a few offers; without it a device that returns
         // after the outbox gave up on its frames stays stale until somebody
@@ -2679,7 +2679,7 @@ impl OfflineProtocol {
         self.rearm_welcome_for_peer(peer_id, "peer_rediscovered");
 
         // A device removed from the personal space that may have missed the
-        // notice is told again now that it is in front of us (ADR 0040).
+        // notice is told again now that it is in front of us (ADR 0042).
         self.renotify_unlinked_device(peer_id);
 
         // Offer document versions while the peer is in front of us. This has

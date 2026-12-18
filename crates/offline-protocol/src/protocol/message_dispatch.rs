@@ -2018,7 +2018,7 @@ impl OfflineProtocol {
 
     /// Handles a connection request message.
     ///
-    /// A request carrying a device link proof (ADR 0040) is the device
+    /// A request carrying a device link proof (ADR 0042) is the device
     /// linking path's, not the application's: it is judged there and never
     /// surfaces as `connection_request_received`, because the application
     /// asked to link a device, not to be asked about a contact.
@@ -2075,7 +2075,7 @@ impl OfflineProtocol {
 
     /// Handles a connection rejected message.
     ///
-    /// A rejection naming a device link request (ADR 0040) answers that
+    /// A rejection naming a device link request (ADR 0042) answers that
     /// request alone: it settles no contact request and is never reported
     /// as `connection_rejected`. Anything after the prefix that does not
     /// parse is read as an ordinary rejection, as every build before the

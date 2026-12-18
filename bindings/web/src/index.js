@@ -367,7 +367,7 @@ export class OfflineNode extends EventTarget {
     return this.#call("groupInfo", { groupId });
   }
 
-  // Device linking (ADR 0041, W18). A personal space is a group only this
+  // Device linking (ADR 0042, W18). A personal space is a group only this
   // user's devices join; its id is a data space on every one of them.
 
   /// Creates this device's personal space, or resolves with the one it has.

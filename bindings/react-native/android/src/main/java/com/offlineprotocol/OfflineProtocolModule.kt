@@ -1610,7 +1610,7 @@ class OfflineProtocolModule(reactContext: ReactApplicationContext) :
         ProtocolEngineHostBridgeReactNative.closeFastLink(this, peerId, promise)
     }
 
-    // Device linking (ADR 0041)
+    // Device linking (ADR 0042)
 
     @ReactMethod
     fun createPersonalSpace(promise: Promise) {

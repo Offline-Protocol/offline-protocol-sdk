@@ -454,7 +454,7 @@ RCT_EXTERN_METHOD(closeFastLink:(NSString *)peerId
                   resolver:(RCTPromiseResolveBlock)resolve
                   rejecter:(RCTPromiseRejectBlock)reject)
 
-// Device linking (ADR 0041)
+// Device linking (ADR 0042)
 RCT_EXTERN_METHOD(createPersonalSpace:(RCTPromiseResolveBlock)resolve
                   rejecter:(RCTPromiseRejectBlock)reject)
 

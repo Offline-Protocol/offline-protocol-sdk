@@ -330,7 +330,7 @@ const handlers = {
     const info = engine.groupInfo(groupId);
     return info === undefined ? null : JSON.parse(info);
   },
-  // Device linking (ADR 0041, W18). Codes live in the engine in this worker
+  // Device linking (ADR 0042, W18). Codes live in the engine in this worker
   // only: ending the worker revokes every code it issued.
   createPersonalSpace() {
     return engine.createPersonalSpace();

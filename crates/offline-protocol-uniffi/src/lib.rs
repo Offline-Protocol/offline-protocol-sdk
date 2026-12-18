@@ -7933,7 +7933,7 @@ impl OfflineProtocol {
     }
 
     /// Create this device's personal space, or return the one it has
-    /// (ADR 0040). Abandons any link attempt this device is waiting on.
+    /// (ADR 0042). Abandons any link attempt this device is waiting on.
     pub fn create_personal_space(&self) -> Result<String, ProtocolError> {
         let mut guard = self.lock_inner()?;
         guard.create_personal_space().map_err(ProtocolError::from)
@@ -20292,7 +20292,7 @@ mod tests {
             "subscribeService",
             "unsubscribeService",
             "requestFastLink",
-            // Device linking (ADR 0041): new surface, typed from the start so
+            // Device linking (ADR 0042): new surface, typed from the start so
             // an app can tell a send that failed (`SendFailed`, retryable)
             // from a state that forbids the call (`InvalidState`).
             "createDeviceLinkCode",

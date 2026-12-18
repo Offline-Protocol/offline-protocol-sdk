@@ -1,4 +1,4 @@
-//! Device linking (ADR 0040), end to end over the real paths.
+//! Device linking (ADR 0042), end to end over the real paths.
 //!
 //! Every frame here is produced by the engine, carried by a transport and
 //! dispatched by the engine: the link request through the signature gate

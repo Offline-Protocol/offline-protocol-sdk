@@ -10,7 +10,7 @@ import org.junit.Test
  * beside the other arguments from Flutter and nested in `options` from React
  * Native, as a Double from either. A value that is not a whole 32-bit
  * unsigned number is refused by name, never narrowed into a lifetime the
- * application did not ask for (ADR 0041).
+ * application did not ask for (ADR 0042).
  */
 class DeviceLinkTtlTest {
     private fun ttl(map: Map<String, Any?>) = ProtocolEngineHostBridge.deviceLinkTtl(map)

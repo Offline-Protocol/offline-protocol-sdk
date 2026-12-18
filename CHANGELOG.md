@@ -38,7 +38,7 @@ Questions about a release, or about upgrading to one? Ask in the
     like the other reserved prefixes.
 
 - **One user's devices can share documents: device linking**
-  ([ADR 0040](docs/adr/0040-a-personal-space-links-one-users-devices.md),
+  ([ADR 0042](docs/adr/0042-a-personal-space-links-one-users-devices.md),
   [spec](docs/spec/device-linking.md)). A device creates its *personal
   space*, an MLS group that holds only the user's own devices, with
   `create_personal_space()`, and shows a one-time code from
@@ -52,7 +52,7 @@ Questions about a release, or about upgrading to one? Ask in the
   expires (600 s by default, 30 to 3600 s), admits one device, and is revoked
   by a restart of the device that issued it; whoever presents it first is
   admitted
-  ([R36](docs/security/threat-model.md#r36-a-device-link-code-admits-whoever-presents-it-first)),
+  ([R37](docs/security/threat-model.md#r37-a-device-link-code-admits-whoever-presents-it-first)),
   so issue one only when the user asks and never log it. Every linked device
   can link and unlink others. The personal space is the one group space
   swept for documents at start-up. Known limits: snapshots over 32 KiB and

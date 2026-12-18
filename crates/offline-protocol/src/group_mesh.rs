@@ -756,7 +756,7 @@ pub(crate) struct GroupMlsWelcomePayload {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) created_by: Option<String>,
     /// The link attempt this Welcome answers, when it admits a device to the
-    /// inviter's personal space (ADR 0040): 32 lowercase hex digits both
+    /// inviter's personal space (ADR 0042): 32 lowercase hex digits both
     /// ends derive from the link code's secret.
     ///
     /// The joiner joins such a Welcome only when it is waiting on exactly
@@ -769,7 +769,7 @@ pub(crate) struct GroupMlsWelcomePayload {
 }
 
 /// How an invite is made: the defaults are `invite_to_group`'s, and the
-/// device link path (ADR 0040) is the one caller that changes them.
+/// device link path (ADR 0042) is the one caller that changes them.
 pub(crate) struct GroupInvite {
     /// The invitee's key package, when the caller holds one for this invite
     /// alone. `None` takes the one the key-package exchange left in
@@ -1657,7 +1657,7 @@ impl OfflineProtocol {
 
         // A Welcome into somebody's personal space is joined only when this
         // device is waiting on exactly that link attempt from exactly that
-        // sender (ADR 0040). Before the join, not after: a join cannot be
+        // sender (ADR 0042). Before the join, not after: a join cannot be
         // taken back quietly, and the inviter would count this device as one
         // of the user's own.
         if let Some(link_id) = payload.device_link.as_deref() {
@@ -3471,7 +3471,7 @@ impl OfflineProtocol {
     /// removed" — the wrong direction for a moderation control.
     ///
     /// Refused for this device's personal space: a device joins that only
-    /// through a device link code (ADR 0040), which is what lets the joiner
+    /// through a device link code (ADR 0042), which is what lets the joiner
     /// recognise the space as its own, and what keeps anyone who is not one
     /// of the user's devices out of it.
     pub fn invite_to_group(&mut self, group_id: &str, invitee_user_id: &str) -> Result<()> {
@@ -4735,7 +4735,7 @@ impl OfflineProtocol {
     /// Broadcasts the change to all group members.
     ///
     /// Refused for this device's personal space, where every device is an
-    /// admin (ADR 0041). A demotion there would let one device, a stolen
+    /// admin (ADR 0042). A demotion there would let one device, a stolen
     /// one included, leave itself the only admin, and then no other device
     /// of the user's could unlink it.
     pub fn set_member_role(

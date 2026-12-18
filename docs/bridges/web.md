@@ -934,7 +934,7 @@ in the clear.
 
 A page links this user's devices as every native binding does
 ([device linking](../spec/device-linking.md),
-[ADR 0041](../adr/0041-a-personal-space-links-one-users-devices.md)): the
+[ADR 0042](../adr/0042-a-personal-space-links-one-users-devices.md)): the
 node that has the space shows a one-time code from `createDeviceLinkCode`,
 the new node passes it to `linkDeviceWithCode`, and the space's id is then a
 data space (W17) on both. The browser adds nothing to the ceremony. The code

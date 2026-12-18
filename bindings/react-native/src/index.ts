@@ -4703,7 +4703,7 @@ export class OfflineProtocol {
     return await OfflineProtocolNativeModule.closeFastLink(peerId);
   }
 
-  // ─── Device linking (ADR 0041) ──────────────────────────────
+  // ─── Device linking (ADR 0042) ──────────────────────────────
 
   /**
    * Creates this device's personal space, or resolves with the one it has.

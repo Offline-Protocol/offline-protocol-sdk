@@ -474,7 +474,7 @@ IMPL["closeFastLink"] = """
 """
 
 IMPL["createPersonalSpace"] = """
-    /** Creates this device's personal space, or returns the one it has (ADR 0041). */
+    /** Creates this device's personal space, or returns the one it has (ADR 0042). */
     fun createPersonalSpace(host: ProtocolEngineHost, ctx: Context?, arguments: Any?): Any? =
         host.requireProtocolBridge().createPersonalSpace()
 """

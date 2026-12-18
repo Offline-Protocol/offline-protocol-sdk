@@ -1631,10 +1631,10 @@ link that is already open, so whoever holds the link must close it then.
 **Why it stands:** hiding the timing means delaying or padding traffic whose
 whole purpose is to be on time.
 
-### R36. A device link code admits whoever presents it first
+### R37. A device link code admits whoever presents it first
 
 A device link code
-([ADR 0040](../adr/0040-a-personal-space-links-one-users-devices.md),
+([ADR 0042](../adr/0042-a-personal-space-links-one-users-devices.md),
 [Device linking](../spec/device-linking.md)) names the issuing device's
 address, when the code expires, and a 16-byte secret. Whoever sees it (over a
 shoulder, in a photo of a QR code, in a clipboard history or a screen share)

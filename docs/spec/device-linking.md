@@ -5,7 +5,7 @@ One person, several devices. Every install has its own identity and address
 addresses belong to one person. This chapter specifies the one place that
 does: a **personal space**, an MLS group that only one user's devices join,
 and the **link ceremony** that admits a device to it. The decision record is
-[ADR 0040](../adr/0040-a-personal-space-links-one-users-devices.md).
+[ADR 0042](../adr/0042-a-personal-space-links-one-users-devices.md).
 
 The ceremony adds no prefix. It rides an optional field on the connection
 request and an optional field on the group Welcome, and every other step is

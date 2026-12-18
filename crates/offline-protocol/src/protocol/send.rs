@@ -1524,7 +1524,7 @@ impl OfflineProtocol {
 
     /// The group replication entries this device attests for itself: in a
     /// Welcome it sends as the inviter, and in a device link request
-    /// (ADR 0040), where the issuer has not yet heard from it.
+    /// (ADR 0042), where the issuer has not yet heard from it.
     ///
     /// Attests the entry itself, not merely that some data version is
     /// advertised. The two coincide today because one switch produces both,

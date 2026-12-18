@@ -1362,7 +1362,7 @@ pub(crate) struct ConnectionRequestPayload {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) initial_message: Option<String>,
     /// Present when the request asks to join the recipient's personal space
-    /// with a device link code (ADR 0040). Additive: absent from every other
+    /// with a device link code (ADR 0042). Additive: absent from every other
     /// request, and a build that predates it reads such a request as an
     /// ordinary connection request and admits nobody.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1375,7 +1375,7 @@ pub(crate) struct ConnectionRequestPayload {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub(crate) struct ConnectionRejectedPayload {
     /// Present when the rejection refuses a device link request
-    /// (ADR 0040): the refusal tag of the request it answers.
+    /// (ADR 0042): the refusal tag of the request it answers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) device_link: Option<String>,
 }
@@ -2441,7 +2441,7 @@ pub(crate) mod storage_keys {
     /// for it.
     pub const DATA_DOC_META: &str = "data_doc_meta";
 
-    /// Key type for this device's personal space (ADR 0040): the group that
+    /// Key type for this device's personal space (ADR 0042): the group that
     /// holds this user's own devices, the link attempts this device is
     /// waiting on, and the devices it owes a removal notice.
     ///

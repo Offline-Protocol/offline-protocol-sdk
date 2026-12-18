@@ -2609,7 +2609,7 @@ export interface GroupRenamedEvent extends BaseEvent {
 }
 
 // ============================================================================
-// DEVICE LINKING EVENTS (ADR 0040)
+// DEVICE LINKING EVENTS (ADR 0042)
 // ============================================================================
 
 /**

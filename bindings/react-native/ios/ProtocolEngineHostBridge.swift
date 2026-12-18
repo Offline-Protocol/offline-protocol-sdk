@@ -130,7 +130,7 @@ enum ProtocolEngineHostBridge {
         return try host.requireProtocol().closeFastLink(peerId: try A.requireString(m, "peerId"))
     }
 
-    // MARK: Device linking (ADR 0041)
+    // MARK: Device linking (ADR 0042)
 
     /// Creates this device's personal space, or returns the one it has.
     static func createPersonalSpace(host: ProtocolEngineHost, env: EngineBridgeEnvironment, arguments: Any?) throws -> Any? {

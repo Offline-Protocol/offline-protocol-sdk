@@ -180,7 +180,7 @@ driven by the protocol's periodic tick. Start-up deliberately does
 not sweep group spaces, because that would mean an offer per member per group
 at every launch to recover something a local commit already pushed. The one
 exception is the device's personal space
-([ADR 0040](../adr/0040-a-personal-space-links-one-users-devices.md)): it has
+([ADR 0042](../adr/0042-a-personal-space-links-one-users-devices.md)): it has
 a handful of members, all of them the user's own devices, so the sweep costs
 a few offers, and without it a device that returns after the outbox gave up on
 its frames stays stale until somebody edits. A record whose group is gone is

@@ -1692,7 +1692,7 @@ pub enum Event {
         renamed_by: String,
     },
 
-    // --- Device linking (ADR 0040) ---
+    // --- Device linking (ADR 0042) ---
     /// A device joined this user's personal space.
     ///
     /// Fires on every member of the space: on the device that issued the

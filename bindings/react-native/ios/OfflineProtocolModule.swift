@@ -2199,7 +2199,7 @@ class OfflineProtocolModule: RCTEventEmitter {
         ProtocolEngineHostBridgeReactNative.closeFastLink(self, peerId, resolver: resolver, rejecter: rejecter)
     }
 
-    // MARK: - Device linking (ADR 0041)
+    // MARK: - Device linking (ADR 0042)
 
     @objc func createPersonalSpace(_ resolver: @escaping RCTPromiseResolveBlock,
                                    rejecter: @escaping RCTPromiseRejectBlock) {

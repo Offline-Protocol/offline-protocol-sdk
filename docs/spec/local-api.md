@@ -410,7 +410,7 @@ other client's sessions too.
 
 ### Engine: device linking
 
-Device linking ([ADR 0040](../adr/0040-a-personal-space-links-one-users-devices.md))
+Device linking ([ADR 0042](../adr/0042-a-personal-space-links-one-users-devices.md))
 acts on the shared identity, as the group methods do: the personal space is
 the device's, not the connection's, and a link code a client issues admits a
 device every client then shares documents with.

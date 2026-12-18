@@ -98,7 +98,7 @@ EXPOSED: frozenset[str] = frozenset(
         "get_member_role",
         "get_group_roles",
         "rename_group",
-        # device linking (ADR 0040)
+        # device linking (ADR 0042)
         "create_personal_space",
         "personal_space_id",
         "create_device_link_code",

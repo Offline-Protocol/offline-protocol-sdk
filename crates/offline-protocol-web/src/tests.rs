@@ -1311,7 +1311,7 @@ fn an_ephemeral_direct_message_with_no_link_fails_at_once() {
 }
 
 // ----------------------------------------------------------------------
-// Device linking (ADR 0041, W18)
+// Device linking (ADR 0042, W18)
 // ----------------------------------------------------------------------
 
 fn linked_devices(p: &mut Peer) -> Vec<String> {

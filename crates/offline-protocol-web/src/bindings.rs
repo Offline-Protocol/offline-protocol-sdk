@@ -986,7 +986,7 @@ impl WebEngine {
             .map_err(js)
     }
 
-    /// Creates this device's personal space (ADR 0041), or returns the one
+    /// Creates this device's personal space (ADR 0042), or returns the one
     /// it has. The id works as a data space on every linked device.
     #[wasm_bindgen(js_name = createPersonalSpace)]
     pub fn create_personal_space(&mut self) -> Result<String, JsError> {

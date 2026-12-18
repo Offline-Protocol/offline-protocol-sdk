@@ -546,7 +546,7 @@ impl Node {
     }
 
     // ------------------------------------------------------------------
-    // Device linking (ADR 0041)
+    // Device linking (ADR 0042)
     // ------------------------------------------------------------------
 
     /// Creates this device's personal space, or returns the one it has: a

@@ -122,7 +122,7 @@ pub(crate) enum StateCategory {
     /// only, like [`Self::DataDocs`], and absent from
     /// [`storage_keys::ADOPTABLE_STATE_KEY_TYPES`] for the same reason.
     DataDocMeta,
-    /// This device's personal space (ADR 0040), the link attempts it is
+    /// This device's personal space (ADR 0042), the link attempts it is
     /// waiting on, and the devices it owes a removal notice. Post-split
     /// only, like [`Self::DataDocs`], and absent from
     /// [`storage_keys::ADOPTABLE_STATE_KEY_TYPES`] for the same reason.

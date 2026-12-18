@@ -2354,7 +2354,7 @@ interface OfflineProtocol {
     void rename_group(string group_id, string new_name);
 
     // ========================================================================
-    // DEVICE LINKING (ADR 0040)
+    // DEVICE LINKING (ADR 0042)
     // ========================================================================
 
     // Create this device's personal space (an MLS group holding only this

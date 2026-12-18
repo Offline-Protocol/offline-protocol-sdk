@@ -1,4 +1,4 @@
-# 0040. A personal space links one user's devices, and a one-time code admits each
+# 0042. A personal space links one user's devices, and a one-time code admits each
 
 **Status:** Proposed
 
@@ -91,7 +91,7 @@ are in [Device linking](../spec/device-linking.md).
 - A user's devices share documents through one space that survives restarts,
   and adding a device costs one code shown on a device the user already has.
 - A code is a bearer secret for its lifetime: whoever holds it first gets in
-  ([R36](../security/threat-model.md#r36-a-device-link-code-admits-whoever-presents-it-first)).
+  ([R37](../security/threat-model.md#r37-a-device-link-code-admits-whoever-presents-it-first)).
   The bounds are its lifetime, its single use, and the issuer's process.
 - Every device in the space can remove every other. A stolen, unlocked device
   can remove the user's other devices from the space; the user recovers by
