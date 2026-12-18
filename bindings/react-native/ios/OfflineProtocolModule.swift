@@ -2234,6 +2234,17 @@ class OfflineProtocolModule: RCTEventEmitter {
         ProtocolEngineHostBridgeReactNative.unlinkDevice(self, deviceAddress, resolver: resolver, rejecter: rejecter)
     }
 
+    @objc func linkedDevices(_ resolver: @escaping RCTPromiseResolveBlock,
+                             rejecter: @escaping RCTPromiseRejectBlock) {
+        ProtocolEngineHostBridgeReactNative.linkedDevices(self, resolver: resolver, rejecter: rejecter)
+    }
+
+    @objc func setDeviceName(_ name: String?,
+                             resolver: @escaping RCTPromiseResolveBlock,
+                             rejecter: @escaping RCTPromiseRejectBlock) {
+        ProtocolEngineHostBridgeReactNative.setDeviceName(self, name, resolver: resolver, rejecter: rejecter)
+    }
+
     // MARK: - WebRTC Direct (ADR 0039)
 
     // The listener belongs to the peer-stream transport's stream table, so

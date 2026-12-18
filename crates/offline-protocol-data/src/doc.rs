@@ -653,6 +653,17 @@ impl DataDoc {
         }))
     }
 
+    /// Every key a map collection holds, sorted. Empty for a collection that
+    /// was never written.
+    pub fn map_keys(&self, collection: &str) -> DataResult<Vec<String>> {
+        self.check_live()?;
+        crate::validate_name(collection)?;
+        let map = self.inner.get_map(collection);
+        let mut keys: Vec<String> = map.keys().map(|key| key.to_string()).collect();
+        keys.sort();
+        Ok(keys)
+    }
+
     /// Append to a list collection.
     pub fn list_push(&mut self, collection: &str, value: DataValue) -> DataResult<()> {
         self.check_live()?;

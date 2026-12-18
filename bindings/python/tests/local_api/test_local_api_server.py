@@ -496,6 +496,8 @@ async def test_the_device_linking_group_withholds_the_whole_surface(harness):
         ("link_device_with_code", {"code": "oplink1.x.1.y"}),
         ("list_linked_devices", None),
         ("unlink_device", {"device_address": "off1x"}),
+        ("linked_devices", None),
+        ("set_device_name", {"name": "Kiosk"}),
     ):
         with pytest.raises(RpcFailure) as err:
             await kiosk.call(method, params)
@@ -503,6 +505,23 @@ async def test_the_device_linking_group_withholds_the_whole_surface(harness):
         assert err.value.code != codec.METHOD_NOT_FOUND
     # Not denied elsewhere: the admin issues a code.
     assert (await admin.call("create_device_link_code")).startswith("oplink1.")
+
+
+async def test_a_device_names_itself_and_lists_its_devices(harness):
+    server = await harness.server()
+    client = await harness.client(server)
+    await client.hello("notes")
+    assert await client.call("linked_devices") == []
+    await client.call("create_personal_space")
+    assert await client.call("set_device_name", {"name": "  Desk  "}) is None
+    [entry] = await client.call("linked_devices")
+    assert entry["name"] == "Desk"
+    assert entry["this_device"] is True
+    assert await client.call("set_device_name", {"name": None}) is None
+    [entry] = await client.call("linked_devices")
+    assert entry["name"] is None
+    with pytest.raises(RpcFailure):
+        await client.call("set_device_name", {"name": "x" * 65})
 
 
 async def test_a_link_code_lifetime_is_decoded_as_the_chapter_says(harness):

@@ -92,6 +92,7 @@ impl OfflineProtocol {
             return;
         };
         let offered = matches!(body, RealtimeBody::Offer(_));
+        let linked_device = offered && self.is_linked_device(sender);
         // Before the event, so whoever accepts on hearing it finds the offer.
         self.realtime_inbox.push(RealtimeSignal::Frame {
             peer: sender.to_string(),
@@ -102,6 +103,7 @@ impl OfflineProtocol {
             self.emit_event(Event::RealtimeLinkOffered {
                 peer_id: sender.to_string(),
                 link_id: link,
+                linked_device,
             });
         }
     }

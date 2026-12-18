@@ -131,6 +131,7 @@ let package = Package(
                 "BleDiscoveryBootstrapPolicyTests.swift",
                 "ConnectionRequestKeyPackageTests.swift",
                 "DeviceLinkTtlTests.swift",
+                "DeviceNameArgumentTests.swift",
                 "MeshControllerTests.swift",
                 "ProtocolErrorBridgeTests.swift"
             ],

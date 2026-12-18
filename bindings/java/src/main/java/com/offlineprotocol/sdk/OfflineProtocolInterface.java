@@ -89,6 +89,7 @@ public interface OfflineProtocolInterface {
     public boolean isUserBlocked(java.lang.String userId) throws ProtocolException;
     public void leaveGroup(java.lang.String groupId) throws ProtocolException;
     public java.lang.String linkDeviceWithCode(java.lang.String code) throws ProtocolException;
+    public java.util.List<LinkedDevice> linkedDevices() throws ProtocolException;
     public java.util.List<java.lang.String> listGroups() throws ProtocolException;
     public java.util.List<java.lang.String> listLinkedDevices() throws ProtocolException;
     public java.lang.String localAddress();
@@ -173,6 +174,7 @@ public interface OfflineProtocolInterface {
     public void setBatteryLevel(byte level) throws ProtocolException;
     public void setBatteryState(byte level, boolean isCharging) throws ProtocolException;
     public void setBleTransportCallback(BleTransportCallback callback);
+    public void setDeviceName(java.lang.String name) throws ProtocolException;
     public void setEventCallback(EventCallback callback);
     public void setMemberRole(java.lang.String groupId, java.lang.String userId, java.lang.String role) throws ProtocolException;
     public void setNostrTransportCallback(NostrTransportCallback callback);

@@ -9,7 +9,7 @@ and a classification in ``dispatch.py``.
 
 from __future__ import annotations
 
-UDL_SHA256 = "5e0ddb6bdc50ca81607146ef5daecdc13a8c6a36b08746b4dc0575ef90c169a4"
+UDL_SHA256 = "a2930795bf10bdfde00035bf96e0d596ba847149207ac1b8949d43d8986047c2"
 
 TABLE = {'callbacks': ('MlsStorageProvider',
                'ProtocolStateStorageProvider',
@@ -364,6 +364,7 @@ TABLE = {'callbacks': ('MlsStorageProvider',
                                  'is_user_blocked': ((('user_id', 'string'),), 'boolean'),
                                  'leave_group': ((('group_id', 'string'),), 'void'),
                                  'link_device_with_code': ((('code', 'string'),), 'string'),
+                                 'linked_devices': ((), 'sequence<LinkedDevice>'),
                                  'list_groups': ((), 'sequence<string>'),
                                  'list_linked_devices': ((), 'sequence<string>'),
                                  'local_address': ((), 'string?'),
@@ -557,6 +558,7 @@ TABLE = {'callbacks': ('MlsStorageProvider',
                                  'set_ble_transport_callback': ((('callback',
                                                                   'BleTransportCallback'),),
                                                                 'void'),
+                                 'set_device_name': ((('name', 'string?'),), 'void'),
                                  'set_event_callback': ((('callback', 'EventCallback'),), 'void'),
                                  'set_member_role': ((('group_id', 'string'),
                                                       ('user_id', 'string'),
@@ -741,6 +743,10 @@ TABLE = {'callbacks': ('MlsStorageProvider',
                             ('public_key', 'sequence<u8>', False),
                             ('petname', 'string?', False),
                             ('signed', 'boolean', False)),
+             'LinkedDevice': (('address', 'string', False),
+                              ('name', 'string?', False),
+                              ('last_active_ms', 'i64?', False),
+                              ('this_device', 'boolean', False)),
              'MediaMetadata': (('mime_type', 'string', False),
                                ('file_name', 'string', False),
                                ('file_size', 'u64', False),

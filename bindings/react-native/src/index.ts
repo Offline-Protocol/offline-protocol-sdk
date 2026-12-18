@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import type {
   AndroidNotificationConfig,
+  LinkedDevice,
   ProtocolConfig,
   SendMessageParams,
   MeshGroupSendOptions,
@@ -4776,6 +4777,31 @@ export class OfflineProtocol {
   async unlinkDevice(deviceAddress: string): Promise<void> {
     warnPeerIdIfMisshapen(deviceAddress, 'unlinkDevice');
     await OfflineProtocolNativeModule.unlinkDevice(deviceAddress);
+  }
+
+  /**
+   * Every device in the personal space with what each says about itself
+   * (ADR 0043): its name and when it was last active. Sorted by address;
+   * empty when this device has none. Membership is the space's own roster;
+   * `name` and `lastActiveMs` are null for a device whose entry has not
+   * arrived yet, and while the data layer is off. Listen for
+   * `linked_devices_changed` to refresh.
+   */
+  async linkedDevices(): Promise<LinkedDevice[]> {
+    return await OfflineProtocolNativeModule.linkedDevices();
+  }
+
+  /**
+   * What this device calls itself in the personal space's device list, or
+   * `null` to clear it. Kept across restarts and spaces, so it may be set
+   * before the device is linked. At most 64 UTF-8 bytes once trimmed, with
+   * no control characters.
+   */
+  async setDeviceName(name: string | null): Promise<void> {
+    if (name !== null && typeof name !== 'string') {
+      throw new TypeError(`setDeviceName: name must be a string or null, got ${typeof name}`);
+    }
+    await OfflineProtocolNativeModule.setDeviceName(name);
   }
 
   // ─── WebRTC Direct ──────────────────────────────────────────

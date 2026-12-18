@@ -478,6 +478,17 @@ dictionary MessageStats {
     string status;
 };
 
+// One device in the personal space (ADR 0043)
+dictionary LinkedDevice {
+    string address;
+    // What the device calls itself, when it has said
+    string? name;
+    // When it last started with the space, wall-clock ms by its own clock
+    i64? last_active_ms;
+    // Whether this is the device answering
+    boolean this_device;
+};
+
 // Network topology node
 dictionary NetworkNode {
     string node_id;
@@ -2387,6 +2398,17 @@ interface OfflineProtocol {
     // Remove a device from the personal space. Naming this device leaves it
     [Throws=ProtocolError]
     void unlink_device(string device_address);
+
+    // Every device in the personal space with what each says about itself
+    // (ADR 0043): its name and when it was last active. Sorted by address;
+    // empty when this device has no personal space
+    [Throws=ProtocolError]
+    sequence<LinkedDevice> linked_devices();
+
+    // What this device calls itself in the personal space's device list, or
+    // null to clear it. Kept across restarts and spaces; at most 64 bytes
+    [Throws=ProtocolError]
+    void set_device_name(string? name);
 
     // Block a user (silently drops all their messages, no notification sent)
     [Throws=ProtocolError]

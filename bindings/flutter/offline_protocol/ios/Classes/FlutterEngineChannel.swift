@@ -221,6 +221,8 @@ enum FlutterEngineChannel {
             return try ProtocolEngineHostBridge.isUserBlocked(host: host, env: env, arguments: arguments)
         case "linkDeviceWithCode":
             return try ProtocolEngineHostBridge.linkDeviceWithCode(host: host, env: env, arguments: arguments)
+        case "linkedDevices":
+            return try ProtocolEngineHostBridge.linkedDevices(host: host, env: env, arguments: arguments)
         case "listLinkedDevices":
             return try ProtocolEngineHostBridge.listLinkedDevices(host: host, env: env, arguments: arguments)
         case "localAddress":
@@ -347,6 +349,8 @@ enum FlutterEngineChannel {
             return try ProtocolEngineHostBridge.setBatteryLevel(host: host, env: env, arguments: arguments)
         case "setBatteryState":
             return try ProtocolEngineHostBridge.setBatteryState(host: host, env: env, arguments: arguments)
+        case "setDeviceName":
+            return try ProtocolEngineHostBridge.setDeviceName(host: host, env: env, arguments: arguments)
         case "setRelayPriority":
             return try ProtocolEngineHostBridge.setRelayPriority(host: host, env: env, arguments: arguments)
         case "setServiceSubscriptionPolicy":

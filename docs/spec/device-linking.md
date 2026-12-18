@@ -36,6 +36,10 @@ the [group protocol](group-protocol.md)'s own.
 7. **A device holds at most one personal space.** A device that has one
    refuses to consume a code, because two spaces cannot be merged and one of
    them would lose its documents.
+8. **Who is one of the user's devices is read from the MLS roster, never
+   from a document** ([below](#what-the-space-carries-for-the-engine)). Any
+   linked device can write a document; only an admitted device can be on
+   the roster.
 
 ## The personal space
 
@@ -418,6 +422,70 @@ a personal space has a handful of members, all of them the user's, so the
 sweep costs a few offers; without it a device that returns after the outbox
 gave up on its frames stays stale until somebody edits.
 
+## What the space carries for the engine
+
+[ADR 0043](../adr/0043-a-personal-space-shares-what-the-engine-knows.md).
+The invariant: **who is one of the user's devices is read from the MLS
+roster, never from a document.** The documents below describe devices the
+roster names. An entry for an address the roster lacks is not reported, and
+no peer is trusted because a document mentions it.
+
+### Engine documents
+
+Two documents in the personal space belong to the engine. Their names start
+with `_op.`, which no application document in the personal space may use:
+`with_doc`, `data_delete_doc` and `data_remove_doc` on one return
+`InvalidArgument`, reads are allowed, and `data_remove_space` leaves them.
+Each device wants them whatever its application's interest.
+
+| Document | Collection | Key | Value | Written by |
+|----------|-----------|-----|-------|-----------|
+| `_op.devices` | `names` (map) | device address | text, the device's name | that device, at start, on creating or joining the space, and on `set_device_name`; removed by the device that unlinks it |
+| `_op.devices` | `active` (map) | device address | integer, wall-clock ms by that device's clock | that device, with its name |
+| `_op.blocks` | `blocked` (map) | blocked address | `true` | any device, on a block; an unblock deletes the key |
+
+`linked_devices()` returns each roster member with its `names` and `active`
+entries (`None` until they arrive, or while the data layer is off) and
+whether it is this device; this device's name comes from its own record, so
+it is right before the first write lands. `set_device_name(name)` trims the
+name, refuses one over 64 UTF-8 bytes or holding a control character, keeps
+it in the sealed personal-space record (so it survives a restart, and a
+device names itself before it is linked), and writes it to the space when
+there is one. `linked_devices_changed` fires when another device's change to
+`_op.devices` is applied here.
+
+### The block list
+
+A block or an unblock on any device is written to `_op.blocks` and flushed.
+Each device keeps, in its sealed record, `synced_blocks`: what the list held
+when it last reconciled. When a change to `_op.blocks` arrives, and at start,
+creation and joining, the device merges three ways:
+
+| In the list | Blocked here | In `synced_blocks` | Meaning | Action |
+|---|---|---|---|---|
+| yes | no | any | another device blocked | block here |
+| no | yes | yes | another device unblocked | unblock here |
+| no | yes | no | blocked here, not yet shared | add to the list |
+
+`synced_blocks` is then the list as it now stands. A block that could not be
+shared is left out of it, so the next merge shares it again rather than
+read its absence as an unblock. A block on one of the user's own devices is
+never added to the list, and an entry naming one, or this device, is never
+applied. Leaving the personal space clears `synced_blocks`.
+
+### Own devices
+
+For a peer that is a member of this device's personal space:
+
+- **Key packages** are exchanged as if `auto_key_exchange` were on: pushed on
+  discovery, answered when asked for, and a session is set up from one that
+  arrives. Linked devices can then open the 1:1 session a fast link and a
+  real-time link need.
+- **A fast link** it starts (a `request`, or an `offer` this device did not
+  ask for) is taken without `accept_unrequested`
+  ([fast link](../state-machines/fast-link.md)). The roles still apply.
+- **`realtime_link_offered`** carries `linked_device: true`.
+
 ## Events
 
 | Event | Fields | Emitted by |
@@ -425,6 +493,8 @@ gave up on its frames stays stale until somebody edits.
 | `device_linked` | `space_id`, `device_address`, `linked_by` | The issuer and every other member, naming the new device; the new device, naming itself |
 | `device_unlinked` | `space_id`, `device_address`, `unlinked_by` | Every remaining member, naming the removed device; the removed device, naming itself |
 | `device_link_refused` | `peer_id`, `reason` | The issuer, with its reason; the joining device, with `refused_by_device` |
+
+| `linked_devices_changed` | `space_id` | Any device, when another device's name or activity arrives |
 
 No event carries a code, a secret, a proof or a link id.
 

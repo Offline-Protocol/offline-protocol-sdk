@@ -67,6 +67,7 @@ export const PROTOCOL_EVENT_TYPES = [
   'internet_server_message',
   'internet_session_superseded',
   'internet_status_changed',
+  'linked_devices_changed',
   'media_resend_required',
   'media_send_failed',
   'media_sent',

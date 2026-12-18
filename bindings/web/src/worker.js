@@ -356,6 +356,17 @@ const handlers = {
     if (typeof deviceAddress !== "string") throw new TypeError("deviceAddress must be a string");
     engine.unlinkDevice(deviceAddress);
   },
+  linkedDevices() {
+    return JSON.parse(engine.linkedDevices());
+  },
+  setDeviceName({ name }) {
+    // Anything but a string or null is refused, never read as a clear, which
+    // would erase the name the user gave.
+    if (name !== null && typeof name !== "string") {
+      throw new TypeError("name must be a string or null");
+    }
+    engine.setDeviceName(name === null ? undefined : name);
+  },
   // Signalling through Nostr (W11). The page holds the relay sockets; these
   // build and open what crosses them.
   signalNewRoom() {

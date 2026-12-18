@@ -970,6 +970,15 @@ internal object EngineMethodHandlers {
     }
 
     @JvmStatic
+    fun linkedDevices(
+        host: ProtocolEngineHost,
+        env: FlutterEngineChannel.Environment,
+        arguments: Any?,
+    ): Any? {
+        return com.offlineprotocol.ProtocolEngineHostBridge.linkedDevices(host, env.context, arguments)
+    }
+
+    @JvmStatic
     fun listLinkedDevices(
         host: ProtocolEngineHost,
         env: FlutterEngineChannel.Environment,
@@ -1568,6 +1577,15 @@ internal object EngineMethodHandlers {
         arguments: Any?,
     ): Any? {
         return com.offlineprotocol.ProtocolEngineHostBridge.setBatteryState(host, env.context, arguments)
+    }
+
+    @JvmStatic
+    fun setDeviceName(
+        host: ProtocolEngineHost,
+        env: FlutterEngineChannel.Environment,
+        arguments: Any?,
+    ): Any? {
+        return com.offlineprotocol.ProtocolEngineHostBridge.setDeviceName(host, env.context, arguments)
     }
 
     @JvmStatic

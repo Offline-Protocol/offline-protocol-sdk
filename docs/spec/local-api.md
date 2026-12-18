@@ -427,6 +427,8 @@ id (see server-side rules).
 | `link_device_with_code` | `code` | string (issuer address) |
 | `list_linked_devices` | | `[]` |
 | `unlink_device` | `device_address` | `null` |
+| `linked_devices` | | `[{address, name, last_active_ms, this_device}]` |
+| `set_device_name` | `name?` | `null` |
 
 ### Engine: blocking
 
@@ -692,7 +694,7 @@ and is the one a client is written against.
 | `message_decryption_failed` | `message_id`, `sender`, `code <DecryptionFailureCode>`, `reason`, `sealed_at_ms #?`, `session_established_at_ms #?` | `all` |
 | `transport_switched` | `from?`, `to`, `reason` | `all` |
 | `fast_link_changed` | `peer_id`, `link_id`, `role`, `state`, `reason?` | `all` |
-| `realtime_link_offered` | `peer_id`, `link_id` | `all` |
+| `realtime_link_offered` | `peer_id`, `link_id`, `linked_device !` | `all` |
 | `relay_promoted` | `connection_count #`, `battery_level #?` | `all` |
 | `relay_demoted` | `reason` | `all` |
 | `neighbor_discovered` | `peer_id`, `transport`, `rssi #?` | `all` |
@@ -745,6 +747,7 @@ and is the one a client is written against.
 | `device_linked` | `space_id`, `device_address`, `linked_by` | `all` |
 | `device_unlinked` | `space_id`, `device_address`, `unlinked_by` | `all` |
 | `device_link_refused` | `peer_id`, `reason` | `all` |
+| `linked_devices_changed` | `space_id` | `all` |
 | `service_discovered` | `query_id`, `service_id`, `version`, `provider_peer_id`, `capabilities` (object), `hop_count #` | `query_id` |
 | `service_request_received` | `request_id`, `service_id`, `method`, `body`, `sender`, `encrypted !` | `service_id` |
 | `service_response_received` | `request_id`, `service_id`, `status`, `body`, `provider_peer_id`, `encrypted !` | `request_id` |

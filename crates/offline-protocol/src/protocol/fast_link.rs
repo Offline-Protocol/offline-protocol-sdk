@@ -207,13 +207,15 @@ impl OfflineProtocol {
             self.flush_fast_link();
             return;
         }
-        self.fast_links.on_frame(
+        let own_device = self.is_linked_device(sender);
+        self.fast_links.on_frame_from(
             sender,
             &local,
             frame,
             fresh_link(),
             Instant::now(),
             chrono::Utc::now().timestamp_millis(),
+            own_device,
         );
         self.flush_fast_link();
     }

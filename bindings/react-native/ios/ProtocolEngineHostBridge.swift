@@ -190,6 +190,49 @@ enum ProtocolEngineHostBridge {
         return nil
     }
 
+    /// Every device in the personal space with its name and last activity (ADR 0043).
+    static func linkedDevices(host: ProtocolEngineHost, env: EngineBridgeEnvironment, arguments: Any?) throws -> Any? {
+        try host.requireProtocol().linkedDevices().map { device -> [String: Any] in
+            [
+                "address": device.address,
+                "name": device.name ?? NSNull(),
+                "lastActiveMs": device.lastActiveMs.map { Double($0) } ?? NSNull(),
+                "thisDevice": device.thisDevice,
+            ]
+        }
+    }
+
+    /// What this device calls itself in the personal space; null or absent
+    /// clears it. Anything else is refused by name rather than read as a
+    /// clear, which would erase the name the user gave.
+    static func setDeviceName(host: ProtocolEngineHost, env: EngineBridgeEnvironment, arguments: Any?) throws -> Any? {
+        let m = (arguments as? [String: Any]) ?? [:]
+        try host.requireProtocol().setDeviceName(name: try deviceNameArgument(m))
+        return nil
+    }
+
+    /// The device name argument: a string, or nil for absent, `NSNull` or a
+    /// boxed nil. The React Native module boxes its `String?` into the map,
+    /// so a nil arrives as an `Optional.none` inside `Any` and is unwrapped
+    /// before it is judged, or a clear would be refused as the wrong type.
+    static func deviceNameArgument(_ m: [String: Any]) throws -> String? {
+        var raw: Any? = m["name"]
+        if let boxed = raw {
+            let mirror = Mirror(reflecting: boxed)
+            if mirror.displayStyle == .optional {
+                raw = mirror.children.first?.value
+            }
+        }
+        if raw is NSNull {
+            raw = nil
+        }
+        guard let raw = raw else { return nil }
+        guard let name = raw as? String else {
+            throw HostError.invalidArgument("'name' must be a string or null")
+        }
+        return name
+    }
+
     static func blockUser(host: ProtocolEngineHost, env: EngineBridgeEnvironment, arguments: Any?) throws -> Any? {
         let m = try A.map(arguments, for: "blockUser")
         try host.requireProtocol().blockUser(userId: try A.requireString(m, "userId"))

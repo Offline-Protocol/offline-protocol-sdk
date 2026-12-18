@@ -2108,6 +2108,11 @@ impl OfflineProtocol {
         match outcome {
             Ok(RemoteImport::Applied) => {
                 debug!(space, doc, "Applied a remote change");
+                // The engine's own documents in the personal space carry
+                // state it acts on: a block, a device's new name.
+                if super::personal_space::is_engine_doc(doc) {
+                    self.personal_space_doc_applied(space, doc);
+                }
             }
             Ok(RemoteImport::AlreadyHave) => {}
             Ok(RemoteImport::Parked) => match kind {

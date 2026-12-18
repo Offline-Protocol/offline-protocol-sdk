@@ -75,6 +75,10 @@ impl OfflineProtocol {
             state.emit_event(Event::user_blocked(user_id.to_string()));
         }
 
+        // The user's other devices block them too (ADR 0043).
+        #[cfg(feature = "data")]
+        self.share_block_change(user_id, true);
+
         Ok(())
     }
 
@@ -117,6 +121,10 @@ impl OfflineProtocol {
         if let Ok(state) = lock_shared_state(&self.shared_state) {
             state.emit_event(Event::user_unblocked(user_id.to_string()));
         }
+
+        // And unblock them (ADR 0043).
+        #[cfg(feature = "data")]
+        self.share_block_change(user_id, false);
 
         Ok(())
     }

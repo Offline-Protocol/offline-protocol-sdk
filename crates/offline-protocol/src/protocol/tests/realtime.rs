@@ -35,9 +35,9 @@ fn offers(node: &Node) -> Vec<(String, String)> {
     events
         .iter()
         .filter_map(|event| match event {
-            Event::RealtimeLinkOffered { peer_id, link_id } => {
-                Some((peer_id.clone(), link_id.clone()))
-            }
+            Event::RealtimeLinkOffered {
+                peer_id, link_id, ..
+            } => Some((peer_id.clone(), link_id.clone())),
             _ => None,
         })
         .collect()
@@ -79,6 +79,49 @@ fn an_offer_is_sealed_sent_once_and_reaches_the_inbox_and_the_application() {
             .iter()
             .any(|event| matches!(event, Event::MessageReceived { .. })),
         "a setup frame was shown as a message"
+    );
+}
+
+#[test]
+fn an_offer_says_whether_it_comes_from_one_of_the_users_own_devices() {
+    let flags = |node: &Node| -> Vec<bool> {
+        node.events
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|event| match event {
+                Event::RealtimeLinkOffered { linked_device, .. } => Some(*linked_device),
+                _ => None,
+            })
+            .collect()
+    };
+    let (mut alice, mut bob) = enabled();
+    bob.protocol.enable_realtime();
+    let offer = || RealtimeBody::Offer(description());
+    alice
+        .protocol
+        .send_realtime_signal(&bob.address, &new_link_id(), offer())
+        .unwrap();
+    bob.deliver(alice.take_sent());
+    assert_eq!(flags(&bob), [false], "a stranger's offer is not flagged");
+
+    // Alice joins Bob's personal space. The roster is what decides, as MLS
+    // reports it; the cache stands in for the group here.
+    let space = "personal-space".to_string();
+    bob.protocol.device_link.record.space_id = Some(space.clone());
+    bob.protocol
+        .group_mesh
+        .members
+        .insert(space, vec![alice.address.clone(), bob.address.clone()]);
+    alice
+        .protocol
+        .send_realtime_signal(&bob.address, &new_link_id(), offer())
+        .unwrap();
+    bob.deliver(alice.take_sent());
+    assert_eq!(
+        flags(&bob),
+        [false, true],
+        "an offer from a linked device is flagged"
     );
 }
 

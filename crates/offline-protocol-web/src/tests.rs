@@ -1444,3 +1444,46 @@ fn a_code_from_a_worker_that_ended_is_refused() {
     );
     assert_eq!(b.node.personal_space_id(), None);
 }
+
+#[test]
+fn linked_nodes_see_what_each_other_is_called() {
+    let (disk_a, disk_b) = (Disk::new(), Disk::new());
+    let (mut a, mut b) = (disk_a.boot("laptop"), disk_b.boot("phone"));
+    a.node
+        .set_device_name(Some("Laptop".to_string()))
+        .expect("name before linking");
+    link(&mut a, &mut b);
+    b.node
+        .set_device_name(Some("Phone".to_string()))
+        .expect("name after linking");
+    let b_addr = b.address.clone();
+    assert!(
+        run_until(&mut a, &mut b, |a, _| a
+            .events
+            .iter()
+            .any(|e| e["type"] == "linked_devices_changed")),
+        "the laptop never heard the phone's entry change"
+    );
+
+    let listed: Vec<serde_json::Value> =
+        serde_json::from_str(&a.node.linked_devices().expect("devices")).expect("json");
+    let phone = listed
+        .iter()
+        .find(|entry| entry["address"] == b_addr.as_str())
+        .expect("the phone is listed");
+    assert_eq!(phone["name"], "Phone");
+    assert_eq!(phone["thisDevice"], false);
+    assert!(phone["lastActiveMs"].is_i64());
+    let laptop = listed
+        .iter()
+        .find(|entry| entry["thisDevice"] == true)
+        .expect("this node is listed");
+    assert_eq!(laptop["name"], "Laptop");
+
+    a.node.set_device_name(None).expect("clear");
+    let listed: Vec<serde_json::Value> =
+        serde_json::from_str(&a.node.linked_devices().expect("devices")).expect("json");
+    assert!(listed
+        .iter()
+        .any(|entry| entry["thisDevice"] == true && entry["name"].is_null()));
+}

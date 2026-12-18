@@ -852,6 +852,37 @@ impl Codec for Vec<crate::MessageStats> {
     }
 }
 
+impl Codec for crate::LinkedDevice {
+    fn decode(value: &Value, at: &str) -> Decoded<Self> {
+        let mut f = Fields::new(value, at, "LinkedDevice")?;
+        let out = Self {
+            address: f.take("address")?,
+            name: f.take("name")?,
+            last_active_ms: f.take("last_active_ms")?,
+            this_device: f.take("this_device")?,
+        };
+        f.finish()?;
+        Ok(out)
+    }
+    fn encode(&self) -> Value {
+        object(vec![
+            ("address", self.address.encode()),
+            ("name", self.name.encode()),
+            ("last_active_ms", self.last_active_ms.encode()),
+            ("this_device", self.this_device.encode()),
+        ])
+    }
+}
+
+impl Codec for Vec<crate::LinkedDevice> {
+    fn decode(value: &Value, at: &str) -> Decoded<Self> {
+        decode_array(value, at)
+    }
+    fn encode(&self) -> Value {
+        encode_array(self)
+    }
+}
+
 impl Codec for crate::NetworkNode {
     fn decode(value: &Value, at: &str) -> Decoded<Self> {
         let mut f = Fields::new(value, at, "NetworkNode")?;
@@ -3837,6 +3868,17 @@ pub fn call_engine(target: &crate::OfflineProtocol, method: &str, mut args: Fiel
             let arg_device_address = args.take("device_address")?;
             args.finish()?;
             target.unlink_device(arg_device_address)?;
+            Ok(Value::Null)
+        }
+        "linked_devices" => {
+            args.finish()?;
+            let result = target.linked_devices()?;
+            Ok(result.encode())
+        }
+        "set_device_name" => {
+            let arg_name = args.take("name")?;
+            args.finish()?;
+            target.set_device_name(arg_name)?;
             Ok(Value::Null)
         }
         "block_user" => {

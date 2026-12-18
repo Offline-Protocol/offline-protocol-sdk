@@ -392,6 +392,10 @@ static Future<dynamic> isUserBlocked([Map<String, dynamic>? args]) =>
 static Future<dynamic> linkDeviceWithCode([Map<String, dynamic>? args]) =>
     _invoke<dynamic>('linkDeviceWithCode', args);
 
+/// Native `linkedDevices` (see React Native `OfflineProtocolNativeModule.linkedDevices`).
+static Future<dynamic> linkedDevices([Map<String, dynamic>? args]) =>
+    _invoke<dynamic>('linkedDevices', args);
+
 /// Native `listLinkedDevices` (see React Native `OfflineProtocolNativeModule.listLinkedDevices`).
 static Future<dynamic> listLinkedDevices([Map<String, dynamic>? args]) =>
     _invoke<dynamic>('listLinkedDevices', args);
@@ -631,6 +635,10 @@ static Future<dynamic> setBatteryLevel([Map<String, dynamic>? args]) =>
 /// Native `setBatteryState` (see React Native `OfflineProtocolNativeModule.setBatteryState`).
 static Future<dynamic> setBatteryState([Map<String, dynamic>? args]) =>
     _invoke<dynamic>('setBatteryState', args);
+
+/// Native `setDeviceName` (see React Native `OfflineProtocolNativeModule.setDeviceName`).
+static Future<dynamic> setDeviceName([Map<String, dynamic>? args]) =>
+    _invoke<dynamic>('setDeviceName', args);
 
 /// Native `setRelayPriority` (see React Native `OfflineProtocolNativeModule.setRelayPriority`).
 static Future<dynamic> setRelayPriority([Map<String, dynamic>? args]) =>

@@ -837,6 +837,8 @@ def _uniffi_check_api_checksums(lib):
         raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     if lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_link_device_with_code() != 63593:
         raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    if lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_linked_devices() != 30964:
+        raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     if lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_list_groups() != 26113:
         raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     if lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_list_linked_devices() != 45096:
@@ -1004,6 +1006,8 @@ def _uniffi_check_api_checksums(lib):
     if lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_set_battery_state() != 59397:
         raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     if lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_set_ble_transport_callback() != 15468:
+        raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    if lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_set_device_name() != 39879:
         raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     if lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_set_event_callback() != 57350:
         raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
@@ -1543,6 +1547,9 @@ _UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_leave_
 _UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_link_device_with_code.argtypes = (
 )
 _UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_link_device_with_code.restype = ctypes.c_uint16
+_UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_linked_devices.argtypes = (
+)
+_UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_linked_devices.restype = ctypes.c_uint16
 _UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_list_groups.argtypes = (
 )
 _UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_list_groups.restype = ctypes.c_uint16
@@ -1795,6 +1802,9 @@ _UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_set_ba
 _UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_set_ble_transport_callback.argtypes = (
 )
 _UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_set_ble_transport_callback.restype = ctypes.c_uint16
+_UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_set_device_name.argtypes = (
+)
+_UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_set_device_name.restype = ctypes.c_uint16
 _UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_set_event_callback.argtypes = (
 )
 _UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_set_event_callback.restype = ctypes.c_uint16
@@ -2817,6 +2827,11 @@ _UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_link_device_
     ctypes.POINTER(_UniffiRustCallStatus),
 )
 _UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_link_device_with_code.restype = _UniffiRustBuffer
+_UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_linked_devices.argtypes = (
+    ctypes.c_uint64,
+    ctypes.POINTER(_UniffiRustCallStatus),
+)
+_UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_linked_devices.restype = _UniffiRustBuffer
 _UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_list_groups.argtypes = (
     ctypes.c_uint64,
     ctypes.POINTER(_UniffiRustCallStatus),
@@ -3360,6 +3375,12 @@ _UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_set_ble_tran
     ctypes.POINTER(_UniffiRustCallStatus),
 )
 _UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_set_ble_transport_callback.restype = None
+_UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_set_device_name.argtypes = (
+    ctypes.c_uint64,
+    _UniffiRustBuffer,
+    ctypes.POINTER(_UniffiRustCallStatus),
+)
+_UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_set_device_name.restype = None
 _UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_set_event_callback.argtypes = (
     ctypes.c_uint64,
     ctypes.c_uint64,
@@ -5296,6 +5317,79 @@ class _UniffiFfiConverterTypeInviteInfo(_UniffiConverterRustBuffer):
         _UniffiFfiConverterOptionalString.write(value.petname, buf)
         _UniffiFfiConverterBoolean.write(value.signed, buf)
 
+class _UniffiFfiConverterOptionalInt64(_UniffiConverterRustBuffer):
+    @classmethod
+    def check_lower(cls, value):
+        if value is not None:
+            _UniffiFfiConverterInt64.check_lower(value)
+
+    @classmethod
+    def write(cls, value, buf):
+        if value is None:
+            buf.write_u8(0)
+            return
+
+        buf.write_u8(1)
+        _UniffiFfiConverterInt64.write(value, buf)
+
+    @classmethod
+    def read(cls, buf):
+        flag = buf.read_u8()
+        if flag == 0:
+            return None
+        elif flag == 1:
+            return _UniffiFfiConverterInt64.read(buf)
+        else:
+            raise InternalError("Unexpected flag byte for optional type")
+
+@dataclass
+class LinkedDevice:
+    def __init__(self, *, address:str, name:typing.Optional[str], last_active_ms:typing.Optional[int], this_device:bool):
+        self.address = address
+        self.name = name
+        self.last_active_ms = last_active_ms
+        self.this_device = this_device
+        
+        
+
+    
+    def __str__(self):
+        return "LinkedDevice(address={}, name={}, last_active_ms={}, this_device={})".format(self.address, self.name, self.last_active_ms, self.this_device)
+    def __eq__(self, other):
+        if self.address != other.address:
+            return False
+        if self.name != other.name:
+            return False
+        if self.last_active_ms != other.last_active_ms:
+            return False
+        if self.this_device != other.this_device:
+            return False
+        return True
+
+class _UniffiFfiConverterTypeLinkedDevice(_UniffiConverterRustBuffer):
+    @staticmethod
+    def read(buf):
+        return LinkedDevice(
+            address=_UniffiFfiConverterString.read(buf),
+            name=_UniffiFfiConverterOptionalString.read(buf),
+            last_active_ms=_UniffiFfiConverterOptionalInt64.read(buf),
+            this_device=_UniffiFfiConverterBoolean.read(buf),
+        )
+
+    @staticmethod
+    def check_lower(value):
+        _UniffiFfiConverterString.check_lower(value.address)
+        _UniffiFfiConverterOptionalString.check_lower(value.name)
+        _UniffiFfiConverterOptionalInt64.check_lower(value.last_active_ms)
+        _UniffiFfiConverterBoolean.check_lower(value.this_device)
+
+    @staticmethod
+    def write(value, buf):
+        _UniffiFfiConverterString.write(value.address, buf)
+        _UniffiFfiConverterOptionalString.write(value.name, buf)
+        _UniffiFfiConverterOptionalInt64.write(value.last_active_ms, buf)
+        _UniffiFfiConverterBoolean.write(value.this_device, buf)
+
 class _UniffiFfiConverterOptionalUInt32(_UniffiConverterRustBuffer):
     @classmethod
     def check_lower(cls, value):
@@ -5490,31 +5584,6 @@ class _UniffiFfiConverterOptionalTypeMediaMetadata(_UniffiConverterRustBuffer):
             return None
         elif flag == 1:
             return _UniffiFfiConverterTypeMediaMetadata.read(buf)
-        else:
-            raise InternalError("Unexpected flag byte for optional type")
-
-class _UniffiFfiConverterOptionalInt64(_UniffiConverterRustBuffer):
-    @classmethod
-    def check_lower(cls, value):
-        if value is not None:
-            _UniffiFfiConverterInt64.check_lower(value)
-
-    @classmethod
-    def write(cls, value, buf):
-        if value is None:
-            buf.write_u8(0)
-            return
-
-        buf.write_u8(1)
-        _UniffiFfiConverterInt64.write(value, buf)
-
-    @classmethod
-    def read(cls, buf):
-        flag = buf.read_u8()
-        if flag == 0:
-            return None
-        elif flag == 1:
-            return _UniffiFfiConverterInt64.read(buf)
         else:
             raise InternalError("Unexpected flag byte for optional type")
 
@@ -11402,6 +11471,29 @@ class _UniffiFfiConverterOptionalTypeInternetMessage(_UniffiConverterRustBuffer)
         else:
             raise InternalError("Unexpected flag byte for optional type")
 
+class _UniffiFfiConverterSequenceTypeLinkedDevice(_UniffiConverterRustBuffer):
+    @classmethod
+    def check_lower(cls, value):
+        for item in value:
+            _UniffiFfiConverterTypeLinkedDevice.check_lower(item)
+
+    @classmethod
+    def write(cls, value, buf):
+        items = len(value)
+        buf.write_i32(items)
+        for item in value:
+            _UniffiFfiConverterTypeLinkedDevice.write(item, buf)
+
+    @classmethod
+    def read(cls, buf):
+        count = buf.read_i32()
+        if count < 0:
+            raise InternalError("Unexpected negative sequence length")
+
+        return [
+            _UniffiFfiConverterTypeLinkedDevice.read(buf) for i in range(count)
+        ]
+
 class _UniffiFfiConverterSequenceTypeMlsKeyPackageBundle(_UniffiConverterRustBuffer):
     @classmethod
     def check_lower(cls, value):
@@ -12080,6 +12172,8 @@ class OfflineProtocolProtocol(typing.Protocol):
         raise NotImplementedError
     def link_device_with_code(self, code: str) -> str:
         raise NotImplementedError
+    def linked_devices(self, ) -> typing.List[LinkedDevice]:
+        raise NotImplementedError
     def list_groups(self, ) -> typing.List[str]:
         raise NotImplementedError
     def list_linked_devices(self, ) -> typing.List[str]:
@@ -12247,6 +12341,8 @@ class OfflineProtocolProtocol(typing.Protocol):
     def set_battery_state(self, level: int,is_charging: bool) -> None:
         raise NotImplementedError
     def set_ble_transport_callback(self, callback: BleTransportCallback) -> None:
+        raise NotImplementedError
+    def set_device_name(self, name: typing.Optional[str]) -> None:
         raise NotImplementedError
     def set_event_callback(self, callback: EventCallback) -> None:
         raise NotImplementedError
@@ -13640,6 +13736,18 @@ class OfflineProtocol(OfflineProtocolProtocol):
             *_uniffi_lowered_args,
         )
         return _uniffi_lift_return(_uniffi_ffi_result)
+    def linked_devices(self, ) -> typing.List[LinkedDevice]:
+        _uniffi_lowered_args = (
+            self._uniffi_clone_handle(),
+        )
+        _uniffi_lift_return = _UniffiFfiConverterSequenceTypeLinkedDevice.lift
+        _uniffi_error_converter = _UniffiFfiConverterTypeProtocolError
+        _uniffi_ffi_result = _uniffi_rust_call_with_error(
+            _uniffi_error_converter,
+            _UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_linked_devices,
+            *_uniffi_lowered_args,
+        )
+        return _uniffi_lift_return(_uniffi_ffi_result)
     def list_groups(self, ) -> typing.List[str]:
         _uniffi_lowered_args = (
             self._uniffi_clone_handle(),
@@ -15017,6 +15125,21 @@ class OfflineProtocol(OfflineProtocolProtocol):
             *_uniffi_lowered_args,
         )
         return _uniffi_lift_return(_uniffi_ffi_result)
+    def set_device_name(self, name: typing.Optional[str]) -> None:
+        
+        _UniffiFfiConverterOptionalString.check_lower(name)
+        _uniffi_lowered_args = (
+            self._uniffi_clone_handle(),
+            _UniffiFfiConverterOptionalString.lower(name),
+        )
+        _uniffi_lift_return = lambda val: None
+        _uniffi_error_converter = _UniffiFfiConverterTypeProtocolError
+        _uniffi_ffi_result = _uniffi_rust_call_with_error(
+            _uniffi_error_converter,
+            _UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_set_device_name,
+            *_uniffi_lowered_args,
+        )
+        return _uniffi_lift_return(_uniffi_ffi_result)
     def set_event_callback(self, callback: EventCallback) -> None:
         
         _UniffiFfiConverterTypeEventCallback.check_lower(callback)
@@ -15790,6 +15913,7 @@ __all__ = [
     "GroupSendOptions",
     "InternetMessage",
     "InviteInfo",
+    "LinkedDevice",
     "MediaMetadata",
     "ReplyContext",
     "MediaSendOptions",
