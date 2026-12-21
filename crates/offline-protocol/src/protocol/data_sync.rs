@@ -1652,6 +1652,26 @@ impl OfflineProtocol {
             }
         }
 
+        // A member's copy of the personal space's block list that this one
+        // already covers sends nothing either way, so no import says this
+        // device has caught up with the space's history. The offer does.
+        if self.is_personal_space(space) {
+            let block_list = super::personal_space::BLOCKS_DOC;
+            if let (Some(theirs_encoded), Some(ours_encoded)) =
+                (theirs.get(block_list), ours.get(block_list))
+            {
+                let covers = match (BASE64.decode(ours_encoded), BASE64.decode(theirs_encoded)) {
+                    (Ok(ours_token), Ok(theirs_token)) => VersionToken::from_bytes(ours_token)
+                        .includes(&VersionToken::from_bytes(theirs_token))
+                        .unwrap_or(false),
+                    _ => false,
+                };
+                if covers {
+                    self.block_list_caught_up(false);
+                }
+            }
+        }
+
         // One answer, and the exchange is over. Answering an answer is how a
         // pair of replicas talk to each other forever.
         //

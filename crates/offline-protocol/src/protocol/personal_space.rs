@@ -66,6 +66,12 @@ const ACTIVE: &str = "active";
 #[cfg(feature = "data")]
 const BLOCKED: &str = "blocked";
 
+/// In [`BLOCKS_DOC`], written once by the device that creates the list, so
+/// the list exists for a joining device to catch up with even when nobody
+/// has blocked anyone yet. A joiner writes nothing until it has.
+#[cfg(feature = "data")]
+const META: &str = "meta";
+
 /// The longest device name, in UTF-8 bytes. Enough for "Sam's work
 /// laptop (Linux)", short enough that a settings row never wraps twice.
 pub const MAX_DEVICE_NAME_BYTES: usize = 64;
@@ -97,6 +103,36 @@ fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
 }
 
+/// Whether `c` reorders the text around it: a bidirectional mark,
+/// embedding, override or isolate. A name holding one can display as a
+/// different name.
+fn is_bidi_formatting(c: char) -> bool {
+    matches!(
+        c,
+        '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
+    )
+}
+
+/// Why `name`, trimmed and not empty, cannot be a device name, if it cannot.
+/// The same rule judges a name this device sets and one another device
+/// wrote: the list is something any linked device can write.
+fn device_name_fault(name: &str) -> Option<String> {
+    if name.len() > MAX_DEVICE_NAME_BYTES {
+        return Some(format!(
+            "a device name is at most {MAX_DEVICE_NAME_BYTES} bytes"
+        ));
+    }
+    if name
+        .chars()
+        .any(|c| c.is_control() || is_bidi_formatting(c))
+    {
+        return Some(
+            "a device name holds no control or bidirectional formatting characters".to_string(),
+        );
+    }
+    None
+}
+
 impl OfflineProtocol {
     // ========================================================================
     // PUBLIC API
@@ -113,22 +149,14 @@ impl OfflineProtocol {
     /// # Errors
     ///
     /// `InvalidArgument` for a name over [`MAX_DEVICE_NAME_BYTES`] or holding
-    /// a control character; an error when the name cannot be stored here.
+    /// a control or bidirectional formatting character; an error when the
+    /// name cannot be stored here.
     pub fn set_device_name(&mut self, name: Option<String>) -> Result<()> {
         let name = name
             .map(|name| name.trim().to_string())
             .filter(|name| !name.is_empty());
-        if let Some(name) = &name {
-            if name.len() > MAX_DEVICE_NAME_BYTES {
-                return Err(Error::InvalidArgument(format!(
-                    "a device name is at most {MAX_DEVICE_NAME_BYTES} bytes"
-                )));
-            }
-            if name.chars().any(char::is_control) {
-                return Err(Error::InvalidArgument(
-                    "a device name holds no control characters".to_string(),
-                ));
-            }
+        if let Some(fault) = name.as_deref().and_then(device_name_fault) {
+            return Err(Error::InvalidArgument(fault));
         }
         if self.device_link.record.device_name == name {
             return Ok(());
@@ -221,7 +249,8 @@ impl OfflineProtocol {
     }
 
     /// The personal space is (again) this device's: write its entry and
-    /// reconcile the block list. Called at start, on creating a space and
+    /// merge the block list, which waits when this device has not caught up
+    /// with the space's copy yet. Called at start, on creating a space and
     /// on joining one.
     #[cfg(feature = "data")]
     pub(crate) fn refresh_personal_space_docs(&mut self) {
@@ -232,16 +261,36 @@ impl OfflineProtocol {
         self.reconcile_synced_blocks();
     }
 
-    /// A change from another device applied to `doc` in `space`.
+    /// A change from another device applied to `doc` in `space`. This
+    /// device's copy now holds what that device's did.
     #[cfg(feature = "data")]
     pub(crate) fn personal_space_doc_applied(&mut self, space: &str, doc: &str) {
         if !self.is_personal_space(space) {
             return;
         }
         match doc {
-            DEVICES_DOC => self.emit_event(Event::linked_devices_changed(space.to_string())),
-            BLOCKS_DOC => self.reconcile_synced_blocks(),
+            DEVICES_DOC => {
+                self.repair_own_entry(space);
+                self.emit_event(Event::linked_devices_changed(space.to_string()));
+            }
+            BLOCKS_DOC => self.block_list_caught_up(true),
             _ => {}
+        }
+    }
+
+    /// This device's copy of the block list now holds another member's:
+    /// a change from it applied (`changed`), or a version offer named a
+    /// copy this one already covers. From here its writes are ordered after
+    /// the space's history, so it may merge.
+    #[cfg(feature = "data")]
+    pub(crate) fn block_list_caught_up(&mut self, changed: bool) {
+        let first = !self.device_link.record.blocks_merged;
+        if first {
+            self.device_link.record.blocks_merged = true;
+            self.persist_personal_space();
+        }
+        if first || changed {
+            self.reconcile_synced_blocks();
         }
     }
 
@@ -266,53 +315,17 @@ impl OfflineProtocol {
         }
     }
 
-    /// The user blocked (`blocked`) or unblocked `user_id` on this device:
-    /// share it with their other devices. A no-op when the block list
-    /// already agrees, which is also what keeps a block that arrived from
-    /// the list from being written back to it.
+    /// The user blocked or unblocked someone on this device: share it with
+    /// their other devices.
+    ///
+    /// The merge works it out: a block here that the list lacks and never
+    /// held is shared, an unblock here of one the list still holds and held
+    /// before is shared. Nothing is written until this device's copy of the
+    /// list holds the space's history, and a share that fails is left for
+    /// the next merge, since `synced_blocks` keeps saying what the list held.
     #[cfg(feature = "data")]
-    pub(crate) fn share_block_change(&mut self, user_id: &str, blocked: bool) {
-        let Some(space) = self.personal_space_ready() else {
-            return;
-        };
-        // A block on one of the user's own devices stays on this device.
-        // Sharing it would have every device refuse the one that is theirs,
-        // and the list is never what decides who is a linked device.
-        if self.is_linked_device(user_id) {
-            return;
-        }
-        let user = user_id.to_string();
-        let listed = match self.read_engine_map_keys(&space, BLOCKS_DOC, BLOCKED) {
-            Ok(keys) => keys.contains(&user),
-            Err(e) => {
-                warn!(error = %e, "Could not read the shared block list");
-                return;
-            }
-        };
-        if listed != blocked {
-            let result = self
-                .with_engine_doc(&space, BLOCKS_DOC, blocked, |doc| {
-                    if blocked {
-                        doc.map_set(BLOCKED, &user, DataValue::Bool { value: true })
-                    } else {
-                        doc.map_delete(BLOCKED, &user)
-                    }
-                })
-                .and_then(|()| self.data_flush(&space, BLOCKS_DOC));
-            if let Err(e) = result {
-                warn!(error = %e, "Could not share a block change with the user's devices");
-                return;
-            }
-        }
-        let synced = &mut self.device_link.record.synced_blocks;
-        match (blocked, synced.binary_search(&user)) {
-            (true, Err(at)) => synced.insert(at, user),
-            (false, Ok(at)) => {
-                synced.remove(at);
-            }
-            _ => return,
-        }
-        self.persist_personal_space();
+    pub(crate) fn share_block_change(&mut self) {
+        self.reconcile_synced_blocks();
     }
 
     // ========================================================================
@@ -359,6 +372,25 @@ impl OfflineProtocol {
         }
     }
 
+    /// Writes this device's entry again when a change from another device
+    /// left it wrong: another device renamed it, or the device that once
+    /// unlinked it removed the entry and that removal reached this copy.
+    ///
+    /// An entry written before this device caught up with the space is
+    /// ordered before the space's older changes, so a removal made while it
+    /// was unlinked wins over it. And a write of the value a copy already
+    /// holds adds nothing, so the next start would not put it back either.
+    /// Written again after the change applied, it is ordered after it.
+    #[cfg(feature = "data")]
+    fn repair_own_entry(&mut self, space: &str) {
+        let local = self.local_id.clone();
+        let (listed_name, last_active) = self.listed_device(space, &local);
+        if listed_name != self.device_link.record.device_name || last_active.is_none() {
+            debug!("Putting this device's entry in the device list back");
+            self.publish_this_device();
+        }
+    }
+
     /// What the device list says about `address`, or nothing when it says
     /// nothing or cannot be read.
     #[cfg(feature = "data")]
@@ -372,7 +404,15 @@ impl OfflineProtocol {
         match entry {
             Ok((name, active)) => (
                 match name {
-                    Some(DataValue::Text { value }) => Some(value),
+                    // Another device wrote it, so it is judged by the rule
+                    // this device's own names are: a name over the bound or
+                    // carrying characters that make it display as another
+                    // is not shown.
+                    Some(DataValue::Text { value }) => {
+                        let trimmed = value.trim();
+                        (!trimmed.is_empty() && device_name_fault(trimmed).is_none())
+                            .then(|| trimmed.to_string())
+                    }
                     _ => None,
                 },
                 match active {
@@ -404,90 +444,190 @@ impl OfflineProtocol {
         })
     }
 
+    /// Whether this device may merge with the space's block list now: its
+    /// copy holds the space's history.
+    ///
+    /// The list's rule is last writer wins, ordered by the history each
+    /// copy has seen. A write made before this device caught up is ordered
+    /// before the space's older changes, so a block shared on joining would
+    /// lose to an unblock another device made long ago, and the merge would
+    /// then read the block's absence as an unblock. A copy that is missing
+    /// says nothing at all: read as empty, it would unblock everything this
+    /// device last saw the list hold.
+    ///
+    /// The only member is caught up by definition. When it holds no copy, it
+    /// creates one (whatever it last saw belonged to a copy no other device
+    /// can have changed since), so a joining device has a list to catch up
+    /// with.
+    #[cfg(feature = "data")]
+    fn block_list_ready(&mut self, space: &str) -> bool {
+        let held = self.data_holds_doc(space, BLOCKS_DOC);
+        if held && self.device_link.record.blocks_merged {
+            return true;
+        }
+        let local = self.local_id.clone();
+        let only_member = self
+            .group_roster(space)
+            .map(|roster| roster.iter().all(|member| *member == local))
+            .unwrap_or(false);
+        if !only_member {
+            debug!("Waiting to catch up with the space's block list before merging");
+            return false;
+        }
+        if !held {
+            let created = self
+                .with_engine_doc(space, BLOCKS_DOC, true, |doc| {
+                    doc.map_set(META, "version", DataValue::Int { value: 1 })
+                })
+                .and_then(|()| self.data_flush(space, BLOCKS_DOC));
+            if let Err(e) = created {
+                warn!(error = %e, "Could not create the shared block list");
+                return false;
+            }
+            self.device_link.record.synced_blocks.clear();
+        }
+        self.device_link.record.blocks_merged = true;
+        self.persist_personal_space();
+        true
+    }
+
     /// Brings this device's block list and the space's into agreement.
     ///
-    /// A three-way merge against `synced_blocks`, what the list held when
-    /// this device last looked:
+    /// A three-way merge against `synced_blocks`, the last state both sides
+    /// agreed on, for every address on which they disagree now:
     ///
-    /// | In the list | Here | Held before | Means | Done |
+    /// | In the list | Here | Agreed before | Means | Done |
     /// |---|---|---|---|---|
-    /// | yes | no | any | another device blocked it | block here |
+    /// | yes | no | no | another device blocked it | block here |
+    /// | yes | no | yes | unblocked here, not shared yet | delete it from the list |
     /// | no | yes | yes | another device unblocked it | unblock here |
-    /// | no | yes | no | a block not shared yet | add it to the list |
+    /// | no | yes | no | blocked here, not shared yet | add it to the list |
     ///
-    /// A two-way merge cannot tell the last two rows apart: it either
-    /// unblocks every block made here before the device was linked, or
-    /// never lets an unblock made elsewhere take effect.
+    /// Without the agreed state the rows pair up and cannot be told apart:
+    /// a merge either undoes every block made here before linking, or never
+    /// lets an unblock made elsewhere take effect. Afterwards `synced_blocks`
+    /// holds each address both sides now agree on; one they still disagree
+    /// on, because a write or a block failed, keeps what it held, so the
+    /// next merge tries the same row again.
+    ///
+    /// What another device decided is applied here without being shared
+    /// back, and the record is written once, so a first merge with a long
+    /// list costs one pass, not one per address.
     #[cfg(feature = "data")]
     pub(crate) fn reconcile_synced_blocks(&mut self) {
         let Some(space) = self.personal_space_ready() else {
             return;
         };
+        if !self.block_list_ready(&space) {
+            return;
+        }
         let listed = match self.read_engine_map_keys(&space, BLOCKS_DOC, BLOCKED) {
-            Ok(keys) => keys,
+            // A key that is not an address is something another device
+            // wrote that no block could ever have produced: ignored, not
+            // retried every merge.
+            Ok(keys) => keys
+                .into_iter()
+                .filter(|key| offline_protocol_core::UserId::new(key).is_ok())
+                .collect::<BTreeSet<String>>(),
             Err(e) => {
                 warn!(error = %e, "Could not read the shared block list");
                 return;
             }
         };
-        let held_before: BTreeSet<String> = self
+        let agreed: BTreeSet<String> = self
             .device_link
             .record
             .synced_blocks
             .iter()
             .cloned()
             .collect();
-        let local: BTreeSet<String> = self.blocked_users.iter().cloned().collect();
+        let here: BTreeSet<String> = self.blocked_users.iter().cloned().collect();
+        // Read once: the list is never what decides who is a linked device,
+        // so neither this device nor one on the roster is blocked through it
+        // or shared into it.
+        let mut own: BTreeSet<String> = self
+            .group_roster(&space)
+            .unwrap_or_default()
+            .into_iter()
+            .collect();
+        own.insert(self.local_id.clone());
 
-        let mut to_block = Vec::new();
-        for address in listed.difference(&local) {
-            // Never one of the user's own devices, and never this one: the
-            // list is not what decides who is a linked device.
-            if *address == self.local_id || self.is_linked_device(address) {
+        let mut block_here = Vec::new();
+        let mut unblock_here = Vec::new();
+        let mut share_block = Vec::new();
+        let mut share_unblock = Vec::new();
+        for address in listed.symmetric_difference(&here) {
+            if own.contains(address) {
                 continue;
             }
-            to_block.push(address.clone());
-        }
-        let mut to_unblock = Vec::new();
-        let mut to_share = Vec::new();
-        for address in local.difference(&listed) {
-            if held_before.contains(address) {
-                to_unblock.push(address.clone());
-            } else if !self.is_linked_device(address) {
-                to_share.push(address.clone());
+            match (listed.contains(address), agreed.contains(address)) {
+                (true, false) => block_here.push(address.clone()),
+                (true, true) => share_unblock.push(address.clone()),
+                (false, true) => unblock_here.push(address.clone()),
+                (false, false) => share_block.push(address.clone()),
             }
         }
 
-        for address in &to_block {
-            if let Err(e) = self.block_user(address) {
-                warn!(error = %e, "Could not apply a block from the user's other devices");
+        let mut refused = 0usize;
+        for address in &block_here {
+            if self.block_user_here(address).is_err() {
+                refused += 1;
             }
         }
-        for address in &to_unblock {
-            if let Err(e) = self.unblock_user(address) {
-                warn!(error = %e, "Could not apply an unblock from the user's other devices");
+        for address in &unblock_here {
+            if self.unblock_user_here(address).is_err() {
+                refused += 1;
             }
         }
-        if !to_share.is_empty() {
+        if refused > 0 {
+            // One line, not one per address: a list another device filled
+            // past this device's limit would otherwise log thousands.
+            warn!(
+                refused,
+                "Could not apply some blocks or unblocks from the user's other devices"
+            );
+        }
+
+        let mut list_now = listed;
+        if !share_block.is_empty() || !share_unblock.is_empty() {
             let result = self
-                .with_engine_doc(&space, BLOCKS_DOC, true, |doc| {
-                    for address in &to_share {
+                .with_engine_doc(&space, BLOCKS_DOC, !share_block.is_empty(), |doc| {
+                    for address in &share_block {
                         doc.map_set(BLOCKED, address, DataValue::Bool { value: true })?;
+                    }
+                    for address in &share_unblock {
+                        doc.map_delete(BLOCKED, address)?;
                     }
                     Ok(())
                 })
                 .and_then(|()| self.data_flush(&space, BLOCKS_DOC));
-            if let Err(e) = result {
-                // Left out of `synced_blocks`, so the next reconcile shares
-                // them again rather than reading their absence as an unblock.
-                warn!(error = %e, "Could not share this device's blocks");
-                to_share.clear();
+            match result {
+                Ok(()) => {
+                    list_now.extend(share_block);
+                    for address in &share_unblock {
+                        list_now.remove(address);
+                    }
+                }
+                Err(e) => warn!(error = %e, "Could not share this device's block list changes"),
             }
         }
 
-        let mut synced: Vec<String> = listed.into_iter().chain(to_share).collect();
-        synced.sort();
-        synced.dedup();
+        let here_now: BTreeSet<String> = self.blocked_users.iter().cloned().collect();
+        let synced: Vec<String> = list_now
+            .union(&here_now)
+            .chain(agreed.iter())
+            .filter(|address| {
+                let in_list = list_now.contains(*address);
+                if in_list == here_now.contains(*address) {
+                    in_list
+                } else {
+                    agreed.contains(*address)
+                }
+            })
+            .cloned()
+            .collect::<BTreeSet<String>>()
+            .into_iter()
+            .collect();
         if synced != self.device_link.record.synced_blocks {
             self.device_link.record.synced_blocks = synced;
             self.persist_personal_space();

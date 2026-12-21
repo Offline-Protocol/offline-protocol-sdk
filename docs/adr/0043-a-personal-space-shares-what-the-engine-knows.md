@@ -44,8 +44,9 @@ reserved `_op.` prefix:
 - `_op.devices` has two maps keyed by device address: `names` (what each
   device calls itself) and `active` (when it last started with the space, by
   its own clock). Each device writes only its own entry, at start, on
-  creating or joining a space, and when the user renames it. The device that
-  removes another removes its entry.
+  creating or joining a space, when the user renames it, and whenever a
+  change from another device leaves it wrong. The device that removes
+  another removes its entry.
 - `_op.blocks` has one map, `blocked`, keyed by blocked address. The key's
   presence is the block, so an unblock deletes the key and the map's
   last-writer-wins rule settles a block and an unblock made apart.
@@ -56,10 +57,22 @@ this one ever having done it. Both are always replicated, whatever the
 application's interest, and `data_remove_space` keeps them.
 
 **A block list merge is three-way.** Each device remembers, in its sealed
-personal-space record, what the shared list held when it last reconciled.
-Absent from the list, present here, held before: another device unblocked
-it. Absent from the list, present here, not held before: a block not shared
-yet. A two-way merge cannot tell those two apart.
+personal-space record, what it and the shared list last agreed on. Absent
+from the list, present here, agreed before: another device unblocked it.
+Absent from the list, present here, not agreed before: a block not shared
+yet. The mirror pair settles a block made elsewhere against an unblock made
+here. A two-way merge cannot tell either pair apart.
+
+**A device merges only once its copy of the list holds the space's
+history.** The list's last-writer-wins rule orders writes by the history
+each copy has seen. A device that shared its blocks on joining, before the
+space's copy reached it, would have them ordered before an unblock made in
+the space long ago, and lose them on every device. So a joiner writes
+nothing to the list until a change from it applies or a member's offer
+names a copy its own already covers, and the device that creates the space
+writes a marker so there is always a copy to catch up with. A copy a device
+does not hold is never read as empty, which would unblock everything it last
+agreed on.
 
 **A linked device is never blocked through the list, and a block on a linked
 device is never shared.** Sharing it would have every device refuse the one
@@ -76,7 +89,9 @@ that is theirs.
 
 **The API** adds `linked_devices()`, returning address, name, last activity
 and whether it is this device, and `set_device_name(name)` (at most 64 UTF-8
-bytes once trimmed, no control characters, kept across restarts and spaces).
+bytes once trimmed, no control or bidirectional formatting characters, kept
+across restarts and spaces). A name another device wrote is held to the same
+rule before it is shown.
 The event `linked_devices_changed { space_id }` fires when another device's
 entry arrives.
 
@@ -85,7 +100,9 @@ entry arrives.
 - An application shows "Sam's iPhone, active yesterday" with one call, and
   a block holds on every device the user has.
 - A stolen device that is still linked can unblock someone on every device,
-  and rename itself to look like another. Unlinking it is the remedy, as it
+  block up to the block limit on every device, and rename itself to look
+  like another. It can rename another device too, until that device hears
+  of it and writes its own name back. Unlinking it is the remedy, as it
   already was for its access to every document
   ([R37](../security/threat-model.md#r37-a-device-link-code-admits-whoever-presents-it-first)).
 - `last_active_ms` is the other device's clock. It is a hint for a person to
@@ -109,6 +126,8 @@ entry arrives.
 Reading membership from `_op.devices` would let any linked device add an
 address to the user's devices with one write. Sharing a block on a linked
 device would let one device cut the user off from another. Making the merge
-two-way loses either every pre-link block or every remote unblock. Each of
+two-way loses either every pre-link block or every remote unblock. Letting a
+joiner write to the list before it has caught up, or reading a missing copy
+as an empty one, loses blocks the user made. Each of
 those is a one-line simplification; the tests in
 `protocol/tests/device_link.rs` that name them fail.

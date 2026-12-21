@@ -31,6 +31,9 @@ struct Device {
     events: Arc<Mutex<Vec<Event>>>,
     secure: Arc<InMemoryStorage>,
     state: Arc<InMemoryStorage>,
+    /// A data store of its own, apart from the protocol state, once
+    /// `restart_with_a_fresh_data_store` has given it one.
+    data: Option<Arc<InMemoryStorage>>,
 }
 
 fn config(label: &str) -> ProtocolConfig {
@@ -45,7 +48,7 @@ impl Device {
     fn new(label: &str) -> Self {
         let secure = crate::test_identity::seeded_storage(label);
         let state = Arc::new(InMemoryStorage::new());
-        let (protocol, transport, events) = Self::boot(label, &secure, &state);
+        let (protocol, transport, events) = Self::boot(label, &secure, &state, None);
         Self {
             label: label.to_string(),
             protocol,
@@ -54,6 +57,7 @@ impl Device {
             events,
             secure,
             state,
+            data: None,
         }
     }
 
@@ -61,8 +65,15 @@ impl Device {
         label: &str,
         secure: &Arc<InMemoryStorage>,
         state: &Arc<InMemoryStorage>,
+        data: Option<&Arc<InMemoryStorage>>,
     ) -> (OfflineProtocol, MockTransport, Arc<Mutex<Vec<Event>>>) {
-        let mut protocol = OfflineProtocol::new(config(label)).expect("protocol");
+        let mut config = config(label);
+        if let Some(data) = data {
+            config.data.storage = Some(Arc::new(TestProtocolStateStorage {
+                storage: data.clone(),
+            }));
+        }
+        let mut protocol = OfflineProtocol::new(config).expect("protocol");
         protocol
             .initialize_mls(
                 secure.clone(),
@@ -87,10 +98,18 @@ impl Device {
     /// The same install relaunched: same identity, same MLS and protocol
     /// state, fresh process.
     fn restart(&mut self) {
-        let (protocol, transport, events) = Self::boot(&self.label, &self.secure, &self.state);
+        let (protocol, transport, events) =
+            Self::boot(&self.label, &self.secure, &self.state, self.data.as_ref());
         self.protocol = protocol;
         self.transport = transport;
         self.events = events;
+    }
+
+    /// Relaunched with the protocol state kept and every document gone, as
+    /// when an application moves its documents to a new store.
+    fn restart_with_a_fresh_data_store(&mut self) {
+        self.data = Some(Arc::new(InMemoryStorage::new()));
+        self.restart();
     }
 
     /// A reinstall that keeps the MLS store, as the iOS Keychain does, and
@@ -2859,6 +2878,307 @@ fn own_devices_open_a_session_with_automatic_key_exchange_off() {
             .confirmed_sessions
             .contains(&stranger),
         "anyone else still waits for the application"
+    );
+}
+
+/// Writes `key` in one of the engine's documents as a hostile linked device
+/// could: straight to the document, past every rule the engine's own calls
+/// apply.
+fn write_as_a_linked_device(
+    device: &mut Device,
+    doc: &str,
+    collection: &str,
+    key: &str,
+    value: DataValue,
+) {
+    let space = space_of(device);
+    device
+        .protocol
+        .with_engine_doc(&space, doc, true, |document| {
+            document.map_set(collection, key, value)
+        })
+        .expect("write the engine document");
+    device.protocol.data_flush(&space, doc).expect("flush");
+}
+
+#[test]
+fn a_block_made_before_linking_outlives_an_older_unblock_in_the_space() {
+    let mut room = Room::new(&["phone", "laptop", "stranger"]);
+    let stranger = room.devices[STRANGER].address.clone();
+    room.run(10);
+    room.devices[PHONE]
+        .protocol
+        .create_personal_space()
+        .expect("space");
+    // Long ago the phone blocked and unblocked the stranger, so the space's
+    // list holds a removal of that address.
+    room.devices[PHONE]
+        .protocol
+        .block_user(&stranger)
+        .expect("block");
+    room.devices[PHONE]
+        .protocol
+        .unblock_user(&stranger)
+        .expect("unblock");
+    // The laptop, not linked yet, blocks the stranger now.
+    room.devices[LAPTOP]
+        .protocol
+        .block_user(&stranger)
+        .expect("block on the laptop");
+
+    room.link(PHONE, LAPTOP);
+    room.run(40);
+
+    for index in [PHONE, LAPTOP] {
+        assert!(
+            room.devices[index].protocol.is_user_blocked(&stranger),
+            "the newer block holds on both devices; shared before the laptop caught up, \
+             it was ordered before the old unblock and lost to it"
+        );
+    }
+}
+
+#[test]
+fn a_device_linked_again_shows_its_name_on_the_others() {
+    let mut room = Room::new(&["phone", "laptop"]);
+    let laptop = room.devices[LAPTOP].address.clone();
+    room.run(10);
+    room.link(PHONE, LAPTOP);
+    room.devices[LAPTOP]
+        .protocol
+        .set_device_name(Some("Laptop".to_string()))
+        .expect("name");
+    room.run(30);
+    room.devices[PHONE]
+        .protocol
+        .unlink_device(&laptop)
+        .expect("unlink");
+    room.run(30);
+
+    // Linked again with the same name. Its copy still holds that name, so
+    // writing it again adds nothing, and the phone's removal of the entry
+    // is newer than the write it holds.
+    room.link(PHONE, LAPTOP);
+    room.run(40);
+
+    let seen = named(&mut room.devices[PHONE]);
+    assert!(
+        seen.iter()
+            .any(|(address, name, _)| *address == laptop && name.as_deref() == Some("Laptop")),
+        "the relinked laptop puts its entry back: {seen:?}"
+    );
+}
+
+#[test]
+fn a_lost_copy_of_the_block_list_unblocks_nothing() {
+    let mut room = Room::new(&["phone", "laptop", "stranger"]);
+    let stranger = room.devices[STRANGER].address.clone();
+    room.run(10);
+    room.link(PHONE, LAPTOP);
+    room.devices[PHONE]
+        .protocol
+        .block_user(&stranger)
+        .expect("block");
+    room.run(30);
+    assert!(room.devices[LAPTOP].protocol.is_user_blocked(&stranger));
+
+    // The laptop loses every document while away from the phone. Its
+    // record still says the list held the stranger.
+    room.offline.push(LAPTOP);
+    room.devices[LAPTOP].restart_with_a_fresh_data_store();
+    room.run(10);
+    assert!(
+        room.devices[LAPTOP].protocol.is_user_blocked(&stranger),
+        "a list this device does not hold says nothing; read as empty it is an unblock"
+    );
+
+    room.offline.clear();
+    room.run(40);
+    for index in [PHONE, LAPTOP] {
+        assert!(
+            room.devices[index].protocol.is_user_blocked(&stranger),
+            "still blocked once the list is back"
+        );
+    }
+}
+
+#[test]
+fn an_unblock_this_device_could_not_share_is_shared_by_the_next_merge() {
+    let mut room = Room::new(&["phone", "laptop", "stranger"]);
+    let stranger = room.devices[STRANGER].address.clone();
+    room.run(10);
+    room.link(PHONE, LAPTOP);
+    room.devices[PHONE]
+        .protocol
+        .block_user(&stranger)
+        .expect("block");
+    room.run(30);
+    assert!(room.devices[LAPTOP].protocol.is_user_blocked(&stranger));
+
+    // Unblocked on the laptop while the list could not be written: the
+    // list still holds the stranger, and so does what both last agreed.
+    room.devices[LAPTOP]
+        .protocol
+        .unblock_user_here(&stranger)
+        .expect("unblock locally");
+    room.devices[LAPTOP].protocol.reconcile_synced_blocks();
+    room.run(30);
+
+    for index in [PHONE, LAPTOP] {
+        assert!(
+            !room.devices[index].protocol.is_user_blocked(&stranger),
+            "the unblock is shared, not undone by the list it never reached"
+        );
+    }
+}
+
+#[test]
+fn a_long_block_list_made_before_linking_reaches_the_other_device() {
+    let mut room = Room::new(&["phone", "laptop"]);
+    room.run(10);
+    let blocked: Vec<String> = (0..200).map(|n| id(&format!("blocked-{n}"))).collect();
+    for address in &blocked {
+        room.devices[LAPTOP]
+            .protocol
+            .block_user(address)
+            .expect("block on the laptop");
+    }
+
+    room.link(PHONE, LAPTOP);
+    room.run(40);
+
+    assert_eq!(
+        sorted(room.devices[PHONE].protocol.get_blocked_users()),
+        sorted(blocked.clone())
+    );
+    let mut synced = room.devices[PHONE]
+        .protocol
+        .device_link
+        .record
+        .synced_blocks
+        .clone();
+    synced.sort();
+    assert_eq!(synced, sorted(blocked), "the phone agrees with the list");
+}
+
+#[test]
+fn names_another_device_wrote_are_judged_like_this_devices_own() {
+    let mut room = Room::new(&["phone", "laptop"]);
+    let laptop = room.devices[LAPTOP].address.clone();
+    room.run(10);
+    room.link(PHONE, LAPTOP);
+    assert!(matches!(
+        room.devices[PHONE]
+            .protocol
+            .set_device_name(Some("Sam\u{202E}enohp".to_string())),
+        Err(Error::InvalidArgument(_))
+    ));
+
+    for hostile in [
+        "x".repeat(MAX_NAME_BYTES_PLUS_ONE),
+        "Lap\u{202E}pot".to_string(),
+    ] {
+        write_as_a_linked_device(
+            &mut room.devices[LAPTOP],
+            "_op.devices",
+            "names",
+            &laptop,
+            DataValue::text(&hostile),
+        );
+        room.run(20);
+        let seen = named(&mut room.devices[PHONE]);
+        assert!(
+            seen.iter()
+                .any(|(address, name, _)| *address == laptop && name.is_none()),
+            "a name this device could not set is not shown: {seen:?}"
+        );
+    }
+}
+
+const MAX_NAME_BYTES_PLUS_ONE: usize = crate::MAX_DEVICE_NAME_BYTES + 1;
+
+#[test]
+fn a_device_puts_its_name_back_when_another_device_renames_it() {
+    let mut room = Room::new(&["phone", "laptop"]);
+    let phone = room.devices[PHONE].address.clone();
+    room.run(10);
+    room.link(PHONE, LAPTOP);
+    room.devices[PHONE]
+        .protocol
+        .set_device_name(Some("Phone".to_string()))
+        .expect("name");
+    room.run(30);
+
+    write_as_a_linked_device(
+        &mut room.devices[LAPTOP],
+        "_op.devices",
+        "names",
+        &phone,
+        DataValue::text("Impostor"),
+    );
+    room.run(40);
+
+    let seen = named(&mut room.devices[LAPTOP]);
+    assert!(
+        seen.iter()
+            .any(|(address, name, _)| *address == phone && name.as_deref() == Some("Phone")),
+        "the phone heard the rename and wrote its own name again: {seen:?}"
+    );
+}
+
+#[test]
+fn a_block_list_entry_that_is_not_an_address_is_ignored() {
+    let mut room = Room::new(&["phone", "laptop"]);
+    room.run(10);
+    room.link(PHONE, LAPTOP);
+    write_as_a_linked_device(
+        &mut room.devices[LAPTOP],
+        "_op.blocks",
+        "blocked",
+        "not/an/address",
+        DataValue::Bool { value: true },
+    );
+    room.run(30);
+    assert!(room.devices[PHONE].protocol.get_blocked_users().is_empty());
+    assert!(
+        room.devices[PHONE]
+            .protocol
+            .device_link
+            .record
+            .synced_blocks
+            .is_empty(),
+        "nothing to agree on"
+    );
+}
+
+#[test]
+fn a_device_linked_again_shares_a_block_made_while_it_was_out() {
+    let mut room = Room::new(&["phone", "laptop", "stranger"]);
+    let laptop = room.devices[LAPTOP].address.clone();
+    let stranger = room.devices[STRANGER].address.clone();
+    room.run(10);
+    room.link(PHONE, LAPTOP);
+    room.devices[PHONE]
+        .protocol
+        .unlink_device(&laptop)
+        .expect("unlink");
+    room.run(30);
+    // Out of the space, so the block stays on the laptop for now.
+    room.devices[LAPTOP]
+        .protocol
+        .block_user(&stranger)
+        .expect("block while unlinked");
+
+    // Linked again. Nobody touched the block list meanwhile, so the
+    // laptop's copy already holds everything the phone's does: no change
+    // arrives to apply, and only the phone's version offer says the laptop
+    // has caught up.
+    room.link(PHONE, LAPTOP);
+    room.run(40);
+
+    assert!(
+        room.devices[PHONE].protocol.is_user_blocked(&stranger),
+        "the block made while apart reached the phone"
     );
 }
 

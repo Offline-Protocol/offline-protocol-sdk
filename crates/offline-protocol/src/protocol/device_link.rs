@@ -260,6 +260,14 @@ pub(crate) struct PersonalSpaceRecord {
     /// another device unblocked it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) synced_blocks: Vec<String>,
+    /// Whether this device's copy of the space's block list holds the
+    /// space's history: it created the space, was its only member, or has
+    /// caught up with another member's copy. Until then it writes nothing
+    /// to the list. A write made earlier is ordered before every change the
+    /// space already made, so an older unblock would delete a block this
+    /// device shares on joining.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) blocks_merged: bool,
 }
 
 /// A device this device admitted to its personal space.
@@ -1128,9 +1136,10 @@ impl OfflineProtocol {
             self.local_id.clone(),
             issuer.to_string(),
         ));
-        // The space's documents have not reached this device yet, so this
-        // shares its blocks and entry; the ones already in the space arrive
-        // with the first sync and are merged when they apply.
+        // The space's documents have not reached this device yet. Its entry
+        // in the device list is written now; its blocks wait until its copy
+        // of the block list has caught up with the space's, so they are
+        // ordered after every change the space already made.
         #[cfg(feature = "data")]
         self.refresh_personal_space_docs();
     }
@@ -1630,8 +1639,10 @@ impl OfflineProtocol {
         record.space_id = space;
         record.unlinked.clear();
         record.admitted.clear();
-        // What the last space's block list held says nothing about the next.
+        // What the last space's block list held says nothing about the next,
+        // and this device has not caught up with the next one's.
         record.synced_blocks.clear();
+        record.blocks_merged = false;
     }
 
     /// A Welcome noted by [`Self::note_link_join`] was not joined after all:

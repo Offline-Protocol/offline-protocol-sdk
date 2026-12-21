@@ -44,13 +44,17 @@ Questions about a release, or about upgrading to one? Ask in the
   - **A device list with names.** `set_device_name(name)` sets what this
     device calls itself (at most 64 UTF-8 bytes, kept across restarts, may be
     set before linking), and `linked_devices()` returns every device in the
-    space with `address`, `name`, `last_active_ms` and `this_device`. A new
+    space with `address`, `name`, `last_active_ms` and `this_device`. A name
+    holds no control or bidirectional formatting characters, and one another
+    device wrote is held to the same rule before it is shown. A new
     event, `linked_devices_changed`, fires when another device's entry
     arrives, so a `switch` that must be exhaustive needs a case.
   - **One block list.** A block on one device reaches the user's other
     devices, and so does an unblock, including one made while they were
-    apart. Blocks made before linking are shared both ways. A block on one of
-    the user's own devices stays on the device that made it.
+    apart. Blocks made before linking are shared both ways, and a joining
+    device shares nothing until it has caught up with the space's list, so a
+    block it brings is never lost to an older unblock there. A block on one
+    of the user's own devices stays on the device that made it.
   - **Own devices are not strangers.** Linked devices exchange key packages
     even with `auto_key_exchange` off, so they can open the session a fast
     link or a real-time link needs. A fast link one of them starts is taken

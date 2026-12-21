@@ -440,38 +440,72 @@ Each device wants them whatever its application's interest.
 
 | Document | Collection | Key | Value | Written by |
 |----------|-----------|-----|-------|-----------|
-| `_op.devices` | `names` (map) | device address | text, the device's name | that device, at start, on creating or joining the space, and on `set_device_name`; removed by the device that unlinks it |
+| `_op.devices` | `names` (map) | device address | text, the device's name | that device, at start, on creating or joining the space, on `set_device_name`, and whenever a change from another device leaves its entry wrong; removed by the device that unlinks it |
 | `_op.devices` | `active` (map) | device address | integer, wall-clock ms by that device's clock | that device, with its name |
-| `_op.blocks` | `blocked` (map) | blocked address | `true` | any device, on a block; an unblock deletes the key |
+| `_op.blocks` | `blocked` (map) | blocked address | `true` | any device that has caught up with the list (below), on a block; an unblock deletes the key |
+| `_op.blocks` | `meta` (map) | `version` | integer `1` | the device that creates the list, once, so the list exists for a joining device to catch up with |
 
 `linked_devices()` returns each roster member with its `names` and `active`
 entries (`None` until they arrive, or while the data layer is off) and
 whether it is this device; this device's name comes from its own record, so
 it is right before the first write lands. `set_device_name(name)` trims the
-name, refuses one over 64 UTF-8 bytes or holding a control character, keeps
-it in the sealed personal-space record (so it survives a restart, and a
-device names itself before it is linked), and writes it to the space when
-there is one. `linked_devices_changed` fires when another device's change to
+name, refuses one over 64 UTF-8 bytes or holding a control character or a
+bidirectional formatting character (U+061C, U+200E, U+200F, U+202A to
+U+202E, U+2066 to U+2069), keeps it in the sealed personal-space record (so
+it survives a restart, and a device names itself before it is linked), and
+writes it to the space when there is one. A name another device wrote is
+judged by the same rule, and one that fails it is reported as `None`.
+`linked_devices_changed` fires when another device's change to
 `_op.devices` is applied here.
+
+**A device keeps its own entry right.** When a change from another device to
+`_op.devices` applies and leaves this device's name different from its
+record, or its `active` entry missing, it writes its entry again. A write
+made before a device caught up with the space is ordered before the space's
+older changes, so the removal left by the device that once unlinked it wins
+over the entry it writes on joining again; and writing a value its copy
+already holds adds nothing, so its next start would not repair it either.
+The same rule undoes another linked device renaming it.
 
 ### The block list
 
-A block or an unblock on any device is written to `_op.blocks` and flushed.
-Each device keeps, in its sealed record, `synced_blocks`: what the list held
-when it last reconciled. When a change to `_op.blocks` arrives, and at start,
-creation and joining, the device merges three ways:
+A block or an unblock on any device is merged into `_op.blocks` and flushed.
+Each device keeps, in its sealed record, `synced_blocks`: the addresses this
+device and the list last agreed were blocked. On a block or unblock here,
+when a change to `_op.blocks` applies, and at start, creation and joining,
+the device merges three ways, for every address the list and this device
+disagree on:
 
 | In the list | Blocked here | In `synced_blocks` | Meaning | Action |
 |---|---|---|---|---|
-| yes | no | any | another device blocked | block here |
+| yes | no | no | another device blocked | block here |
+| yes | no | yes | unblocked here, not yet shared | delete from the list |
 | no | yes | yes | another device unblocked | unblock here |
 | no | yes | no | blocked here, not yet shared | add to the list |
 
-`synced_blocks` is then the list as it now stands. A block that could not be
-shared is left out of it, so the next merge shares it again rather than
-read its absence as an unblock. A block on one of the user's own devices is
-never added to the list, and an entry naming one, or this device, is never
-applied. Leaving the personal space clears `synced_blocks`.
+A block or unblock that came from the list is applied without being written
+back to it. Afterwards `synced_blocks` holds every address both sides agree
+is blocked; an address they still disagree on, because a write or a block
+failed, keeps its old entry, so the next merge takes the same row again
+rather than undoing what it could not share. A block on one of the user's own
+devices is never added to the list, an entry naming one, or this device, is
+never applied, and a key that is not a valid user id is ignored.
+
+**A device merges only once its copy holds the space's history.** The list
+settles a block and an unblock by last writer wins, ordered by the history
+each copy has seen, so a write made before a device caught up is ordered
+before every change the space already made: a block a device shares on
+joining would lose to an unblock another device made long ago, and the merge
+would then read the block's absence as an unblock. A device has caught up
+when a change to `_op.blocks` from another member applies, or a member's
+version offer names a copy of `_op.blocks` its own already includes. Until
+then it neither reads the list nor writes to it. A copy it does not hold says
+nothing: read as empty, it would unblock every address in `synced_blocks`.
+The only member of a space has caught up by definition, and when it holds no
+copy it creates one with the `meta` entry and clears `synced_blocks`. That is
+how the creator makes the list a joiner catches up with. The record keeps
+whether the device has caught up (`blocks_merged`); leaving the personal space
+clears it and `synced_blocks`.
 
 ### Own devices
 
