@@ -87,6 +87,7 @@ RCT_EXTERN_METHOD(sendConnectionRequest:(NSString *)recipient
                   senderName:(NSString *)senderName
                   keyPackage:(NSArray *)keyPackage
                   initialMessage:(NSString *)initialMessage
+                  metadata:(NSString *)metadata
                   resolver:(RCTPromiseResolveBlock)resolve
                   rejecter:(RCTPromiseRejectBlock)reject)
 

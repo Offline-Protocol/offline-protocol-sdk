@@ -1057,11 +1057,21 @@ object ProtocolEngineHostBridge {
     fun sendConnectionRequest(host: ProtocolEngineHost, ctx: Context?, arguments: Any?): Any? {
         val map = mapFromAny(arguments)
         val proto = host.requireProtocolBridge()
-        return proto.sendConnectionRequest(
+        // One bridge method, two engine calls: a request without hints goes
+        // out exactly as it did before the field existed.
+        val metadata = optionalString(map, "metadata")
+            ?: return proto.sendConnectionRequest(
+                requireString(map, "recipient"),
+                requireString(map, "senderName"),
+                ubyteList(map, "keyPackage").ifEmpty { null },
+                optionalString(map, "initialMessage"),
+            )
+        return proto.sendConnectionRequestWithMetadata(
             requireString(map, "recipient"),
             requireString(map, "senderName"),
             ubyteList(map, "keyPackage").ifEmpty { null },
             optionalString(map, "initialMessage"),
+            metadata,
         )
     }
 

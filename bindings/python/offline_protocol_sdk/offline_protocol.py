@@ -981,6 +981,8 @@ def _uniffi_check_api_checksums(lib):
         raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     if lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_send_connection_request() != 32445:
         raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    if lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_send_connection_request_with_metadata() != 30509:
+        raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     if lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_send_file() != 51826:
         raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     if lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_send_file_from_path() != 60049:
@@ -1765,6 +1767,9 @@ _UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_reticu
 _UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_send_connection_request.argtypes = (
 )
 _UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_send_connection_request.restype = ctypes.c_uint16
+_UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_send_connection_request_with_metadata.argtypes = (
+)
+_UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_send_connection_request_with_metadata.restype = ctypes.c_uint16
 _UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_send_file.argtypes = (
 )
 _UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_send_file.restype = ctypes.c_uint16
@@ -3274,6 +3279,16 @@ _UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_send_connect
     ctypes.POINTER(_UniffiRustCallStatus),
 )
 _UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_send_connection_request.restype = _UniffiRustBuffer
+_UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_send_connection_request_with_metadata.argtypes = (
+    ctypes.c_uint64,
+    _UniffiRustBuffer,
+    _UniffiRustBuffer,
+    _UniffiRustBuffer,
+    _UniffiRustBuffer,
+    _UniffiRustBuffer,
+    ctypes.POINTER(_UniffiRustCallStatus),
+)
+_UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_send_connection_request_with_metadata.restype = _UniffiRustBuffer
 _UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_send_file.argtypes = (
     ctypes.c_uint64,
     _UniffiRustBuffer,
@@ -12326,6 +12341,8 @@ class OfflineProtocolProtocol(typing.Protocol):
         raise NotImplementedError
     def send_connection_request(self, recipient: str,sender_name: str,key_package: typing.Optional[typing.List[int]],initial_message: typing.Optional[str]) -> str:
         raise NotImplementedError
+    def send_connection_request_with_metadata(self, recipient: str,sender_name: str,key_package: typing.Optional[typing.List[int]],initial_message: typing.Optional[str],metadata: typing.Optional[str]) -> str:
+        raise NotImplementedError
     def send_file(self, recipient: str,file_data: typing.List[int],file_name: str) -> str:
         raise NotImplementedError
     def send_file_from_path(self, recipient: str,file_path: str,file_name: str) -> str:
@@ -14855,6 +14872,33 @@ class OfflineProtocol(OfflineProtocolProtocol):
         _uniffi_ffi_result = _uniffi_rust_call_with_error(
             _uniffi_error_converter,
             _UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_send_connection_request,
+            *_uniffi_lowered_args,
+        )
+        return _uniffi_lift_return(_uniffi_ffi_result)
+    def send_connection_request_with_metadata(self, recipient: str,sender_name: str,key_package: typing.Optional[typing.List[int]],initial_message: typing.Optional[str],metadata: typing.Optional[str]) -> str:
+        
+        _UniffiFfiConverterString.check_lower(recipient)
+
+        _UniffiFfiConverterString.check_lower(sender_name)
+
+        _UniffiFfiConverterOptionalSequenceUInt8.check_lower(key_package)
+
+        _UniffiFfiConverterOptionalString.check_lower(initial_message)
+
+        _UniffiFfiConverterOptionalString.check_lower(metadata)
+        _uniffi_lowered_args = (
+            self._uniffi_clone_handle(),
+            _UniffiFfiConverterString.lower(recipient),
+            _UniffiFfiConverterString.lower(sender_name),
+            _UniffiFfiConverterOptionalSequenceUInt8.lower(key_package),
+            _UniffiFfiConverterOptionalString.lower(initial_message),
+            _UniffiFfiConverterOptionalString.lower(metadata),
+        )
+        _uniffi_lift_return = _UniffiFfiConverterString.lift
+        _uniffi_error_converter = _UniffiFfiConverterTypeProtocolError
+        _uniffi_ffi_result = _uniffi_rust_call_with_error(
+            _uniffi_error_converter,
+            _UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_send_connection_request_with_metadata,
             *_uniffi_lowered_args,
         )
         return _uniffi_lift_return(_uniffi_ffi_result)

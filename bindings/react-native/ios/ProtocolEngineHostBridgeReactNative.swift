@@ -585,9 +585,9 @@ enum ProtocolEngineHostBridgeReactNative {
         }
     }
 
-    static func sendConnectionRequest(_ module: OfflineProtocolModule, _ recipient: String, senderName: String, keyPackage: [NSNumber]?, initialMessage: String?, resolver: @escaping RCTPromiseResolveBlock, rejecter: @escaping RCTPromiseRejectBlock) {
+    static func sendConnectionRequest(_ module: OfflineProtocolModule, _ recipient: String, senderName: String, keyPackage: [NSNumber]?, initialMessage: String?, metadata: String?, resolver: @escaping RCTPromiseResolveBlock, rejecter: @escaping RCTPromiseRejectBlock) {
         run(module, resolver: resolver, rejecter: rejecter, errorCode: "ERROR_CONNECTION_REQUEST", errorMessage: "Failed to send connection request", mapProtocolErrors: true) { host, env in
-            try ProtocolEngineHostBridge.sendConnectionRequest(host: host, env: env, arguments: ["recipient": recipient, "senderName": senderName, "keyPackage": BridgeResults.byteListArgument(keyPackage), "initialMessage": initialMessage])
+            try ProtocolEngineHostBridge.sendConnectionRequest(host: host, env: env, arguments: ["recipient": recipient, "senderName": senderName, "keyPackage": BridgeResults.byteListArgument(keyPackage), "initialMessage": initialMessage, "metadata": metadata])
         }
     }
 

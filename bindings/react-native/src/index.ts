@@ -2024,7 +2024,8 @@ export class OfflineProtocol {
       params.recipient,
       params.senderName,
       params.keyPackage ?? null,
-      params.initialMessage ?? null
+      params.initialMessage ?? null,
+      params.metadata ?? null
     );
     return messageId;
   }

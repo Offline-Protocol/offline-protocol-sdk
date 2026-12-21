@@ -4077,6 +4077,7 @@ fn test_process_internal_message_connection_request_event() {
         key_package: Some(vec![9, 8, 7]),
         initial_message: Some("hey, it's Alice from the trail".to_string()),
         device_link: None,
+        metadata: None,
     };
     let content = format!(
         "{}{}",
@@ -4098,6 +4099,7 @@ fn test_process_internal_message_connection_request_event() {
             timestamp,
             key_package,
             initial_message,
+            metadata: _,
         } => {
             assert_eq!(sender, &id("alice"));
             assert_eq!(sender_name, "Alice");
@@ -4110,6 +4112,114 @@ fn test_process_internal_message_connection_request_event() {
         }
         _ => panic!("Wrong event type"),
     }
+}
+
+/// Metadata is the application's: it reaches the recipient's event exactly
+/// as sent, and a request without it surfaces as it always did.
+#[test]
+fn connection_request_metadata_is_passed_through_untouched() {
+    let mut protocol = OfflineProtocol::new(create_test_config()).unwrap();
+    let events: Arc<Mutex<Vec<Event>>> = Arc::new(Mutex::new(Vec::new()));
+    let events_handle = Arc::clone(&events);
+    protocol.on_event(move |event| {
+        events_handle.lock().unwrap().push(event);
+    });
+
+    // Not JSON the engine would recognise, and with characters a careless
+    // pass through would normalise.
+    let hints = "{\"v\":1,\"via\":\"invite-link\"}  \u{e0041}caf\u{e9}";
+    let payload = ConnectionRequestPayload {
+        sender_name: "Alice".to_string(),
+        timestamp_ms: 12345,
+        key_package: None,
+        initial_message: Some("hello".to_string()),
+        device_link: None,
+        metadata: Some(hints.to_string()),
+    };
+    let content = format!(
+        "{}{}",
+        internal_prefixes::CONN_REQUEST,
+        serde_json::to_string(&payload).unwrap()
+    );
+    let message = signed_frame(&id("alice"), "user123", &content);
+    assert!(matches!(
+        protocol.process_internal_message(&message),
+        Some(InternalMessageResult::Consumed)
+    ));
+
+    let captured = events.lock().unwrap();
+    match &captured[0] {
+        Event::ConnectionRequestReceived {
+            metadata,
+            initial_message,
+            ..
+        } => {
+            assert_eq!(metadata.as_deref(), Some(hints));
+            assert_eq!(initial_message.as_deref(), Some("hello"));
+        }
+        other => panic!("expected ConnectionRequestReceived, got {other:?}"),
+    }
+}
+
+/// The compatibility the field rests on, in both directions: a request from
+/// a build that predates it still parses, and a build that predates it
+/// ignores the key and keeps everything else. A request without metadata is
+/// byte-for-byte what it was before the field existed.
+#[test]
+fn connection_request_metadata_is_additive_on_the_wire() {
+    let old_request = r#"{"sender_name":"Alice","timestamp_ms":1,"initial_message":"hi"}"#;
+    let parsed: ConnectionRequestPayload = serde_json::from_str(old_request).unwrap();
+    assert_eq!(parsed.metadata, None);
+    assert_eq!(serde_json::to_string(&parsed).unwrap(), old_request);
+
+    /// The payload as a build before this field declares it.
+    #[derive(serde::Deserialize)]
+    struct OldPayload {
+        sender_name: String,
+        #[serde(default)]
+        initial_message: Option<String>,
+    }
+    let new_request = serde_json::to_string(&ConnectionRequestPayload {
+        sender_name: "Alice".to_string(),
+        timestamp_ms: 1,
+        key_package: None,
+        initial_message: Some("hi".to_string()),
+        device_link: None,
+        metadata: Some("hint".to_string()),
+    })
+    .unwrap();
+    let seen_by_old: OldPayload = serde_json::from_str(&new_request).unwrap();
+    assert_eq!(seen_by_old.sender_name, "Alice");
+    assert_eq!(seen_by_old.initial_message.as_deref(), Some("hi"));
+}
+
+/// Over the cap is refused at the call, before a message id exists: the
+/// frame is a plaintext control frame that fragments over Bluetooth.
+#[test]
+fn connection_request_metadata_over_the_cap_is_refused() {
+    let mut protocol = OfflineProtocol::new(create_test_config()).unwrap();
+    let recipient = id("bob");
+    let at_cap = "m".repeat(1024);
+    let over = "m".repeat(1025);
+    let result =
+        protocol.send_connection_request_with_metadata(&recipient, "Alice", None, None, Some(over));
+    assert!(
+        matches!(&result, Err(Error::InvalidArgument(reason)) if reason.contains("metadata")),
+        "{result:?}"
+    );
+    // At the cap the size check passes; whatever happens next is the send
+    // path's business, not the argument's.
+    let result = protocol.send_connection_request_with_metadata(
+        &recipient,
+        "Alice",
+        None,
+        None,
+        Some(at_cap),
+    );
+    assert!(
+        !matches!(&result, Err(Error::InvalidArgument(reason)) if reason.contains("metadata")),
+        "{result:?}"
+    );
 }
 
 /// A payload from a pre-initial-message sender (no `initial_message` key)
@@ -21554,6 +21664,7 @@ fn test_receive_internal_connection_request_sends_delivery_ack() {
         key_package: None,
         initial_message: None,
         device_link: None,
+        metadata: None,
     };
     let content = format!(
         "{}{}",
@@ -25428,6 +25539,7 @@ fn test_signed_conn_request_from_known_sender_with_internet_identity() {
         key_package: None,
         initial_message: None,
         device_link: None,
+        metadata: None,
     };
     let mut message = signed_frame(
         &id("alice"),

@@ -1285,6 +1285,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_send_connection_request(
     ): Int
+    external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_send_connection_request_with_metadata(
+    ): Int
     external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_send_file(
     ): Int
     external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_send_file_from_path(
@@ -1891,6 +1893,8 @@ internal object UniffiLib {
     external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_reticulum_status_changed(`ptr`: Long,`isConnected`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_send_connection_request(`ptr`: Long,`recipient`: RustBuffer.ByValue,`senderName`: RustBuffer.ByValue,`keyPackage`: RustBuffer.ByValue,`initialMessage`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_send_connection_request_with_metadata(`ptr`: Long,`recipient`: RustBuffer.ByValue,`senderName`: RustBuffer.ByValue,`keyPackage`: RustBuffer.ByValue,`initialMessage`: RustBuffer.ByValue,`metadata`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_send_file(`ptr`: Long,`recipient`: RustBuffer.ByValue,`fileData`: RustBuffer.ByValue,`fileName`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -2775,6 +2779,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_send_connection_request() and 0xFFFF) != 32445) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_send_connection_request_with_metadata() and 0xFFFF) != 30509) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_send_file() and 0xFFFF) != 51826) {
@@ -5228,6 +5235,8 @@ public interface OfflineProtocolInterface {
     fun `reticulumStatusChanged`(`isConnected`: kotlin.Boolean)
     
     fun `sendConnectionRequest`(`recipient`: kotlin.String, `senderName`: kotlin.String, `keyPackage`: List<kotlin.UByte>?, `initialMessage`: kotlin.String?): kotlin.String
+    
+    fun `sendConnectionRequestWithMetadata`(`recipient`: kotlin.String, `senderName`: kotlin.String, `keyPackage`: List<kotlin.UByte>?, `initialMessage`: kotlin.String?, `metadata`: kotlin.String?): kotlin.String
     
     fun `sendFile`(`recipient`: kotlin.String, `fileData`: List<kotlin.UByte>, `fileName`: kotlin.String): kotlin.String
     
@@ -7700,6 +7709,25 @@ open class OfflineProtocol: Disposable, AutoCloseable, OfflineProtocolInterface
         FfiConverterString.lower(`senderName`),
         FfiConverterOptionalSequenceUByte.lower(`keyPackage`),
         FfiConverterOptionalString.lower(`initialMessage`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(ProtocolException::class)override fun `sendConnectionRequestWithMetadata`(`recipient`: kotlin.String, `senderName`: kotlin.String, `keyPackage`: List<kotlin.UByte>?, `initialMessage`: kotlin.String?, `metadata`: kotlin.String?): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(ProtocolException) { _status ->
+    UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_send_connection_request_with_metadata(
+        it,
+        
+        FfiConverterString.lower(`recipient`),
+        FfiConverterString.lower(`senderName`),
+        FfiConverterOptionalSequenceUByte.lower(`keyPackage`),
+        FfiConverterOptionalString.lower(`initialMessage`),
+        FfiConverterOptionalString.lower(`metadata`),_status)
 }
     }
     )

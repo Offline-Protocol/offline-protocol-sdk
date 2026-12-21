@@ -1843,6 +1843,8 @@ public protocol OfflineProtocolProtocol: AnyObject, Sendable {
     
     func sendConnectionRequest(recipient: String, senderName: String, keyPackage: [UInt8]?, initialMessage: String?) throws  -> String
     
+    func sendConnectionRequestWithMetadata(recipient: String, senderName: String, keyPackage: [UInt8]?, initialMessage: String?, metadata: String?) throws  -> String
+    
     func sendFile(recipient: String, fileData: [UInt8], fileName: String) throws  -> String
     
     func sendFileFromPath(recipient: String, filePath: String, fileName: String) throws  -> String
@@ -3541,6 +3543,20 @@ open func sendConnectionRequest(recipient: String, senderName: String, keyPackag
         FfiConverterString.lower(senderName),
         FfiConverterOptionSequenceUInt8.lower(keyPackage),
         FfiConverterOptionString.lower(initialMessage),uniffiCallStatus
+    )
+})
+}
+    
+open func sendConnectionRequestWithMetadata(recipient: String, senderName: String, keyPackage: [UInt8]?, initialMessage: String?, metadata: String?)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeProtocolError_lift) {
+        uniffiCallStatus in
+    uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_send_connection_request_with_metadata(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(recipient),
+        FfiConverterString.lower(senderName),
+        FfiConverterOptionSequenceUInt8.lower(keyPackage),
+        FfiConverterOptionString.lower(initialMessage),
+        FfiConverterOptionString.lower(metadata),uniffiCallStatus
     )
 })
 }
@@ -12945,6 +12961,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_send_connection_request() != 32445) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_send_connection_request_with_metadata() != 30509) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_send_file() != 51826) {

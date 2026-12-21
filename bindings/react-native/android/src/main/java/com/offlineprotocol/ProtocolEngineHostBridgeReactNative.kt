@@ -590,9 +590,9 @@ fun resyncServiceSubscription(module: OfflineProtocolModule, subId: String, prom
     }
 }
 
-fun sendConnectionRequest(module: OfflineProtocolModule, recipient: String, senderName: String, keyPackage: ReadableArray?, initialMessage: String?, promise: Promise) {
+fun sendConnectionRequest(module: OfflineProtocolModule, recipient: String, senderName: String, keyPackage: ReadableArray?, initialMessage: String?, metadata: String?, promise: Promise) {
     run(module, promise, "ERROR_CONNECTION_REQUEST", "Failed to send connection request", mapProtocolErrors = true) { host, context ->
-        ProtocolEngineHostBridge.sendConnectionRequest(host, context, mapOf("recipient" to recipient, "senderName" to senderName, "keyPackage" to BridgeResults.readableArrayToList(keyPackage), "initialMessage" to initialMessage))
+        ProtocolEngineHostBridge.sendConnectionRequest(host, context, mapOf("recipient" to recipient, "senderName" to senderName, "keyPackage" to BridgeResults.readableArrayToList(keyPackage), "initialMessage" to initialMessage, "metadata" to metadata))
     }
 }
 

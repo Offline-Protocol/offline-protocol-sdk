@@ -179,6 +179,7 @@ reticulum_send_failed
 reticulum_send_failed_with_reason
 reticulum_status_changed
 send_connection_request
+send_connection_request_with_metadata
 send_file
 send_file_from_path
 send_group_message

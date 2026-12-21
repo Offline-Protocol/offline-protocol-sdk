@@ -18,6 +18,17 @@ Questions about a release, or about upgrading to one? Ask in the
 
 ### Added
 
+- **A connection request can carry application hints.**
+  `send_connection_request_with_metadata` takes a `metadata` string of at
+  most 1024 bytes and the recipient's `connection_request_received` event
+  hands it over untouched; on React Native it is `metadata` on
+  `sendConnectionRequest`. For the small typed facts an application wants
+  before it shows a request, such as "opened your invite link", which had
+  been hidden inside the first message. It travels in plaintext like the
+  first message, so relays can read it, and a recipient on an older build
+  receives the request without it. `Event::ConnectionRequestReceived` gains
+  the field, which is a source change for Rust code that builds or
+  destructures the variant.
 - **Erase everything the SDK holds, for every account**:
   `wipeAllPersistedState()` on React Native and Flutter, and
   `OfflineProtocolReferenceStorage.wipeAll` on the native packages. A store's

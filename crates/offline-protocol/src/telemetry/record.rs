@@ -633,6 +633,7 @@ pub(crate) mod tests {
                 timestamp: 0,
                 key_package: None,
                 initial_message: None,
+                metadata: None,
             },
             Event::ConnectionRequestUndeliverable {
                 recipient: String::new(),

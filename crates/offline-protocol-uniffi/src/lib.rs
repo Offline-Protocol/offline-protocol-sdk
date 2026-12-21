@@ -3970,6 +3970,29 @@ impl OfflineProtocol {
         Ok(message_id.as_str())
     }
 
+    /// [`Self::send_connection_request`] with application-defined hints,
+    /// handed to the recipient's application untouched.
+    pub fn send_connection_request_with_metadata(
+        &self,
+        recipient: String,
+        sender_name: String,
+        key_package: Option<Vec<u8>>,
+        initial_message: Option<String>,
+        metadata: Option<String>,
+    ) -> Result<String, ProtocolError> {
+        let mut protocol = self.lock_inner()?;
+        let message_id = protocol
+            .send_connection_request_with_metadata(
+                &recipient,
+                &sender_name,
+                key_package,
+                initial_message,
+                metadata,
+            )
+            .map_err(map_send_error)?;
+        Ok(message_id.as_str())
+    }
+
     /// Accepts a connection request from another user via any available transport (DORS-routed).
     pub fn accept_connection_request(
         &self,

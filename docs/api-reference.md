@@ -840,6 +840,7 @@ ConnectionRequestReceived {
     timestamp: i64,
     key_package: Option<Vec<u8>>,
     initial_message: Option<String>,
+    metadata: Option<String>,  // the sender's application hints, untouched
 }
 
 ConnectionRequestUndeliverable {

@@ -49,6 +49,7 @@ EXPOSED: frozenset[str] = frozenset(
         "send_read_receipt",
         # connection requests
         "send_connection_request",
+        "send_connection_request_with_metadata",
         "accept_connection_request",
         "reject_connection_request",
         "cancel_connection_request",
@@ -375,6 +376,7 @@ ID_RESULTS: frozenset[str] = frozenset(
         "send_typing_indicator",
         "send_read_receipt",
         "send_connection_request",
+        "send_connection_request_with_metadata",
         "accept_connection_request",
         "reject_connection_request",
         "cancel_connection_request",

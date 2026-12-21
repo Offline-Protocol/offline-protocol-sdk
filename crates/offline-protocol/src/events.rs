@@ -1240,6 +1240,12 @@ pub enum Event {
         /// Optional first message sent along with the request.
         #[serde(skip_serializing_if = "Option::is_none")]
         initial_message: Option<String>,
+        /// Application-defined hints the sender attached, exactly as sent.
+        /// The engine never reads them. Like `initial_message` they crossed
+        /// the network in plaintext, and they are whatever the sender chose
+        /// to write: validate them before acting on them.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        metadata: Option<String>,
     },
 
     /// An outbound connection request could not be delivered: the transport
@@ -2622,6 +2628,7 @@ impl Event {
         timestamp: i64,
         key_package: Option<Vec<u8>>,
         initial_message: Option<String>,
+        metadata: Option<String>,
     ) -> Self {
         Self::ConnectionRequestReceived {
             sender,
@@ -2629,6 +2636,7 @@ impl Event {
             timestamp,
             key_package,
             initial_message,
+            metadata,
         }
     }
 
@@ -3828,6 +3836,7 @@ impl fmt::Debug for Event {
                 timestamp,
                 key_package,
                 initial_message,
+                metadata,
             } => f
                 .debug_struct("ConnectionRequestReceived")
                 .field("sender", &"[REDACTED]")
@@ -3835,6 +3844,7 @@ impl fmt::Debug for Event {
                 .field("timestamp", timestamp)
                 .field("has_key_package", &key_package.is_some())
                 .field("has_initial_message", &initial_message.is_some())
+                .field("has_metadata", &metadata.is_some())
                 .finish(),
             Self::ConnectionRequestUndeliverable {
                 recipient: _,
@@ -4559,6 +4569,7 @@ mod tests {
             12345,
             None,
             Some("hey".to_string()),
+            None,
         );
         let json: serde_json::Value = serde_json::from_str(&received.to_json().unwrap()).unwrap();
         assert_eq!(json["type"], "connection_request_received");
@@ -4570,6 +4581,7 @@ mod tests {
             "alice".to_string(),
             "Alice".to_string(),
             12345,
+            None,
             None,
             None,
         );
