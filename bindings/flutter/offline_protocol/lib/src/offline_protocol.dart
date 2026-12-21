@@ -320,6 +320,7 @@ class OfflineProtocol {
     'serviceSubscriptions',
     'setBatteryLevel',
     'setBatteryState',
+    'setBleVisibility',
     'setDeviceName',
     'setRelayPriority',
     'setServiceSubscriptionPolicy',

@@ -117,6 +117,7 @@ METHODS = [
     "serviceSubscribers",
     "serviceSubscriptions",
     "setBatteryLevel",
+    "setBleVisibility",
     "setBatteryState",
     "setDeviceName",
     "setRelayPriority",

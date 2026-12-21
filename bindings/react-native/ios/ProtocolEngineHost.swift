@@ -92,6 +92,47 @@ final class ProtocolEngineHost: TransportManagerDelegate {
     @HostGuarded var meshServices: MeshServices?
     @HostGuarded var dataStore: DataStore?
     @HostGuarded var bleManager: BleManager?
+    /// Whether the application has hidden this device from nearby scanners
+    /// (`setBleVisibility`). Kept here, not only on the manager, so a manager
+    /// built later starts in the same mode: a phone that was told to hide
+    /// must not come back on air because its Bluetooth manager was rebuilt.
+    @HostGuarded var bleHidden: Bool = false
+
+    /// `everyone` (the default) advertises; `hidden` does not, while still
+    /// scanning and dialling. Anything else is refused, so a typo is an
+    /// error and not a phone left visible.
+    func setBleVisibility(_ visibility: String) throws {
+        try applyBleVisibility(visibility)
+        bleManager?.setHidden(bleHidden)
+        onDiagnostic("info", "BLE visibility set", ["visibility": visibility])
+    }
+
+    /// Reads `transports.ble.visibility` from the configuration `create` was
+    /// given, before the Bluetooth manager is built, so a device configured
+    /// hidden is never on air first. An absent key leaves the mode as it is:
+    /// a device hidden by `setBleVisibility` stays hidden when the engine is
+    /// created again, because staying hidden is the safe way to be wrong.
+    func applyConfiguredBleVisibility(rawConfig: [String: Any]) throws {
+        let ble = (rawConfig["transports"] as? [String: Any])?["ble"] as? [String: Any]
+        guard let configured = ble?["visibility"] else { return }
+        guard let visibility = configured as? String else {
+            throw HostError.invalidArgument("transports.ble.visibility must be a string")
+        }
+        try applyBleVisibility(visibility)
+    }
+
+    private func applyBleVisibility(_ visibility: String) throws {
+        let hidden: Bool
+        switch visibility {
+        case "everyone": hidden = false
+        case "hidden": hidden = true
+        default:
+            throw HostError.invalidArgument(
+                "visibility must be \"everyone\" or \"hidden\", got \"\(visibility)\""
+            )
+        }
+        bleHidden = hidden
+    }
     @HostGuarded var internetManager: InternetManager?
     @HostGuarded var wifiDirectManager: WifiDirectManager?
     @HostGuarded var reticulumManager: ReticulumManager?
@@ -174,6 +215,7 @@ final class ProtocolEngineHost: TransportManagerDelegate {
     ) throws -> ProtocolConfig {
         let parsed = try ProtocolConfigParser.parse(configJson)
         let config = parsed.config
+        try applyConfiguredBleVisibility(rawConfig: parsed.raw)
         let proto = try OfflineProtocol(config: config)
         currentConfig = config
         emitEventJson = emitter
@@ -493,6 +535,7 @@ final class ProtocolEngineHost: TransportManagerDelegate {
             appId: config?.appLabel ?? ""
         )
         manager.delegate = self
+        manager.setHidden(bleHidden)
         return manager
     }
 

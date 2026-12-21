@@ -648,6 +648,10 @@ static Future<dynamic> setBatteryLevel([Map<String, dynamic>? args]) =>
 static Future<dynamic> setBatteryState([Map<String, dynamic>? args]) =>
     _invoke<dynamic>('setBatteryState', args);
 
+/// Native `setBleVisibility` (see React Native `OfflineProtocolNativeModule.setBleVisibility`).
+static Future<dynamic> setBleVisibility([Map<String, dynamic>? args]) =>
+    _invoke<dynamic>('setBleVisibility', args);
+
 /// Native `setDeviceName` (see React Native `OfflineProtocolNativeModule.setDeviceName`).
 static Future<dynamic> setDeviceName([Map<String, dynamic>? args]) =>
     _invoke<dynamic>('setDeviceName', args);

@@ -780,6 +780,12 @@ enum ProtocolEngineHostBridge {
         host.protocolInstance?.getIsCharging() ?? false
     }
 
+    static func setBleVisibility(host: ProtocolEngineHost, env: EngineBridgeEnvironment, arguments: Any?) throws -> Any? {
+        let m = try A.map(arguments, for: "setBleVisibility")
+        try host.setBleVisibility(try A.requireString(m, "visibility"))
+        return nil
+    }
+
     static func setBatteryLevel(host: ProtocolEngineHost, env: EngineBridgeEnvironment, arguments: Any?) throws -> Any? {
         let m = try A.map(arguments, for: "setBatteryLevel")
         try host.requireProtocol().setBatteryLevel(level: batteryPercent(try A.requireInt(m, "level")))

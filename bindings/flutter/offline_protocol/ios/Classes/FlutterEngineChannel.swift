@@ -355,6 +355,8 @@ enum FlutterEngineChannel {
             return try ProtocolEngineHostBridge.setBatteryLevel(host: host, env: env, arguments: arguments)
         case "setBatteryState":
             return try ProtocolEngineHostBridge.setBatteryState(host: host, env: env, arguments: arguments)
+        case "setBleVisibility":
+            return try ProtocolEngineHostBridge.setBleVisibility(host: host, env: env, arguments: arguments)
         case "setDeviceName":
             return try ProtocolEngineHostBridge.setDeviceName(host: host, env: env, arguments: arguments)
         case "setRelayPriority":

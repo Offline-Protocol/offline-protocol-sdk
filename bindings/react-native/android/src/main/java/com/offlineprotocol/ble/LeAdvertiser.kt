@@ -55,6 +55,7 @@ class LeAdvertiser(
         private const val ADVERTISE_RETRY_MIN_MS = 10_000L
         private const val ADVERTISE_RETRY_MAX_MS = 30_000L
         private const val ADVERTISE_RETRY_REASON = "advertise_retry"
+        private const val VISIBILITY_REASON = "visibility"
     }
 
     private var advertiser: BluetoothLeAdvertiser? = null
@@ -128,6 +129,38 @@ class LeAdvertiser(
     private var pendingAdvertiseRestart: Runnable? = null
     private var pendingAdvertiseReason: String? = null
 
+    /**
+     * Whether the application has asked this device not to be discoverable.
+     *
+     * Invariant: while hidden, nothing in this class reaches the platform's
+     * `startAdvertising`. The check is the first line of [start], which every
+     * path that revives advertising ends in (a refresh, the failure retry, the
+     * deferred start after the GATT service registers, the facade's adapter
+     * recovery), so no caller has to know the mode exists. A check at the call
+     * sites instead would be one forgotten site away from a phone that said
+     * it was hidden and was on air.
+     */
+    @Volatile
+    var hidden: Boolean = false
+        private set
+
+    /**
+     * Hide or show this device. Hiding stops the advertisement now and drops
+     * every pending restart; showing starts it again. Call on the BLE thread.
+     */
+    fun setHidden(hidden: Boolean) {
+        if (this.hidden == hidden) return
+        this.hidden = hidden
+        if (hidden) {
+            stop()
+            pendingAdvertiseReason = null
+            diagnosticEmitter("info", "BLE advertising hidden by the application", emptyMap())
+        } else {
+            diagnosticEmitter("info", "BLE advertising shown by the application", emptyMap())
+            start(VISIBILITY_REASON)
+        }
+    }
+
     /** Provide (or replace) the platform BluetoothLeAdvertiser. */
     fun attachAdvertiser(advertiser: BluetoothLeAdvertiser?) {
         this.advertiser = advertiser
@@ -147,6 +180,7 @@ class LeAdvertiser(
         // where a fast stop() → start() on the BLE thread would submit a
         // second startAdvertising while the first is still in flight and
         // earn itself ADVERTISE_FAILED_ALREADY_STARTED.
+        if (hidden) return
         if (startInFlight) return
 
         if (!host.isGattServerReady()) {

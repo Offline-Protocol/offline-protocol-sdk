@@ -2511,6 +2511,15 @@ class OfflineProtocolModule(reactContext: ReactApplicationContext) :
     
     // MARK: - Battery Management
     
+    /**
+     * `everyone` advertises this device to nearby scanners; `hidden` stops
+     * advertising while it keeps scanning and dialling.
+     */
+    @ReactMethod
+    fun setBleVisibility(visibility: String, promise: Promise) {
+        ProtocolEngineHostBridgeReactNative.setBleVisibility(this, visibility, promise)
+    }
+
     @ReactMethod
     fun setBatteryLevel(level: Int, promise: Promise) {
         ProtocolEngineHostBridgeReactNative.setBatteryLevel(this, level, promise)

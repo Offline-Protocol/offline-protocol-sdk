@@ -18,6 +18,19 @@ Questions about a release, or about upgrading to one? Ask in the
 
 ### Added
 
+- **A device can hide from nearby scanners.** `setBleVisibility('hidden')`
+  on React Native and Flutter, or `transports.ble.visibility: 'hidden'` in
+  the configuration, stops Bluetooth advertising on iOS and Android. A
+  device that has never linked to a hidden one cannot discover it or connect
+  to it. The hidden device still scans and dials the devices it finds, so it
+  reaches every visible peer and relays for the ones it is linked to;
+  existing links stay up; two hidden devices never find each other. Every
+  path that starts advertising passes one check, so a link change, an
+  adapter recovery or a rebuilt Bluetooth manager does not put the device
+  back on air, and the mode holds for the life of the process. It hides the
+  radio and not the account: the peers a hidden device dials learn its
+  address, and relayed frames still name their sender (threat model R39).
+  Showing a device to a chosen list of peers only is not in this release.
 - **A message can carry an expiry.** `SendMessageOptions.expires_at_ms`
   (`expiresAtMs` on `sendMessage` in React Native) is the time after which
   a message is not worth delivering. Once it passes, the sending device

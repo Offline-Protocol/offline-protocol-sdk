@@ -675,6 +675,12 @@ enum ProtocolEngineHostBridgeReactNative {
         }
     }
 
+    static func setBleVisibility(_ module: OfflineProtocolModule, _ visibility: String, resolver: @escaping RCTPromiseResolveBlock, rejecter: @escaping RCTPromiseRejectBlock) {
+        run(module, resolver: resolver, rejecter: rejecter, errorCode: "ERROR_BLE_VISIBILITY", errorMessage: "Protocol not initialized") { host, env in
+            try ProtocolEngineHostBridge.setBleVisibility(host: host, env: env, arguments: ["visibility": visibility])
+        }
+    }
+
     static func setBatteryState(_ module: OfflineProtocolModule, _ level: Int, isCharging: Bool, resolver: @escaping RCTPromiseResolveBlock, rejecter: @escaping RCTPromiseRejectBlock) {
         run(module, resolver: resolver, rejecter: rejecter, errorCode: "ERROR_BATTERY", errorMessage: "Protocol not initialized") { host, env in
             try ProtocolEngineHostBridge.setBatteryState(host: host, env: env, arguments: ["level": level, "isCharging": isCharging])

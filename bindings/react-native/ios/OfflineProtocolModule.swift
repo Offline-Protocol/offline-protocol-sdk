@@ -633,6 +633,7 @@ class OfflineProtocolModule: RCTEventEmitter {
             proto.setEventCallback(callback: EventCallbackImpl(emitter: self))
 
             applyInitialRuntimeConfig(proto, rawConfig: parsed.raw)
+            try engineHost.applyConfiguredBleVisibility(rawConfig: parsed.raw)
 
             protocolInstance = proto
             meshServicesInstance = try MeshServices(protocol: proto)
@@ -658,6 +659,7 @@ class OfflineProtocolModule: RCTEventEmitter {
             if config.bleEnabled {
                 let manager = BleManager(protocol: proto, deviceId: config.profile, appId: config.appLabel)
                 manager.delegate = self
+                manager.setHidden(engineHost.bleHidden)
                 bleManager = manager
                 
                 // Register the event-driven transport callback. This ACCELERATES
@@ -2510,6 +2512,7 @@ class OfflineProtocolModule: RCTEventEmitter {
                         appId: currentConfig?.appLabel ?? ""
                     )
                     newManager.delegate = self
+                    newManager.setHidden(engineHost.bleHidden)
                     bleManager = newManager
                     proto.setBleTransportCallback(callback: BleTransportCallbackImpl(bleManager: newManager))
                     emitDiagnostic(level: "info", message: "BLE manager created on demand")
@@ -2897,6 +2900,14 @@ class OfflineProtocolModule: RCTEventEmitter {
     
     // MARK: - Battery Management
     
+    /// `everyone` advertises this device to nearby scanners; `hidden` stops
+    /// advertising while it keeps scanning and dialling.
+    @objc func setBleVisibility(_ visibility: String,
+                                resolver: @escaping RCTPromiseResolveBlock,
+                                rejecter: @escaping RCTPromiseRejectBlock) {
+        ProtocolEngineHostBridgeReactNative.setBleVisibility(self, visibility, resolver: resolver, rejecter: rejecter)
+    }
+
     @objc func setBatteryLevel(_ level: Int,
                                resolver: @escaping RCTPromiseResolveBlock,
                                rejecter: @escaping RCTPromiseRejectBlock) {

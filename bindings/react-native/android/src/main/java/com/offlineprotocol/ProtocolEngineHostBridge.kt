@@ -1271,6 +1271,14 @@ object ProtocolEngineHostBridge {
 
     }
 
+    fun setBleVisibility(host: ProtocolEngineHost, ctx: Context?, arguments: Any?): Any? {
+
+        val map = mapFromAny(arguments)
+        host.setBleVisibility(requireString(map, "visibility"))
+        return null
+
+    }
+
     fun setBatteryState(host: ProtocolEngineHost, ctx: Context?, arguments: Any?): Any? {
 
         val map = mapFromAny(arguments)

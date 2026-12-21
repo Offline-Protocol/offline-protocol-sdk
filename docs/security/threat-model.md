@@ -1746,6 +1746,39 @@ device-to-device transfer, a platform keychain that syncs) to anything a
 person types, keep the blob no longer than the move takes, and erase the old
 device once the new one has started.
 
+### R39. A hidden device stops advertising; it is not anonymous
+
+**Invariant.** While an application has set Bluetooth visibility to `hidden`,
+the device does not advertise. Every path that starts advertising on either
+mobile platform passes one check, so a link change, an adapter recovery or a
+rebuilt Bluetooth manager cannot put a hidden device back on air.
+
+What that buys: a device in radio range that has never linked to this one
+cannot discover it and cannot open a link to it, and the scan-response
+exposure of R29 does not arise.
+
+What it does not buy, and an application must not promise its user:
+
+- **The peers it dials learn its address.** A hidden device still scans and
+  dials every mesh device it finds, and the handshake names it. Hidden means
+  "cannot be found", not "cannot be identified by those it contacts".
+  Limiting the handshake to a chosen list of peers is not built.
+- **Its GATT service stays published.** A device that already holds this
+  device's current Bluetooth address (an existing link, or a scan taken
+  before it hid) can still connect to it until the platform rotates the
+  address. Existing links are not dropped.
+- **Its radio is still observable.** Scan requests and outgoing connections
+  are visible to a sniffer in range, under an address the platform rotates.
+- **Relayed frames still name it.** R20 is unchanged: the outer frame of a
+  message this device sends carries its address to every device that
+  forwards or holds it, however it was discovered.
+- **Other transports are unaffected.** Presence on a relay, Wi-Fi discovery
+  and a Nostr subscription each reveal what they revealed before.
+
+Two hidden devices never find each other over Bluetooth, because neither
+advertises. The mode is process state on the bridge, not a protocol rule:
+a host other than the two mobile bridges advertises as its own code decides.
+
 ## Network egress
 
 Until 0.26 the Rust crates opened no socket: every byte that left a device

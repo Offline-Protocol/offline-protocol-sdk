@@ -1607,6 +1607,15 @@ internal object EngineMethodHandlers {
     }
 
     @JvmStatic
+    fun setBleVisibility(
+        host: ProtocolEngineHost,
+        env: FlutterEngineChannel.Environment,
+        arguments: Any?,
+    ): Any? {
+        return com.offlineprotocol.ProtocolEngineHostBridge.setBleVisibility(host, env.context, arguments)
+    }
+
+    @JvmStatic
     fun setDeviceName(
         host: ProtocolEngineHost,
         env: FlutterEngineChannel.Environment,
