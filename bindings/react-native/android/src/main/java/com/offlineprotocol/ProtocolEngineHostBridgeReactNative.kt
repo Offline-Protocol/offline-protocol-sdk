@@ -812,6 +812,12 @@ fun wifiDirectStatusChanged(module: OfflineProtocolModule, isConnected: Boolean,
     }
 }
 
+fun wipeAllPersistedState(module: OfflineProtocolModule, promise: Promise) {
+    run(module, promise, "ERROR_WIPE_STATE", "Refusing to wipe storage while an engine is running.") { host, context ->
+        ProtocolEngineHostBridge.wipeAllPersistedState(host, context, null)
+    }
+}
+
 fun wipePersistedState(module: OfflineProtocolModule, appLabel: String, profile: String, promise: Promise) {
     run(module, promise, "ERROR_WIPE_STATE", "Refusing to wipe storage for the account this instance is running.") { host, context ->
         ProtocolEngineHostBridge.wipePersistedState(host, context, mapOf("appLabel" to appLabel, "profile" to profile))

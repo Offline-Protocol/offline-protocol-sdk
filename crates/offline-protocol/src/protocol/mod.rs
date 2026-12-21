@@ -1237,21 +1237,45 @@ pub struct OfflineProtocol {
     last_gateway_binding_mismatch_warning: Option<Instant>,
 }
 
-impl Drop for OfflineProtocol {
-    fn drop(&mut self) {
-        // Flush debounced Lamport clock so no ticks are lost when the
-        // protocol is dropped without an explicit stop() call.
+impl OfflineProtocol {
+    /// Writes every batched record that is waiting on a debounce: the Lamport
+    /// clock, the Nostr receive watermark, the deduplicator's seen set and
+    /// unflushed document edits.
+    ///
+    /// `stop()` flushes the first three, and that is not the last moment they
+    /// change: a transport thread still delivering a frame after `stop()`
+    /// ticks the clock again. Whatever is left is written when the engine is
+    /// dropped, and a drop runs on whichever thread releases the last handle,
+    /// whenever the host runtime gets to it. An application that erases its
+    /// storage after tearing the engine down then finds a record written
+    /// into the directory it just deleted. A host that needs the writes to be
+    /// over calls this while it still decides when, then closes its stores.
+    pub fn flush_persistent_state(&mut self) {
         self.flush_lamport_clock();
         self.flush_nostr_watermark();
-        // And the deduplicator's seen set, whose write is batched the same
-        // way: a copy of a message received in the last few seconds before
-        // the drop would otherwise be re-processed by the next launch.
+        // A copy of a message received in the last few seconds would
+        // otherwise be re-processed by the next launch.
         self.flush_dedup_seen();
-        // Same reason: edits batch before they reach a record, so without a
-        // flush here the debounce window between an edit and its delta is a
-        // window in which work is lost.
+        // Edits batch before they reach a record, so without a flush the
+        // debounce window between an edit and its delta is lost work.
         #[cfg(feature = "data")]
         let _ = self.data_flush_all();
+    }
+}
+
+#[cfg(any(test, feature = "test-utils"))]
+impl OfflineProtocol {
+    /// Moves the Lamport clock as a delivered frame would, for a test of
+    /// what is still unwritten after `stop()`.
+    pub fn tick_lamport_for_test(&mut self) {
+        self.lamport_clock.tick();
+    }
+}
+
+impl Drop for OfflineProtocol {
+    fn drop(&mut self) {
+        // For an engine dropped without an explicit stop() or close.
+        self.flush_persistent_state();
     }
 }
 

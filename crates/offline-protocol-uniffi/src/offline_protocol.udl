@@ -2069,6 +2069,29 @@ interface OfflineProtocol {
     // main thread.
     [Throws=ProtocolError]
     void close_file_stores();
+
+    // End this instance's use of its stores, whichever kind it runs over:
+    // the built-in file stores (as close_file_stores() does it) or the
+    // providers passed to initialize_mls().
+    //
+    // When it returns, everything the engine had batched is written, no call
+    // into a provider is in flight, and none will be made: a later call is
+    // refused before it reaches the provider. Without it the engine's last
+    // writes happen when the instance is freed, which is the host runtime's
+    // decision and can come a second after stop() returned. An application
+    // that deletes its storage in between finds a record written back into
+    // the directory it just erased. Call this after stop() and before any
+    // wipe.
+    //
+    // Only after stop(): InvalidState otherwise. The instance cannot run
+    // again afterwards, exactly as after close_file_stores(). Idempotent,
+    // and a no-op on an instance that was never given stores.
+    //
+    // Disables telemetry first, so it can block for the uploader's final
+    // flush (up to three seconds); a flush that overruns is cut off by the
+    // close, not waited for. Call it off the main thread.
+    [Throws=ProtocolError]
+    void close_stores();
     
     // Check if MLS is initialized
     boolean is_mls_initialized();

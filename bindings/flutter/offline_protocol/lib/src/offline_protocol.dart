@@ -346,6 +346,7 @@ class OfflineProtocol {
     'wifiDirectPeerConnected',
     'wifiDirectPeerDisconnected',
     'wifiDirectStatusChanged',
+    'wipeAllPersistedState',
     'wipePersistedState',
   ];
 

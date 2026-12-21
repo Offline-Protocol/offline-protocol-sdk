@@ -224,6 +224,7 @@ object FlutterEngineChannel {
         "wifiDirectPeerConnected" -> EngineMethodHandlers.wifiDirectPeerConnected(host, env, arguments)
         "wifiDirectPeerDisconnected" -> EngineMethodHandlers.wifiDirectPeerDisconnected(host, env, arguments)
         "wifiDirectStatusChanged" -> EngineMethodHandlers.wifiDirectStatusChanged(host, env, arguments)
+        "wipeAllPersistedState" -> EngineMethodHandlers.wipeAllPersistedState(host, env, arguments)
         "wipePersistedState" -> EngineMethodHandlers.wipePersistedState(host, env, arguments)
         else -> throw UnknownMethod(method)
     }

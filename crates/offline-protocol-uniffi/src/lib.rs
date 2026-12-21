@@ -655,15 +655,70 @@ fn file_store_error(err: offline_protocol::FileStoreError) -> ProtocolError {
     }
 }
 
+/// Whether the stores a caller supplied through callbacks still take calls.
+///
+/// Once closed, no call reaches a provider again, and none is part-way
+/// through one: closing waits for every call in flight. That is what lets an
+/// application delete its storage after tearing an instance down. Without it
+/// the engine's last writes land whenever the host runtime frees the
+/// instance, on whichever thread does it, and a provider that creates its
+/// directory on demand puts back the tree the application just erased.
+///
+/// The gate is here, in front of the foreign callback, and not in each
+/// binding's provider: every binding gets it, including a provider the
+/// application wrote itself.
+#[derive(Default)]
+struct StoreGate {
+    /// Read for the length of each provider call, written once to close.
+    closed: RwLock<bool>,
+    /// Whether the engine runs over stores behind this gate. An instance over
+    /// the built-in file stores, or with no stores yet, has nothing to close.
+    in_use: std::sync::atomic::AtomicBool,
+}
+
+/// What a refused call reports. The engine logs it, so it names the cause.
+const STORES_CLOSED: &str = "the stores are closed: close_stores() has run";
+
+impl StoreGate {
+    /// Runs `call` unless the gate is closed. Holds the gate open until it
+    /// returns, so a close cannot complete in the middle of a write.
+    fn pass<T>(&self, call: impl FnOnce() -> T) -> Option<T> {
+        let closed = recover_rwlock_read(&self.closed, "store_gate");
+        if *closed {
+            return None;
+        }
+        Some(call())
+    }
+
+    fn close(&self) {
+        *recover_rwlock_write(&self.closed, "store_gate") = true;
+    }
+
+    fn is_closed(&self) -> bool {
+        *recover_rwlock_read(&self.closed, "store_gate")
+    }
+
+    fn set_in_use(&self, in_use: bool) {
+        self.in_use
+            .store(in_use, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    fn is_in_use(&self) -> bool {
+        self.in_use.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
 /// Wrapper to adapt UniFFI callback to core MlsStorage trait
 struct MlsStorageWrapper {
     provider: Arc<dyn MlsStorageProvider>,
+    gate: Arc<StoreGate>,
 }
 
 /// Wrapper to adapt the install-scoped UniFFI callback to core protocol-state
 /// storage while remaining a different concrete type from secure storage.
 struct ProtocolStateStorageWrapper {
     provider: Arc<dyn ProtocolStateStorageProvider>,
+    gate: Arc<StoreGate>,
 }
 
 #[derive(Clone, Copy)]
@@ -707,8 +762,12 @@ impl CoreMlsStorage for MlsStorageWrapper {
         key_id: &str,
         data: &[u8],
     ) -> offline_protocol_mls::storage::StorageResult<()> {
-        self.provider
-            .store(key_type.to_string(), key_id.to_string(), data.to_vec())
+        self.gate
+            .pass(|| {
+                self.provider
+                    .store(key_type.to_string(), key_id.to_string(), data.to_vec())
+            })
+            .ok_or_else(|| CoreStorageError::StoreFailed(STORES_CLOSED.to_string()))?
             .map_err(|error| map_storage_provider_error(error, StorageOperation::Store, key_id))
     }
 
@@ -717,8 +776,9 @@ impl CoreMlsStorage for MlsStorageWrapper {
         key_type: &str,
         key_id: &str,
     ) -> offline_protocol_mls::storage::StorageResult<Option<Vec<u8>>> {
-        self.provider
-            .load(key_type.to_string(), key_id.to_string())
+        self.gate
+            .pass(|| self.provider.load(key_type.to_string(), key_id.to_string()))
+            .ok_or_else(|| CoreStorageError::LoadFailed(STORES_CLOSED.to_string()))?
             .map_err(|error| map_storage_provider_error(error, StorageOperation::Load, key_id))
     }
 
@@ -727,8 +787,12 @@ impl CoreMlsStorage for MlsStorageWrapper {
         key_type: &str,
         key_id: &str,
     ) -> offline_protocol_mls::storage::StorageResult<()> {
-        self.provider
-            .delete(key_type.to_string(), key_id.to_string())
+        self.gate
+            .pass(|| {
+                self.provider
+                    .delete(key_type.to_string(), key_id.to_string())
+            })
+            .ok_or_else(|| CoreStorageError::DeleteFailed(STORES_CLOSED.to_string()))?
             .map_err(|error| map_storage_provider_error(error, StorageOperation::Delete, key_id))
     }
 
@@ -736,8 +800,9 @@ impl CoreMlsStorage for MlsStorageWrapper {
         &self,
         key_type: &str,
     ) -> offline_protocol_mls::storage::StorageResult<Vec<String>> {
-        self.provider
-            .list_keys(key_type.to_string())
+        self.gate
+            .pass(|| self.provider.list_keys(key_type.to_string()))
+            .ok_or_else(|| CoreStorageError::LoadFailed(STORES_CLOSED.to_string()))?
             .map_err(|error| map_storage_provider_error(error, StorageOperation::Load, ""))
     }
 }
@@ -778,32 +843,42 @@ fn map_protocol_state_provider_error(
 
 impl CoreProtocolStateStorage for ProtocolStateStorageWrapper {
     fn store(&self, key_type: &str, key_id: &str, data: &[u8]) -> CoreProtocolStateResult<()> {
-        self.provider
-            .store(key_type.to_string(), key_id.to_string(), data.to_vec())
+        self.gate
+            .pass(|| {
+                self.provider
+                    .store(key_type.to_string(), key_id.to_string(), data.to_vec())
+            })
+            .ok_or_else(|| CoreProtocolStateError::StoreFailed(STORES_CLOSED.to_string()))?
             .map_err(|error| {
                 map_protocol_state_provider_error(error, StorageOperation::Store, key_id)
             })
     }
 
     fn load(&self, key_type: &str, key_id: &str) -> CoreProtocolStateResult<Option<Vec<u8>>> {
-        self.provider
-            .load(key_type.to_string(), key_id.to_string())
+        self.gate
+            .pass(|| self.provider.load(key_type.to_string(), key_id.to_string()))
+            .ok_or_else(|| CoreProtocolStateError::LoadFailed(STORES_CLOSED.to_string()))?
             .map_err(|error| {
                 map_protocol_state_provider_error(error, StorageOperation::Load, key_id)
             })
     }
 
     fn delete(&self, key_type: &str, key_id: &str) -> CoreProtocolStateResult<()> {
-        self.provider
-            .delete(key_type.to_string(), key_id.to_string())
+        self.gate
+            .pass(|| {
+                self.provider
+                    .delete(key_type.to_string(), key_id.to_string())
+            })
+            .ok_or_else(|| CoreProtocolStateError::DeleteFailed(STORES_CLOSED.to_string()))?
             .map_err(|error| {
                 map_protocol_state_provider_error(error, StorageOperation::Delete, key_id)
             })
     }
 
     fn list_keys(&self, key_type: &str) -> CoreProtocolStateResult<Vec<String>> {
-        self.provider
-            .list_keys(key_type.to_string())
+        self.gate
+            .pass(|| self.provider.list_keys(key_type.to_string()))
+            .ok_or_else(|| CoreProtocolStateError::LoadFailed(STORES_CLOSED.to_string()))?
             .map_err(|error| map_protocol_state_provider_error(error, StorageOperation::Load, ""))
     }
 }
@@ -2843,6 +2918,10 @@ pub struct OfflineProtocol {
     /// and any host object that refers to this instance, still exists.
     /// Taken after [`Self::inner`], never before it.
     file_stores: Mutex<FileStoreState>,
+    /// The gate in front of the stores the caller supplied through
+    /// callbacks, so that `close_stores` can end their use while the engine,
+    /// and any host object that refers to this instance, still exists.
+    store_gate: Arc<StoreGate>,
     /// The WebRTC Direct listener slot (ADR 0039). Its own lock, never held
     /// while [`Self::inner`] is taken: `webrtc_direct_open` reads the
     /// identity before taking it.
@@ -3009,6 +3088,7 @@ impl OfflineProtocol {
             },
             transport_callbacks: Arc::new(RwLock::new(TransportCallbacks::default())),
             file_stores: Mutex::new(FileStoreState::default()),
+            store_gate: Arc::default(),
             webrtc_direct: webrtc_direct::WebrtcDirect::new(),
             realtime,
         })
@@ -7027,15 +7107,19 @@ impl OfflineProtocol {
             || {
                 let secure: Arc<dyn CoreMlsStorage> = Arc::new(MlsStorageWrapper {
                     provider: Arc::from(secure_storage),
+                    gate: self.store_gate.clone(),
                 });
                 let state: Arc<dyn CoreProtocolStateStorage> =
                     Arc::new(ProtocolStateStorageWrapper {
                         provider: Arc::from(protocol_state_storage),
+                        gate: self.store_gate.clone(),
                     });
+                self.store_gate.set_in_use(true);
                 Ok((secure, state))
             },
-            // The caller's stores are the caller's to release.
-            || {},
+            // The caller's stores are the caller's to release, and an engine
+            // that refused them leaves nothing for `close_stores` to close.
+            || self.store_gate.set_in_use(false),
         )
     }
 
@@ -7167,12 +7251,75 @@ impl OfflineProtocol {
         // every edit made since the application last flushed. A poisoned
         // engine is not trusted to write.
         if !engine_lost {
-            let _ = protocol.data_flush_all();
+            protocol.flush_persistent_state();
         }
         if let FileStoreState::Open(stores) = &*held {
             stores.close();
         }
         *held = FileStoreState::Closed;
+        Ok(())
+    }
+
+    /// Ends this instance's use of its stores, whichever kind it runs over:
+    /// the built-in file stores, as `close_file_stores` does it, or the
+    /// stores the caller supplied to `initialize_mls`.
+    ///
+    /// When it returns, everything the engine had batched is written, no
+    /// call into a supplied store is in flight, and none will be made. The
+    /// engine's own last writes would otherwise happen when the instance is
+    /// freed, which is the host runtime's decision and can come a second
+    /// after the application thought it was done: an application that
+    /// deletes its storage in between finds a record written back into it.
+    ///
+    /// Only after `stop()`. The instance cannot run again afterwards. A
+    /// no-op on an instance that was never given stores. Disables telemetry
+    /// first, so it can block for the uploader's final flush; a flush that
+    /// overruns its budget is cut off by the close, not waited for.
+    pub fn close_stores(&self) -> Result<(), ProtocolError> {
+        if matches!(
+            &*recover_mutex(&self.file_stores, "file_stores"),
+            FileStoreState::Open(_)
+        ) {
+            return self.close_file_stores();
+        }
+        let engine_lost = self.inner.is_poisoned();
+        // Asked twice, for the reason `close_file_stores` gives.
+        let ready = || -> Result<bool, ProtocolError> {
+            if !self.store_gate.is_in_use() || self.store_gate.is_closed() {
+                return Ok(false);
+            }
+            let state = *recover_rwlock_read(&self.state, "state");
+            if state != ProtocolState::Stopped && !engine_lost {
+                return Err(ProtocolError::InvalidState(format!(
+                    "close_stores must be called after stop(): the protocol is \
+                     {state:?}, and a running engine would find every write refused"
+                )));
+            }
+            Ok(true)
+        };
+        {
+            let _protocol = self.lock_inner_recovering();
+            if !ready()? {
+                return Ok(());
+            }
+        }
+
+        let _lifecycle = recover_mutex(&self.telemetry_lifecycle, "telemetry_lifecycle");
+        let pipe = self.lock_inner_recovering().detach_telemetry_pipe();
+        self.stop_detached_pipe(pipe);
+
+        // The engine lock: no engine call is part-way through a write when
+        // the gate closes. A poisoned engine is not trusted to write.
+        let mut protocol = self.lock_inner_recovering();
+        if !ready()? {
+            return Ok(());
+        }
+        if !engine_lost {
+            protocol.flush_persistent_state();
+        }
+        // Waits for a provider call still running on a thread that does not
+        // take the engine lock: the telemetry worker past its budget.
+        self.store_gate.close();
         Ok(())
     }
 
@@ -7186,6 +7333,12 @@ impl OfflineProtocol {
         ) {
             return Err(ProtocolError::InvalidState(format!(
                 "{entry} was called after close_file_stores(): this instance gave up its \
+                 stores and cannot run again, create a new one"
+            )));
+        }
+        if self.store_gate.is_closed() {
+            return Err(ProtocolError::InvalidState(format!(
+                "{entry} was called after close_stores(): this instance gave up its \
                  stores and cannot run again, create a new one"
             )));
         }
@@ -8418,8 +8571,11 @@ impl DataStore {
         protocol: Arc<OfflineProtocol>,
         storage: Box<dyn ProtocolStateStorageProvider>,
     ) -> Result<Self, ProtocolError> {
+        // Behind the instance's gate: `close_stores` ends the engine's use
+        // of every store it was handed, and this is one of them.
         let adapter: Arc<dyn CoreProtocolStateStorage> = Arc::new(ProtocolStateStorageWrapper {
             provider: Arc::from(storage),
+            gate: protocol.store_gate.clone(),
         });
         protocol.data_set_storage(adapter)?;
         Ok(Self { protocol })
@@ -8691,6 +8847,7 @@ impl DataStore {
 pub fn run_storage_conformance(storage: Box<dyn ProtocolStateStorageProvider>) -> String {
     let adapter = ProtocolStateStorageWrapper {
         provider: Arc::from(storage),
+        gate: Arc::default(),
     };
     offline_protocol::storage_conformance::run_json(&adapter)
 }
@@ -9626,6 +9783,120 @@ mod tests {
         fn list_keys(&self, key_type: String) -> Result<Vec<String>, MlsStorageError> {
             MlsStorageProvider::list_keys(self, key_type)
         }
+    }
+
+    /// What the Android erase tests saw: a 36-byte record written into the
+    /// account directory up to a second after teardown returned. It is the
+    /// Lamport clock (8 bytes of framing, `lamport_clock`, `current`, and
+    /// an 8-byte value), ticked after `stop()` had flushed it and written
+    /// when the instance was finally freed.
+    ///
+    /// The first half is the control: without it, a test that passes because
+    /// nothing was ever going to be written proves nothing.
+    #[test]
+    fn a_freed_instance_writes_nothing_once_its_stores_are_closed() {
+        let lamport = ("lamport_clock".to_string(), "current".to_string());
+        let torn_down = |close: bool| -> TestStore {
+            let state: TestStore = TestStore::default();
+            let protocol = OfflineProtocol::new(create_test_config()).expect("create");
+            protocol
+                .initialize_mls(
+                    Box::new(TestMlsStorageProvider::default()),
+                    Box::new(TestMlsStorageProvider::over(&state)),
+                )
+                .expect("initialize mls");
+            protocol.start().expect("start");
+            protocol.stop().expect("stop");
+            // A frame a transport thread was still delivering when stop()
+            // returned: the clock moves after its last flush.
+            protocol.lock_inner_recovering().tick_lamport_for_test();
+            if close {
+                protocol.close_stores().expect("close");
+            }
+            // The application erases its storage, then the runtime frees
+            // the instance.
+            state.lock().expect("store").clear();
+            drop(protocol);
+            state
+        };
+
+        let left_open = torn_down(false);
+        assert!(
+            left_open.lock().expect("store").contains_key(&lamport),
+            "the control must reproduce the late write, or the assertion below is vacuous"
+        );
+
+        let closed = torn_down(true);
+        let written: Vec<_> = closed.lock().expect("store").keys().cloned().collect();
+        assert!(
+            written.is_empty(),
+            "a closed instance wrote into erased storage when it was freed: {written:?}"
+        );
+    }
+
+    #[test]
+    fn close_stores_is_refused_while_running_and_ends_the_instance() {
+        let protocol = OfflineProtocol::new(create_test_config()).expect("create");
+        // Never given stores: nothing to close, and the instance stays usable.
+        protocol.close_stores().expect("a no-op without stores");
+        protocol
+            .initialize_mls(
+                Box::new(TestMlsStorageProvider::default()),
+                Box::new(TestMlsStorageProvider::default()),
+            )
+            .expect("initialize mls");
+        protocol.start().expect("start");
+        assert!(
+            matches!(protocol.close_stores(), Err(ProtocolError::InvalidState(_))),
+            "closing under a running engine would fail every write it makes"
+        );
+        protocol.stop().expect("stop");
+        protocol.close_stores().expect("close");
+        protocol.close_stores().expect("idempotent");
+        assert!(
+            matches!(protocol.start(), Err(ProtocolError::InvalidState(_))),
+            "an instance that gave up its stores must not run again"
+        );
+    }
+
+    /// Closing waits for a provider call that is part-way through: the
+    /// telemetry worker writes without the engine lock, so the lock alone
+    /// does not prove the last write has landed.
+    #[test]
+    fn closing_the_gate_waits_for_a_call_in_flight() {
+        use std::sync::mpsc;
+        let gate = Arc::new(StoreGate::default());
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let writer = {
+            let gate = gate.clone();
+            std::thread::spawn(move || {
+                gate.pass(|| {
+                    entered_tx.send(()).expect("signal");
+                    release_rx.recv().expect("release");
+                })
+            })
+        };
+        entered_rx.recv().expect("the call is in flight");
+        let (closed_tx, closed_rx) = mpsc::channel();
+        let closer = {
+            let gate = gate.clone();
+            std::thread::spawn(move || {
+                gate.close();
+                closed_tx.send(()).expect("signal");
+            })
+        };
+        assert!(
+            closed_rx.recv_timeout(Duration::from_millis(200)).is_err(),
+            "close returned while a provider call was still running"
+        );
+        release_tx.send(()).expect("release");
+        closed_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("close returns once the call finishes");
+        assert!(writer.join().expect("writer").is_some());
+        closer.join().expect("closer");
+        assert!(gate.pass(|| ()).is_none(), "a closed gate passes nothing");
     }
 
     fn create_test_config() -> ProtocolConfig {

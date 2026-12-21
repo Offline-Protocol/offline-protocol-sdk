@@ -407,6 +407,8 @@ enum FlutterEngineChannel {
             return try ProtocolEngineHostBridge.wifiDirectPeerDisconnected(host: host, env: env, arguments: arguments)
         case "wifiDirectStatusChanged":
             return try ProtocolEngineHostBridge.wifiDirectStatusChanged(host: host, env: env, arguments: arguments)
+        case "wipeAllPersistedState":
+            return try ProtocolEngineHostBridge.wipeAllPersistedState(host: host, env: env, arguments: arguments)
         case "wipePersistedState":
             return try ProtocolEngineHostBridge.wipePersistedState(host: host, env: env, arguments: arguments)
         default:

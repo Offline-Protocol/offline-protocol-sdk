@@ -70,6 +70,65 @@ class MlsSecureStorageWipeTest {
         assertFalse(namespacedFile(account).exists())
     }
 
+    /**
+     * An erase-everything wipe goes by what is on disk. A store's name is a
+     * hash, so a profile the application no longer remembers can only be
+     * found this way, and it holds a signing identity like any other.
+     */
+    @Test
+    fun wipeAllRemovesEveryProfileNobodyNamedAndTheLegacyStore() {
+        val remembered = namespace("wipe-all-remembered")
+        val forgotten = namespace("wipe-all-forgotten")
+        seedPreferencesFile("mls_secure_storage_v2_$remembered")
+        seedPreferencesFile("mls_secure_storage_v2_$forgotten")
+        val legacy = seedPreferencesFile("mls_secure_storage")
+        val applicationsOwn = seedPreferencesFile("the_applications_own_settings")
+
+        MlsSecureStorage.wipeAll(context)
+
+        assertFalse(namespacedFile(remembered).exists())
+        assertFalse(namespacedFile(forgotten).exists())
+        assertFalse(
+            "every account is going, so the shared store has nobody to be kept for",
+            legacy.exists()
+        )
+        assertTrue(
+            "the sweep takes this SDK's stores and nothing else in shared_prefs",
+            applicationsOwn.exists()
+        )
+        applicationsOwn.delete()
+    }
+
+    /**
+     * A commit interrupted by a crash leaves only `<name>.xml.bak`, which
+     * `SharedPreferences` restores on the next open. Skipping it would leave
+     * an identity that comes back.
+     */
+    @Test
+    fun aStoreThatExistsOnlyAsItsBackupIsStillAStore() {
+        val names = MlsSecureStorage.secureStoreNames(
+            arrayOf(
+                "mls_secure_storage_v2_account-aa.xml",
+                "mls_secure_storage_v2_account-bb.xml.bak",
+                "mls_secure_storage_v2_account-aa.xml.bak",
+                "the_applications_own_settings.xml",
+                "mls_secure_storage_v2_not_a_prefs_file",
+            )
+        )
+        assertTrue(
+            names.toString(),
+            names == listOf(
+                "mls_secure_storage",
+                "mls_secure_storage_v2_account-aa",
+                "mls_secure_storage_v2_account-bb",
+            )
+        )
+        assertTrue(
+            "an unreadable directory still names the legacy store",
+            MlsSecureStorage.secureStoreNames(null) == listOf("mls_secure_storage")
+        )
+    }
+
     /** A wipe names one account; another signed-in account keeps its identity. */
     @Test
     fun wipeLeavesAnotherAccountsStoreAlone() {

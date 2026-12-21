@@ -173,6 +173,15 @@ final class UserDefaultsPeripheralRestorationStore: PeripheralRestorationStore {
     /// were a peripheral.
     static let defaultScanSightingKey = "mesh.blemanager.lastScanSighting.v1"
 
+    /// Removes both keys. They name the peripherals this device has linked
+    /// to and when it last saw one, which an application erasing everything
+    /// must not leave behind, and must not have to find by a key name that
+    /// is this file's to change.
+    static func clear(userDefaults: UserDefaults = .standard) {
+        userDefaults.removeObject(forKey: defaultRecordsKey)
+        userDefaults.removeObject(forKey: defaultScanSightingKey)
+    }
+
     private let userDefaults: UserDefaults
     private let recordsKey: String
     private let scanSightingKey: String

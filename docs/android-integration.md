@@ -211,9 +211,15 @@ must meet the obligations below.
 To sign a user out for good, stop the engine, release it, then call
 `OfflineProtocolReferenceStorage.wipe(context, appLabel, profile)`. It erases that
 account's identity, sessions, outbox and protocol state, and nothing of any other
-account. A running engine keeps writing, and releasing an engine flushes its
-state, so an engine released after the wipe writes that state back. Call
-`protocol.close()` first.
+account. A running engine keeps writing, and an engine that is only released
+writes its last batched records whenever the runtime frees it, which can be
+after the wipe. So the order is `protocol.stop()`, `protocol.closeStores()`,
+`protocol.close()`, then the wipe: once `closeStores()` returns, everything
+batched is written and no later write reaches storage.
+`OfflineProtocolReferenceStorage.wipeAll(context)` erases every account at
+once, including profiles the application no longer has a record of.
+`initializeMls` takes `adoptLegacyStore = false` for an account that must not
+claim the identity an earlier release left in the pre-namespace store.
 
 | | `MlsStorageProvider` | `ProtocolStateStorageProvider` |
 |---|---|---|

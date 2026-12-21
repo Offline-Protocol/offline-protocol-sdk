@@ -245,6 +245,70 @@ class MlsSecureStorage internal constructor(
             LegacyStoreAdoption.LegacyClaim.Unreadable
         }
 
+        /**
+         * Erases every secure store this SDK has created in this application:
+         * each account's namespaced store and the pre-namespace store.
+         *
+         * [wipeAccount] can only erase an account it is told about, and a
+         * store's name is a hash of the application label and the profile, so
+         * nothing can list "the profiles of this app" back out of the names.
+         * An application that erases everything (a panic wipe, a factory
+         * reset of its own data) would otherwise leave behind every profile
+         * it no longer remembers, each one holding a signing identity. This
+         * goes by what is on disk instead of what the caller knows.
+         *
+         * The pre-namespace store goes unconditionally. [wipeAccount] leaves
+         * it alone when another account claimed it; here every account is
+         * going, so there is nobody left to keep it for.
+         *
+         * Release every engine first: a running engine keeps writing. The
+         * androidx master key is left in place. The application may use it
+         * for stores of its own, and with these files gone it protects
+         * nothing of the SDK's.
+         */
+        @JvmStatic
+        fun wipeAll(context: Context) {
+            synchronized(LOCK) {
+                val names = secureStoreNames(File(context.dataDir, "shared_prefs").list())
+                var firstError: Exception? = null
+                for (name in names) {
+                    try {
+                        deletePreferences(context, name)
+                    } catch (error: Exception) {
+                        if (firstError == null) {
+                            firstError = error
+                        }
+                    }
+                }
+                firstError?.let {
+                    throw MlsStorageException.DeleteFailed(
+                        "Failed to wipe secure storage: ${it.message}"
+                    )
+                }
+            }
+        }
+
+        /**
+         * The preference names in a `shared_prefs` listing that are this
+         * SDK's secure stores, plus the pre-namespace store whether or not it
+         * is listed (deleting an absent store is a no-op, and its cached
+         * instance must go either way).
+         *
+         * A store interrupted mid-commit can exist only as `<name>.xml.bak`,
+         * which `SharedPreferences` restores from on the next open, so a
+         * backup counts as the store.
+         */
+        internal fun secureStoreNames(files: Array<String>?): List<String> {
+            val names = linkedSetOf(LEGACY_PREFS_FILE_NAME)
+            for (file in files.orEmpty()) {
+                val name = file.removeSuffix(".bak").removeSuffix(".xml")
+                if (name != file && name.startsWith(PREFS_FILE_PREFIX)) {
+                    names.add(name)
+                }
+            }
+            return names.toList()
+        }
+
         private fun legacyPreferencesFile(context: Context): File =
             File(context.dataDir, "shared_prefs/$LEGACY_PREFS_FILE_NAME.xml")
 

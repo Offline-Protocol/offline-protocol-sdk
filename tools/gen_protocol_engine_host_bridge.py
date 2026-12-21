@@ -139,6 +139,7 @@ METHODS = [
     "wifiDirectPeerConnected",
     "wifiDirectPeerDisconnected",
     "wifiDirectStatusChanged",
+    "wipeAllPersistedState",
     "wipePersistedState",
 ]
 

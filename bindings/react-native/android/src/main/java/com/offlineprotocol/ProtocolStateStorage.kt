@@ -526,6 +526,19 @@ class AppContainerProtocolStateStorage(
         }
 
         /**
+         * Erases the protocol state of every account on this install: the
+         * whole schema directory, whatever accounts it holds.
+         *
+         * For an application erasing everything. An account directory's name
+         * is a hash, so an account the application no longer remembers cannot
+         * be found by name, only by being under this directory.
+         */
+        @JvmStatic
+        fun wipeAll(context: Context) {
+            wipe(File(context.noBackupFilesDir, SCHEMA_DIRECTORY))
+        }
+
+        /**
          * [wipeAccount] against an explicit root, so tests can exercise it
          * without a real `noBackupFilesDir`.
          */

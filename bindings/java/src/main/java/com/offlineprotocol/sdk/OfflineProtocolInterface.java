@@ -21,6 +21,7 @@ public interface OfflineProtocolInterface {
     public void cancelFileTransfer(java.lang.String fileId) throws ProtocolException;
     public boolean closeFastLink(java.lang.String peerId);
     public void closeFileStores() throws ProtocolException;
+    public void closeStores() throws ProtocolException;
     public java.lang.String createDeviceLinkCode(java.lang.Integer ttlSecs) throws ProtocolException;
     public MlsGroupInfo createGroup(java.lang.String groupName) throws ProtocolException;
     public java.lang.String createInvite(java.lang.String petname, boolean sign) throws ProtocolException;

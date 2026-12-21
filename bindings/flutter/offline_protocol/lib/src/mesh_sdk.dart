@@ -744,6 +744,10 @@ static Future<dynamic> wifiDirectPeerDisconnected([Map<String, dynamic>? args]) 
 static Future<dynamic> wifiDirectStatusChanged([Map<String, dynamic>? args]) =>
     _invoke<dynamic>('wifiDirectStatusChanged', args);
 
+/// Native `wipeAllPersistedState` (see React Native `OfflineProtocolNativeModule.wipeAllPersistedState`).
+static Future<dynamic> wipeAllPersistedState([Map<String, dynamic>? args]) =>
+    _invoke<dynamic>('wipeAllPersistedState', args);
+
 /// Native `wipePersistedState` (see React Native `OfflineProtocolNativeModule.wipePersistedState`).
 static Future<dynamic> wipePersistedState([Map<String, dynamic>? args]) =>
     _invoke<dynamic>('wipePersistedState', args);

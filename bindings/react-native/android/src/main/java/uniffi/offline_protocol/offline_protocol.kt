@@ -1005,6 +1005,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_close_file_stores(
     ): Int
+    external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_close_stores(
+    ): Int
     external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_create_device_link_code(
     ): Int
     external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_create_group(
@@ -1609,6 +1611,8 @@ internal object UniffiLib {
     external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_close_fast_link(`ptr`: Long,`peerId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
     external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_close_file_stores(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_close_stores(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_create_device_link_code(`ptr`: Long,`ttlSecs`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -2351,6 +2355,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_close_file_stores() and 0xFFFF) != 57369) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_close_stores() and 0xFFFF) != 26631) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_create_device_link_code() and 0xFFFF) != 51879) {
@@ -4942,6 +4949,8 @@ public interface OfflineProtocolInterface {
     
     fun `closeFileStores`()
     
+    fun `closeStores`()
+    
     fun `createDeviceLinkCode`(`ttlSecs`: kotlin.UInt?): kotlin.String
     
     fun `createGroup`(`groupName`: kotlin.String): MlsGroupInfo
@@ -5719,6 +5728,19 @@ open class OfflineProtocol: Disposable, AutoCloseable, OfflineProtocolInterface
     callWithHandle {
     uniffiRustCallWithError(ProtocolException) { _status ->
     UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_close_file_stores(
+        it,
+        _status)
+}
+    }
+    
+    
+
+    
+    @Throws(ProtocolException::class)override fun `closeStores`()
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(ProtocolException) { _status ->
+    UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_close_stores(
         it,
         _status)
 }
