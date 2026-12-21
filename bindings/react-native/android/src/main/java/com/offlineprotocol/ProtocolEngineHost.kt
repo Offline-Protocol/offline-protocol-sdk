@@ -238,6 +238,17 @@ class ProtocolEngineHost(
         }
         val handle = protocol
         protocol = null
+        // Before the handle goes: the engine's last writes (the Lamport clock,
+        // the dedup set, unflushed edits) otherwise happen when the native
+        // object is freed, which waits for every call still in flight on
+        // another thread and came up to a second after destroy() resolved.
+        // An application that wiped in between found a record written back
+        // into the account directory. After this, nothing reaches storage.
+        try {
+            handle?.closeStores()
+        } catch (e: Exception) {
+            Log.w(logTag, "Closing the stores failed; a late write is possible", e)
+        }
         try {
             handle?.destroy()
         } catch (e: Exception) {

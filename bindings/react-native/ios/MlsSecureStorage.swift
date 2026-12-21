@@ -398,6 +398,77 @@ final class MlsSecureStorage: MlsStorageProvider {
         }
     }
 
+    /// Erases every secure store this SDK has created in this application:
+    /// each account's namespaced service and the pre-namespace service.
+    ///
+    /// `wipeAccount` can only erase an account it is told about, and a
+    /// service name ends in a hash of the application label and the profile,
+    /// so nothing can list "the profiles of this app" back out of the names.
+    /// An application that erases everything would otherwise leave behind
+    /// every profile it no longer remembers, each holding a signing identity,
+    /// and the keychain outlives an uninstall. This goes by what the keychain
+    /// holds instead of what the caller knows.
+    ///
+    /// The pre-namespace service goes unconditionally: every account is
+    /// going, so there is nobody left to keep it for. Only the default
+    /// service prefix is covered; a store opened under a custom prefix is the
+    /// caller's to erase with `wipeAccount`.
+    ///
+    /// Release every engine first: a running engine keeps writing.
+    static func wipeAll(accessGroup: String? = nil) throws {
+        adoptionLock.lock()
+        defer { adoptionLock.unlock() }
+
+        var firstError: Error?
+        for service in try allServices(accessGroup: accessGroup) {
+            do {
+                try deleteAll(in: service, accessGroup: accessGroup)
+            } catch {
+                firstError = firstError ?? error
+            }
+        }
+        if let firstError {
+            throw firstError
+        }
+    }
+
+    /// Whether a keychain service name is one of this SDK's secure stores
+    /// under the default prefix `bundle`.
+    static func isSecureStoreService(_ service: String, bundle: String) -> Bool {
+        service == bundle + ".mls" || service.hasPrefix(bundle + ".mls.v2.")
+    }
+
+    /// Every service this SDK's stores are filed under. The pre-namespace
+    /// service is always included: deleting an absent one is a no-op.
+    private static func allServices(accessGroup: String?) throws -> [String] {
+        var query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecMatchLimit as String: kSecMatchLimitAll,
+            kSecReturnAttributes as String: true
+        ]
+        if let accessGroup {
+            query[kSecAttrAccessGroup as String] = accessGroup
+        }
+
+        var services: Set<String> = [legacyServiceName]
+        var result: CFTypeRef?
+        lock.lock()
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        lock.unlock()
+        guard status == errSecSuccess || status == errSecItemNotFound else {
+            throw MlsStorageError.DeleteFailed(
+                message: "Failed to list secure stores: \(status)"
+            )
+        }
+        for item in (result as? [[String: Any]]) ?? [] {
+            if let service = item[kSecAttrService as String] as? String,
+               isSecureStoreService(service, bundle: bundleComponent) {
+                services.insert(service)
+            }
+        }
+        return services.sorted()
+    }
+
     /// Deletes every generic-password item filed under one service.
     ///
     /// A service-wide query rather than a walk over `listKeys`: the MLS key-type

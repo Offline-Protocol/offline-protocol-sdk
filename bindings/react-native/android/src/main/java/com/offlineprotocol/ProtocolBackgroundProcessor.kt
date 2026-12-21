@@ -53,7 +53,16 @@ class ProtocolBackgroundProcessor(
         processScheduler = null
         scheduler?.shutdown()
         try {
-            scheduler?.awaitTermination(PROCESS_SHUTDOWN_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            val finished = scheduler?.awaitTermination(PROCESS_SHUTDOWN_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            if (finished == false) {
+                // Said, not hidden: the tick is still inside the engine. What
+                // keeps it from writing after teardown is closeStores(), which
+                // waits for the engine lock the tick holds.
+                android.util.Log.w(
+                    "ProtocolBackgroundProcessor",
+                    "A process tick was still running ${PROCESS_SHUTDOWN_TIMEOUT_MS}ms after shutdown",
+                )
+            }
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
         }

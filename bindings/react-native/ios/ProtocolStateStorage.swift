@@ -317,6 +317,30 @@ final class AppContainerProtocolStateStorage: ProtocolStateStorageProvider {
         )
     }
 
+    /// Erases the protocol state of every account on this install: the whole
+    /// schema directory, whatever accounts it holds.
+    ///
+    /// For an application erasing everything. An account directory's name is
+    /// a hash, so an account the application no longer remembers cannot be
+    /// found by name, only by being under this directory.
+    static func wipeAll(fileManager: FileManager = .default) throws {
+        guard let applicationSupport = fileManager.urls(
+            for: .applicationSupportDirectory,
+            in: .userDomainMask
+        ).first else {
+            throw MlsStorageError.DeleteFailed(
+                message: "Application Support directory is unavailable"
+            )
+        }
+        let bundleComponent = Bundle.main.bundleIdentifier ?? "com.offlineprotocol"
+        try wipe(
+            root: applicationSupport
+                .appendingPathComponent(bundleComponent, isDirectory: true)
+                .appendingPathComponent(schemaDirectory, isDirectory: true),
+            fileManager: fileManager
+        )
+    }
+
     /// `wipeAccount` against an explicit root, so tests can exercise it without
     /// touching the real container.
     static func wipe(root: URL, fileManager: FileManager = .default) throws {

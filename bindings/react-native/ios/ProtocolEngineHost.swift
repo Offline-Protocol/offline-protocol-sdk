@@ -265,6 +265,20 @@ final class ProtocolEngineHost: TransportManagerDelegate {
         reticulumManager = nil
         nostrManager = nil
         dataStore = nil
+        // Before the reference goes: the engine's last writes otherwise
+        // happen when the object is freed, which waits for whatever still
+        // holds it and can come after teardown returned. An application that
+        // wiped in between found a record written back into the account
+        // directory. After this, nothing reaches storage.
+        do {
+            try protocolInstance?.closeStores()
+        } catch {
+            onDiagnostic(
+                "error",
+                "Closing the stores failed; a late write is possible",
+                ["message": "\(error)"]
+            )
+        }
         protocolInstance = nil
         meshServices = nil
         currentConfig = nil

@@ -787,6 +787,26 @@ final class PeripheralRestorationAgeOutPolicyTests: XCTestCase {
         )
     }
 
+    /// An application erasing everything must not have to know these key
+    /// names, which are this SDK's to change.
+    func testClearRemovesBothDefaultKeysAndNothingElse() {
+        withTemporaryDefaults { defaults in
+            defaults.set(["peripheral": 1.0],
+                         forKey: UserDefaultsPeripheralRestorationStore.defaultRecordsKey)
+            defaults.set(2.0,
+                         forKey: UserDefaultsPeripheralRestorationStore.defaultScanSightingKey)
+            defaults.set("kept", forKey: "the.applications.own.key")
+
+            UserDefaultsPeripheralRestorationStore.clear(userDefaults: defaults)
+
+            XCTAssertNil(defaults.object(
+                forKey: UserDefaultsPeripheralRestorationStore.defaultRecordsKey))
+            XCTAssertNil(defaults.object(
+                forKey: UserDefaultsPeripheralRestorationStore.defaultScanSightingKey))
+            XCTAssertEqual(defaults.string(forKey: "the.applications.own.key"), "kept")
+        }
+    }
+
     // MARK: - UserDefaults-backed store roundtrip
 
     /// A suite-scoped UserDefaults keeps these tests hermetic — they never

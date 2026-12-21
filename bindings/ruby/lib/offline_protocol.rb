@@ -7667,6 +7667,10 @@ module UniFFILib
     [:uint64, RustCallStatus.by_ref],
     :void
   
+  attach_function :uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_close_stores,
+    [:uint64, RustCallStatus.by_ref],
+    :void
+  
   attach_function :uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_create_device_link_code,
     [:uint64, RustBuffer.by_value, RustCallStatus.by_ref],
     RustBuffer.by_value
@@ -8980,6 +8984,10 @@ module UniFFILib
     :uint16
   
   attach_function :uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_close_file_stores,
+    [],
+    :uint16
+  
+  attach_function :uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_close_stores,
     [],
     :uint16
   
@@ -13196,6 +13204,10 @@ end
   end
   def close_file_stores()
       ::OfflineProtocol.rust_call_with_error(ProtocolError,:uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_close_file_stores,uniffi_clone_handle(),)
+  end
+  
+  def close_stores()
+      ::OfflineProtocol.rust_call_with_error(ProtocolError,:uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_close_stores,uniffi_clone_handle(),)
   end
   
   def create_device_link_code(ttl_secs)

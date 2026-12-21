@@ -101,13 +101,23 @@ public enum OfflineProtocolReferenceStorage {
     /// `appLabel` and `profile` the engine was configured with. Report the
     /// result's `warning` when it has one: it is the only signal that this
     /// account lost its earlier identity.
+    ///
+    /// Pass `adoptLegacyStore: false` to leave the pre-namespace store alone:
+    /// this account then starts from its own store only, and never claims the
+    /// identity an earlier release left behind. For an application that
+    /// starts a second profile on an upgraded install and wants the old
+    /// identity to stay with the first.
     public static func initializeMls(
         on mesh: OfflineProtocol,
         appLabel: String,
-        profile: String
+        profile: String,
+        adoptLegacyStore: Bool = true
     ) throws -> LegacyAdoption {
         let namespace = StorageNamespace.account(appId: appLabel, profile: profile)
-        let secure = try MlsSecureStorage(accountNamespace: namespace)
+        let secure = try MlsSecureStorage(
+            accountNamespace: namespace,
+            adoptLegacyStore: adoptLegacyStore
+        )
         let state = try AppContainerProtocolStateStorage(accountNamespace: namespace)
         try mesh.initializeMls(secureStorage: secure, protocolStateStorage: state)
         return LegacyAdoption(secure.legacyAdoption)
@@ -138,6 +148,37 @@ public enum OfflineProtocolReferenceStorage {
         } catch {
             firstError = firstError ?? error
         }
+        if let firstError { throw firstError }
+    }
+
+    /// Erases everything this SDK has persisted in this application, for
+    /// every account: every MLS identity, session and pin in the keychain,
+    /// all protocol state, and the Bluetooth manager's records in
+    /// `UserDefaults`.
+    ///
+    /// For an application that must leave nothing behind and cannot name
+    /// every profile it ever ran. `wipe` erases one account it is told about.
+    ///
+    /// What this cannot reach is CoreBluetooth's own state restoration data,
+    /// which the system keeps and discards by its own rules; stopping the
+    /// engine ends the sessions it would restore.
+    ///
+    /// Release every engine first, as for `wipe`. The secure stores go first
+    /// for the same reason. Every step is attempted, and the first error is
+    /// rethrown. Idempotent: call again after an error.
+    public static func wipeAll() throws {
+        var firstError: Error?
+        do {
+            try MlsSecureStorage.wipeAll()
+        } catch {
+            firstError = error
+        }
+        do {
+            try AppContainerProtocolStateStorage.wipeAll()
+        } catch {
+            firstError = firstError ?? error
+        }
+        UserDefaultsPeripheralRestorationStore.clear()
         if let firstError { throw firstError }
     }
 

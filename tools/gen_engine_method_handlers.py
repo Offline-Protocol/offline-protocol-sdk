@@ -160,6 +160,10 @@ CUSTOM["isBluetoothEnabled"] = """
     return com.offlineprotocol.ProtocolEngineHostBridge.isBluetoothEnabled(host, env.context, arguments)
 """
 
+CUSTOM["wipeAllPersistedState"] = """
+    return com.offlineprotocol.ProtocolEngineHostBridge.wipeAllPersistedState(host, env.context, arguments)
+"""
+
 CUSTOM["wipePersistedState"] = """
     return com.offlineprotocol.ProtocolEngineHostBridge.wipePersistedState(host, env.context, arguments)
 """
@@ -374,6 +378,7 @@ BRIDGE_DELEGATE = [
     "wifiDirectPeerConnected",
     "wifiDirectPeerDisconnected",
     "wifiDirectStatusChanged",
+    "wipeAllPersistedState",
     "wipePersistedState",
 ]
 

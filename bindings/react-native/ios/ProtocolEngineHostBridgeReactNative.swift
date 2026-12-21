@@ -807,6 +807,12 @@ enum ProtocolEngineHostBridgeReactNative {
         }
     }
 
+    static func wipeAllPersistedState(_ module: OfflineProtocolModule, resolver: @escaping RCTPromiseResolveBlock, rejecter: @escaping RCTPromiseRejectBlock) {
+        run(module, resolver: resolver, rejecter: rejecter, errorCode: "ERROR_WIPE_STATE", errorMessage: "Refusing to wipe storage while an engine is running.") { host, env in
+            try ProtocolEngineHostBridge.wipeAllPersistedState(host: host, env: env, arguments: nil)
+        }
+    }
+
     static func wipePersistedState(_ module: OfflineProtocolModule, _ appLabel: String, profile: String, resolver: @escaping RCTPromiseResolveBlock, rejecter: @escaping RCTPromiseRejectBlock) {
         run(module, resolver: resolver, rejecter: rejecter, errorCode: "ERROR_WIPE_STATE", errorMessage: "Refusing to wipe storage for the account this instance is running.") { host, env in
             try ProtocolEngineHostBridge.wipePersistedState(host: host, env: env, arguments: ["appLabel": appLabel, "profile": profile])

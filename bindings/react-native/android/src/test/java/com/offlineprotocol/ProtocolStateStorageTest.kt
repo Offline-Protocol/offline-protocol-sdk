@@ -453,6 +453,28 @@ class ProtocolStateStorageTest {
     }
 
     /**
+     * An erase-everything wipe takes every account's directory, including one
+     * no caller names: the directory name is a hash, so being under the
+     * schema directory is the only way such an account is ever found.
+     */
+    @Test
+    fun wipeAllRemovesEveryAccount() {
+        val alice = namespace("wipe-all-alice")
+        val forgotten = namespace("wipe-all-forgotten")
+        AppContainerProtocolStateStorage(context, alice)
+            .store("outbox", "message-1", byteArrayOf(1))
+        AppContainerProtocolStateStorage(context, forgotten)
+            .store("lamport_clock", "current", byteArrayOf(2))
+
+        AppContainerProtocolStateStorage.wipeAll(context)
+
+        assertFalse(AppContainerProtocolStateStorage.accountRoot(context, alice).exists())
+        assertFalse(AppContainerProtocolStateStorage.accountRoot(context, forgotten).exists())
+        // Retryable, and not a failure when nothing is left.
+        AppContainerProtocolStateStorage.wipeAll(context)
+    }
+
+    /**
      * A wipe names one account. Another account signed in on the same device
      * keeps its outbox, its block list, and everything else.
      */

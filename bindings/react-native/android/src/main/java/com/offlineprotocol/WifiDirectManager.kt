@@ -105,7 +105,7 @@ class WifiDirectManager(
         // network that reaches only the local link, as a tethering
         // downstream is. Literal because the module compiles against 34.
         private const val NET_CAPABILITY_LOCAL_NETWORK = 36
-        private const val FAST_LINK_PREFS = "offline_protocol_fast_link"
+        internal const val FAST_LINK_PREFS = "offline_protocol_fast_link"
         private const val HOSTED_FAST_LINK_GROUP = "hosted_group"
         
         // Fallback interval for message polling. Primary send path is event-driven

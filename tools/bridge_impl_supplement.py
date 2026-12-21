@@ -651,6 +651,17 @@ _m("mlsListSessions", """
         return host.protocol?.mlsListSessions() ?: emptyList<String>()
 """)
 
+_m("wipeAllPersistedState", """
+        val context = ctx ?: throw IllegalStateException("Context required")
+        // Every account goes, so any live engine is writing into what is
+        // being erased, whichever account it runs.
+        if (host.currentConfig != null) {
+            throw IllegalStateException("Refusing to wipe storage while an engine is running; call destroy() first")
+        }
+        OfflineProtocolReferenceStorage.wipeAll(context)
+        return null
+""")
+
 _m("wipePersistedState", """
         val map = mapFromAny(arguments)
         // `appId` is the old name of `appLabel`, still read (Flutter passes the app's map).

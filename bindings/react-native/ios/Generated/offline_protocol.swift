@@ -1563,6 +1563,8 @@ public protocol OfflineProtocolProtocol: AnyObject, Sendable {
     
     func closeFileStores() throws 
     
+    func closeStores() throws 
+    
     func createDeviceLinkCode(ttlSecs: UInt32?) throws  -> String
     
     func createGroup(groupName: String) throws  -> MlsGroupInfo
@@ -2201,6 +2203,14 @@ open func closeFastLink(peerId: String) -> Bool  {
 open func closeFileStores()throws   {try rustCallWithError(FfiConverterTypeProtocolError_lift) {
         uniffiCallStatus in
     uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_close_file_stores(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
+}
+    
+open func closeStores()throws   {try rustCallWithError(FfiConverterTypeProtocolError_lift) {
+        uniffiCallStatus in
+    uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_close_stores(
             self.uniffiCloneHandle(),uniffiCallStatus
     )
 }
@@ -12515,6 +12525,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_close_file_stores() != 57369) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_close_stores() != 26631) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_create_device_link_code() != 51879) {

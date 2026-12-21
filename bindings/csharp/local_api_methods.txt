@@ -18,6 +18,7 @@ cancel_connection_request
 cancel_file_transfer
 close_fast_link
 close_file_stores
+close_stores
 create_device_link_code
 create_group
 create_invite

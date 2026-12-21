@@ -219,7 +219,8 @@ and pass the same `appLabel`/`profile` the protocol was created with — `destro
 clears the config the namespace is derived from, which is why the identity is an
 argument. It is irreversible, it rotates the account's MLS and Nostr identities,
 and it leaves other accounts on the device untouched. Full semantics, including
-what happens to a pre-namespace store shared with another account:
+what happens to a pre-namespace store shared with another account, and
+`wipeAllPersistedState()` for erasing every account at once:
 [UPGRADING §10](https://github.com/Offline-Protocol/offline-protocol-sdk/blob/main/docs/UPGRADING.md#logging-out-and-switching-accounts).
 
 ### End-to-End Encryption

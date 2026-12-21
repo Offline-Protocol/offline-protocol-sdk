@@ -496,6 +496,16 @@ enum ProtocolEngineHostBridge {
         return nil
     }
 
+    static func wipeAllPersistedState(host: ProtocolEngineHost, env: EngineBridgeEnvironment, arguments: Any?) throws -> Any? {
+        // Every account goes, so any live engine is writing into what is
+        // being erased, whichever account it runs.
+        if host.currentConfig != nil {
+            throw HostError.illegalState("Refusing to wipe storage while an engine is running; call destroy() first")
+        }
+        try OfflineProtocolReferenceStorage.wipeAll()
+        return nil
+    }
+
     // MARK: - Transports
 
     static func enableTransport(host: ProtocolEngineHost, env: EngineBridgeEnvironment, arguments: Any?) throws -> Any? {

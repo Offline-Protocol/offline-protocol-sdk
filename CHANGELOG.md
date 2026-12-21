@@ -18,6 +18,18 @@ Questions about a release, or about upgrading to one? Ask in the
 
 ### Added
 
+- **Erase everything the SDK holds, for every account**:
+  `wipeAllPersistedState()` on React Native and Flutter, and
+  `OfflineProtocolReferenceStorage.wipeAll` on the native packages. A store's
+  name is a hash of the label and the profile, so `wipePersistedState` can
+  only erase an account it is told about; this goes by what is on the device,
+  and takes profiles the application no longer has a record of. It also
+  clears the Bluetooth manager's `UserDefaults` records on iOS, and the
+  notification wording and hosted fast-link group on Android, so an
+  application no longer removes them by key names that are the SDK's to
+  change. `initializeMls` on the native reference storage takes
+  `adoptLegacyStore`, for an account that must not claim the identity an
+  earlier release left in the pre-namespace store.
 - **Real-time links between two devices on one network**, for pointers, game
   input and other traffic that is worthless late
   ([ADR 0040](docs/adr/0040-a-real-time-link-keeps-nothing.md)). A *latest*
@@ -157,6 +169,22 @@ Questions about a release, or about upgrading to one? Ask in the
   inside the engine, so change `load` before you upgrade. The C callbacks, C#, React Native,
   Flutter and the built-in stores need no change, and what is stored is the
   same.
+
+### Fixed
+
+- **A wipe after `destroy()` could be followed by a write.** The engine wrote
+  its last batched records when the native object was freed, which the
+  runtime did whenever the last call in flight on another thread returned,
+  up to a second after `destroy()` resolved. An application that erased its
+  storage in that window found a 36-byte Lamport clock record written back
+  into the account directory. `destroy()` on React Native and Flutter now
+  flushes those records, stops telemetry and closes the engine's stores
+  before it resolves, and a write after that is refused before it reaches
+  storage. Every binding has the call that does it, `close_stores()`, for a
+  host that owns its own teardown: after `stop()`, before the engine is
+  released. `close_file_stores()` now flushes the clock, the Nostr watermark
+  and the dedup set as well as document edits, which it used to leave to a
+  drop that ran after the stores had closed.
 
 ## [0.35.1] — 2026-12-11
 

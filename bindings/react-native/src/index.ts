@@ -4402,6 +4402,32 @@ export class OfflineProtocol {
     await OfflineProtocolNativeModule.wipePersistedState(appLabel, profile);
   }
 
+  /**
+   * Erases everything the SDK has persisted in this application, for every
+   * account: every MLS identity and session, all protocol state, and the
+   * small records the transports keep (on iOS the Bluetooth manager's
+   * `UserDefaults` keys, on Android the notification wording and the hosted
+   * fast-link group).
+   *
+   * Use it when the application must leave nothing behind and cannot name
+   * every profile it ever ran. `wipePersistedState()` erases one account it is
+   * told about, and a store's name is a hash of the label and the profile, so
+   * a profile nobody names is never found. This goes by what is on the device.
+   *
+   * Call `destroy()` on every instance first and await it. The native side
+   * rejects the call while an engine is running, and `destroy()` is what
+   * guarantees the engine has made its last write: once it resolves, nothing
+   * is written into the storage this erases.
+   *
+   * Irreversible. Safe to call twice: a failed wipe should simply be retried.
+   * It does not reach storage the application supplied itself, the system's
+   * own Bluetooth restoration data on iOS, or the Android keystore master key,
+   * which protects nothing of the SDK's once the stores are gone.
+   */
+  async wipeAllPersistedState(): Promise<void> {
+    await OfflineProtocolNativeModule.wipeAllPersistedState();
+  }
+
   // ─── Presence, Typing, Read Receipts ────────────────────────
 
   /**

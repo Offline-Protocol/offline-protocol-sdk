@@ -1850,6 +1850,15 @@ internal object EngineMethodHandlers {
     }
 
     @JvmStatic
+    fun wipeAllPersistedState(
+        host: ProtocolEngineHost,
+        env: FlutterEngineChannel.Environment,
+        arguments: Any?,
+    ): Any? {
+        return com.offlineprotocol.ProtocolEngineHostBridge.wipeAllPersistedState(host, env.context, arguments)
+    }
+
+    @JvmStatic
     fun wipePersistedState(
         host: ProtocolEngineHost,
         env: FlutterEngineChannel.Environment,

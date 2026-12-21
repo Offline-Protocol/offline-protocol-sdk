@@ -3520,6 +3520,11 @@ pub fn call_engine(target: &crate::OfflineProtocol, method: &str, mut args: Fiel
             target.close_file_stores()?;
             Ok(Value::Null)
         }
+        "close_stores" => {
+            args.finish()?;
+            target.close_stores()?;
+            Ok(Value::Null)
+        }
         "is_mls_initialized" => {
             args.finish()?;
             let result = target.is_mls_initialized();

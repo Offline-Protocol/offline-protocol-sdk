@@ -110,16 +110,24 @@ object OfflineProtocolReferenceStorage {
      * and `profile` the engine was configured with. Report the result's
      * [LegacyAdoption.warning] when it has one: it is the only signal that this
      * account lost its earlier identity.
+     *
+     * @param adoptLegacyStore off to leave the pre-namespace store alone:
+     *   this account then starts from its own store only, and never claims
+     *   the identity an earlier release left behind. For an application that
+     *   starts a second profile on an upgraded install and wants the old
+     *   identity to stay with the first.
      */
     @JvmStatic
+    @JvmOverloads
     fun initializeMls(
         protocol: OfflineProtocol,
         context: Context,
         appLabel: String,
         profile: String,
+        adoptLegacyStore: Boolean = true,
     ): LegacyAdoption {
         val namespace = StorageNamespace.account(appLabel, profile)
-        val secure = MlsSecureStorage(context, namespace)
+        val secure = MlsSecureStorage(context, namespace, adoptLegacyStore)
         val state = AppContainerProtocolStateStorage(context, namespace)
         protocol.initializeMls(secure, state)
         return LegacyAdoption.of(secure.legacyAdoption)
@@ -152,6 +160,38 @@ object OfflineProtocolReferenceStorage {
             AppContainerProtocolStateStorage.wipeAccount(context, namespace)
         } catch (e: Exception) {
             if (firstError == null) firstError = e
+        }
+        firstError?.let { throw it }
+    }
+
+    /**
+     * Erases everything this SDK has persisted in this application, for every
+     * account: every MLS identity, session and pin, all protocol state, and
+     * the two small preference files the transports keep (the foreground
+     * notification's wording and the hosted fast-link group).
+     *
+     * For an application that must leave nothing behind and cannot name every
+     * profile it ever ran. [wipe] erases one account it is told about.
+     *
+     * Release every engine first, as for [wipe]. The secure stores go first
+     * for the same reason. Every step is attempted, and the first error is
+     * rethrown. Idempotent: call again after an error.
+     */
+    @JvmStatic
+    fun wipeAll(context: Context) {
+        var firstError: Exception? = null
+        val steps = listOf<() -> Unit>(
+            { MlsSecureStorage.wipeAll(context) },
+            { AppContainerProtocolStateStorage.wipeAll(context) },
+            { context.deleteSharedPreferences(WifiDirectManager.FAST_LINK_PREFS) },
+            { context.deleteSharedPreferences(MeshNotificationConfig.PREFS_NAME) },
+        )
+        for (step in steps) {
+            try {
+                step()
+            } catch (e: Exception) {
+                if (firstError == null) firstError = e
+            }
         }
         firstError?.let { throw it }
     }

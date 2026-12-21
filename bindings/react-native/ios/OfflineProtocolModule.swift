@@ -2367,6 +2367,16 @@ class OfflineProtocolModule: RCTEventEmitter {
         } catch {
             // Ignore stop failures during destroy
         }
+        // Before the reference goes: the engine's last writes otherwise
+        // happen when the object is freed, which waits for whatever still
+        // holds it and can come after this call resolved. An application
+        // that wiped in between found a record written back into the account
+        // directory. After this, nothing reaches storage.
+        do {
+            try protocolInstance?.closeStores()
+        } catch {
+            NSLog("[OfflineProtocol] Closing the stores failed; a late write is possible: \(error)")
+        }
         protocolInstance = nil
         meshServicesInstance = nil
         // The store holds a strong reference to the engine. Left set, every
@@ -2397,6 +2407,20 @@ class OfflineProtocolModule: RCTEventEmitter {
                                   resolver: @escaping RCTPromiseResolveBlock,
                                   rejecter: @escaping RCTPromiseRejectBlock) {
         ProtocolEngineHostBridgeReactNative.wipePersistedState(self, appLabel, profile: profile, resolver: resolver, rejecter: rejecter)
+    }
+
+    /// Erases everything this SDK has persisted in this application, for
+    /// every account, including profiles the application no longer remembers,
+    /// and the Bluetooth manager's `UserDefaults` records.
+    ///
+    /// `wipePersistedState` erases one account it is told about; a keychain
+    /// service name ends in a hash, so an account nobody names is never
+    /// found. This goes by what the keychain and the container hold. Refuses
+    /// while an engine is running: call `destroy()` first, which also ends
+    /// the engine's last writes.
+    @objc func wipeAllPersistedState(_ resolver: @escaping RCTPromiseResolveBlock,
+                                     rejecter: @escaping RCTPromiseRejectBlock) {
+        ProtocolEngineHostBridgeReactNative.wipeAllPersistedState(self, resolver: resolver, rejecter: rejecter)
     }
 
     // MARK: - Transport Management

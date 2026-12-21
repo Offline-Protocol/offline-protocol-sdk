@@ -1159,6 +1159,39 @@ reason: bytes this SDK cannot interpret are still evidence that something
 claimed the store. The androidx master key is never touched: it is shared with
 every other account's store.
 
+**When the application has to leave nothing behind** (a panic wipe, or an
+erase for a user who ran profiles the application no longer has a record of),
+name no account at all:
+
+```ts
+await protocol.destroy();
+await protocol.wipeAllPersistedState();
+```
+
+A store's name is a hash of the label and the profile, so `wipePersistedState`
+can only erase an account it is told about, and nothing can list an app's
+profiles back out of the names. `wipeAllPersistedState()` goes by what is on
+the device: every namespaced secure store, the pre-namespace store whoever
+claimed it, the whole `protocol-state-v1` directory, and the small records the
+transports keep (on iOS the `mesh.blemanager.*` keys in `UserDefaults`, on
+Android the notification wording and the hosted fast-link group). It rejects
+while any engine is running. It does not reach storage the application
+supplied itself, CoreBluetooth's own restoration data, which the system keeps
+and discards by its own rules, or the androidx master key, which protects
+nothing of the SDK's once the stores are gone. Native applications call
+`OfflineProtocolReferenceStorage.wipeAll`.
+
+**`destroy()` is the point after which nothing is written.** Before this
+release it was not: the engine writes its last batched records (the Lamport
+clock, the dedup set, unflushed document edits) when the native object is
+freed, and the runtime freed it whenever the last call in flight on another
+thread returned, up to a second after `destroy()` resolved. A wipe in that
+window was followed by a 36-byte clock record written back into the account
+directory. `destroy()` now flushes those records, stops telemetry, and closes
+the engine's stores before it resolves; a later write is refused before it
+reaches storage. A native application gets the same guarantee from
+`closeStores()`, called after `stop()` and before it releases the engine.
+
 Three things to know before wiring it in:
 
 - **It rotates the account's MLS *and* Nostr identities.** Peers holding a

@@ -2238,6 +2238,20 @@ class OfflineProtocolModule(reactContext: ReactApplicationContext) :
         ProtocolEngineHostBridgeReactNative.wipePersistedState(this, appLabel, profile, promise)
     }
 
+    /**
+     * Erases everything this SDK has persisted in this application, for every
+     * account, including profiles the application no longer remembers.
+     *
+     * [wipePersistedState] erases one account it is told about; a store's
+     * name is a hash, so an account nobody names is never found. This goes by
+     * what is on disk. Refuses while an engine is running: call `destroy()`
+     * first, which also ends the engine's last writes.
+     */
+    @ReactMethod
+    fun wipeAllPersistedState(promise: Promise) {
+        ProtocolEngineHostBridgeReactNative.wipeAllPersistedState(this, promise)
+    }
+
     // ========================================================================
     // TRANSPORT MANAGEMENT
     // ========================================================================

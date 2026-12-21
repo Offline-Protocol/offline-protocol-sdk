@@ -551,6 +551,10 @@
     "code": "ERROR_WIFI_DIRECT",
     "message": "Protocol not initialized"
   },
+  "wipeAllPersistedState": {
+    "code": "ERROR_WIPE_STATE",
+    "message": "Refusing to wipe storage while an engine is running."
+  },
   "wipePersistedState": {
     "code": "ERROR_WIPE_STATE",
     "message": "Refusing to wipe storage for the account this instance is running."
