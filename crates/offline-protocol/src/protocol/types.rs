@@ -1200,6 +1200,24 @@ pub struct SendMessageOptions {
     /// non-Text content type or `via_transport` is refused with
     /// `InvalidArgument`.
     pub ephemeral: bool,
+    /// When this message stops being worth delivering: milliseconds since
+    /// the Unix epoch, by this device's clock. `None` for the configured
+    /// lifetimes only.
+    ///
+    /// Invariant: once the time passes, this device never sends the message
+    /// again. It leaves the outbox, the retry queue and the queue waiting
+    /// for a session, in memory and in storage, and the application gets
+    /// `MessageFailed` with reason `"Message expired"`. The time also
+    /// travels on the frame (the reserved `__expires` metadata key), and a
+    /// recipient on a build that knows it drops a frame that arrives late
+    /// without showing or acknowledging it, by its own clock.
+    ///
+    /// The stamp is in the clear and unsigned, so every carrier can read
+    /// when the message expires, and a recipient on an older build ignores
+    /// it and shows the message whenever it arrives. A copy a relay already
+    /// holds is not recalled. `InvalidArgument` for a time that is not in
+    /// the future, and with `ephemeral`.
+    pub expires_at_ms: Option<i64>,
 }
 
 /// Options for `OfflineProtocol::send_media_with`: the chunk-0 media
@@ -1980,6 +1998,13 @@ pub(crate) struct PendingMessage {
     /// the id it was queued with.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) app_id: Option<String>,
+    /// The sender-chosen expiry (`SendMessageOptions::expires_at_ms`), kept
+    /// on the entry because the flush rebuilds the outer message from this
+    /// record and must stamp it again, and because the queue itself drops
+    /// the entry when the time passes. Serde-defaulted: a record queued
+    /// before the field existed never expires this way.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) expires_at_ms: Option<i64>,
     /// When the message *first* entered the pending queue.
     ///
     /// Drives `pending_message_max_lifetime_ms`, and is deliberately preserved

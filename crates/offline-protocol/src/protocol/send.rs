@@ -39,6 +39,7 @@ use offline_protocol_core::{
     TTL,
 };
 use offline_protocol_mls::{EncryptedMessage, MlsManager};
+use offline_protocol_sealed::EXPIRES_META_KEY;
 use offline_protocol_transport::TransportType;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, RwLock};
@@ -182,6 +183,15 @@ impl OfflineProtocol {
             return self.send_ephemeral_message(&recipient_str, &content_str, priority, app_id);
         }
 
+        // Checked before anything is queued: a message already past its
+        // expiry would be accepted, stored and then failed on the next tick.
+        let expires_at_ms = options.expires_at_ms;
+        if expires_at_ms.is_some_and(|at| at <= Utc::now().timestamp_millis()) {
+            return Err(Error::InvalidArgument(
+                "expires_at_ms must be in the future".to_string(),
+            ));
+        }
+
         // Parse reply_to_msg if provided
         let reply_to_msg_id = options
             .reply_to_msg
@@ -218,7 +228,12 @@ impl OfflineProtocol {
             "send_message_session_pending",
         )? {
             OutboundSendPreparation::Ready(content) => content,
-            OutboundSendPreparation::Queued(message_id) => return Ok(message_id),
+            OutboundSendPreparation::Queued(message_id) => {
+                if let Some(at) = expires_at_ms {
+                    self.set_pending_message_expiry(&recipient_str, &message_id, at);
+                }
+                return Ok(message_id);
+            }
         };
 
         // Create message with potentially encrypted content. Rich extras are
@@ -235,6 +250,10 @@ impl OfflineProtocol {
         )?;
         if let Some(content_type) = options.content_type {
             message.content_type = content_type;
+        }
+        if let Some(at) = expires_at_ms {
+            Self::stamp_expiry(&mut message, at);
+            self.note_message_expiry(at);
         }
 
         // Tier 2: if the send was encrypted, keep the plaintext provenance so
@@ -2107,6 +2126,7 @@ impl OfflineProtocol {
             media_metadata,
             rich,
             app_id,
+            expires_at_ms: None,
             queued_at,
             serialized_bytes: 0,
         };
@@ -2482,6 +2502,9 @@ impl OfflineProtocol {
                         message.content_type = msg.content_type;
                         message.media_metadata = msg.media_metadata.clone();
                         message.id = msg.message_id.clone();
+                        if let Some(at) = msg.expires_at_ms {
+                            Self::stamp_expiry(&mut message, at);
+                        }
                         message
                     }
                     Err(e) => {
@@ -3815,6 +3838,128 @@ impl OfflineProtocol {
         self.retry_queue.remove(&message_id.as_str());
         self.ack_manager.remove_ack(message_id);
         self.remove_outbox_entry(message_id)
+    }
+
+    /// The `MessageFailed` reason for a message dropped at its
+    /// sender-chosen expiry.
+    pub const MESSAGE_EXPIRED_REASON: &'static str = "Message expired";
+
+    /// Writes the sender's expiry onto the outer frame, where the recipient
+    /// and this device's own outbox read it.
+    fn stamp_expiry(message: &mut Message, expires_at_ms: i64) {
+        message
+            .metadata
+            .insert(EXPIRES_META_KEY.to_string(), expires_at_ms.to_string());
+    }
+
+    /// The expiry a frame carries, if it carries a readable one. A value
+    /// that is not a decimal `i64` is no expiry: the frame is treated as it
+    /// would be on a build that does not know the key.
+    pub(super) fn frame_expiry_ms(message: &Message) -> Option<i64> {
+        message.metadata.get(EXPIRES_META_KEY)?.parse().ok()
+    }
+
+    /// Whether a frame's sender-chosen expiry has passed, by this device's
+    /// clock.
+    pub(super) fn frame_has_expired(message: &Message, now_ms: i64) -> bool {
+        Self::frame_expiry_ms(message).is_some_and(|at| at <= now_ms)
+    }
+
+    /// Makes sure the sweep looks no later than `expires_at_ms`.
+    fn note_message_expiry(&mut self, expires_at_ms: i64) {
+        self.next_message_expiry_ms = Some(
+            self.next_message_expiry_ms
+                .map_or(expires_at_ms, |next| next.min(expires_at_ms)),
+        );
+    }
+
+    /// Records the expiry on a message that was queued to wait for a
+    /// session, and writes the record again so a restart keeps it.
+    fn set_pending_message_expiry(
+        &mut self,
+        recipient: &str,
+        message_id: &MessageId,
+        expires_at_ms: i64,
+    ) {
+        let Some(pending) =
+            self.pending_encrypted_messages
+                .get_mut(recipient)
+                .and_then(|messages| {
+                    messages
+                        .iter_mut()
+                        .find(|pending| &pending.message_id == message_id)
+                })
+        else {
+            return;
+        };
+        pending.expires_at_ms = Some(expires_at_ms);
+        let pending = pending.clone();
+        self.persist_pending_message(recipient, &pending);
+        self.note_message_expiry(expires_at_ms);
+    }
+
+    /// Drops every message whose sender-chosen expiry has passed from
+    /// everything that could send it again, and tells the application.
+    ///
+    /// Invariant: a message is never sent after its expiry. The sweep runs
+    /// on the engine's tick, so a message can be sent up to one tick late,
+    /// and every send path that could beat the sweep to it goes through the
+    /// outbox or the pending queue this empties.
+    pub(super) fn expire_due_messages(&mut self) {
+        self.expire_due_messages_at(Utc::now().timestamp_millis());
+    }
+
+    /// [`Self::expire_due_messages`] at a given time, so a test can stand
+    /// after an expiry without waiting for it.
+    pub(super) fn expire_due_messages_at(&mut self, now_ms: i64) {
+        if self.next_message_expiry_ms.is_none_or(|next| next > now_ms) {
+            return;
+        }
+
+        let mut next: Option<i64> = None;
+        let mut keep = |at: i64| next = Some(next.map_or(at, |n: i64| n.min(at)));
+
+        let mut expired_outbox = Vec::new();
+        for (message_id, entry) in &self.outbox {
+            match Self::frame_expiry_ms(&entry.message) {
+                Some(at) if at <= now_ms => expired_outbox.push(message_id.clone()),
+                Some(at) => keep(at),
+                None => {}
+            }
+        }
+        let mut expired_pending = Vec::new();
+        for messages in self.pending_encrypted_messages.values() {
+            for pending in messages {
+                match pending.expires_at_ms {
+                    Some(at) if at <= now_ms => expired_pending.push(pending.message_id.clone()),
+                    Some(at) => keep(at),
+                    None => {}
+                }
+            }
+        }
+        self.next_message_expiry_ms = next;
+
+        for message_id in expired_outbox {
+            let app_send = self.is_app_send(&message_id);
+            let attempts = self
+                .forget_outbound_message(&message_id)
+                .map_or(0, |entry| entry.attempt_count);
+            info!(message_id = %message_id, "Message reached its expiry; dropping it");
+            self.emit_settlement(
+                Event::message_failed(message_id, Self::MESSAGE_EXPIRED_REASON, attempts),
+                app_send,
+            );
+        }
+        for message_id in expired_pending {
+            if self.cancel_pending_session_message(&message_id) {
+                info!(message_id = %message_id, "Queued message reached its expiry; dropping it");
+                self.settle_restored_message_failure(Event::message_failed(
+                    message_id,
+                    Self::MESSAGE_EXPIRED_REASON,
+                    0,
+                ));
+            }
+        }
     }
 
     /// Withdraws a message this device has not finished delivering, so that

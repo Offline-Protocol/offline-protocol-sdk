@@ -1911,12 +1911,14 @@ export class OfflineProtocol {
       params.forwardInfo !== undefined ||
       params.contentType !== undefined ||
       sendLabel !== undefined ||
-      params.ephemeral === true;
+      params.ephemeral === true ||
+      params.expiresAtMs !== undefined;
     if (hasRichOptions) {
       const meta = params.mediaMetadata;
       const options = {
         app_label: sendLabel ?? null,
         ephemeral: params.ephemeral === true,
+        expires_at_ms: params.expiresAtMs ?? null,
         content_type: params.contentType ?? null,
         reply_context: params.replyContext
           ? {

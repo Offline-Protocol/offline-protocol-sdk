@@ -1596,6 +1596,8 @@ pub struct SendMessageOptions {
     pub app_label: Option<String>,
     /// Send once over a live direct link, never retried (ADR 0032).
     pub ephemeral: bool,
+    /// When the message stops being worth delivering, in Unix milliseconds.
+    pub expires_at_ms: Option<i64>,
 }
 
 /// Options for `send_group_message_with`: the part of the core
@@ -3897,6 +3899,7 @@ impl OfflineProtocol {
             via_transport,
             app_label: options.app_label,
             ephemeral: options.ephemeral,
+            expires_at_ms: options.expires_at_ms,
             // The deprecated `app_id` alias exists for Rust callers; the UDL
             // field kept its position under the new name instead.
             ..Default::default()
@@ -10852,6 +10855,7 @@ mod tests {
             forward_info: None,
             app_label: Some(app_label.to_string()),
             ephemeral: false,
+            expires_at_ms: None,
         };
 
         let refused = protocol.send_message_rich(
@@ -10907,6 +10911,7 @@ mod tests {
                 forward_info: None,
                 app_label: None,
                 ephemeral: true,
+                expires_at_ms: None,
             },
         );
         // SendFailed, not InvalidArgument: the forced transport was not

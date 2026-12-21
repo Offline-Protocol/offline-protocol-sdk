@@ -9,6 +9,7 @@ public class SendMessageOptions {
     private ForwardInfo forwardInfo;
     private java.lang.String appLabel;
     private boolean ephemeral;
+    private java.lang.Long expiresAtMs;
 
     public SendMessageOptions(
         MessagePriority priority, 
@@ -18,7 +19,8 @@ public class SendMessageOptions {
         MediaMetadata mediaMetadata, 
         ForwardInfo forwardInfo, 
         java.lang.String appLabel, 
-        boolean ephemeral
+        boolean ephemeral, 
+        java.lang.Long expiresAtMs
     ) {
         
         this.priority = priority;
@@ -36,6 +38,8 @@ public class SendMessageOptions {
         this.appLabel = appLabel;
         
         this.ephemeral = ephemeral;
+        
+        this.expiresAtMs = expiresAtMs;
     }
     
     public MessagePriority priority() {
@@ -69,6 +73,10 @@ public class SendMessageOptions {
     public boolean ephemeral() {
         return this.ephemeral;
     }
+    
+    public java.lang.Long expiresAtMs() {
+        return this.expiresAtMs;
+    }
     public void setPriority(MessagePriority priority) {
         this.priority = priority;
     }
@@ -93,6 +101,9 @@ public class SendMessageOptions {
     public void setEphemeral(boolean ephemeral) {
         this.ephemeral = ephemeral;
     }
+    public void setExpiresAtMs(java.lang.Long expiresAtMs) {
+        this.expiresAtMs = expiresAtMs;
+    }
 
     
 
@@ -116,7 +127,9 @@ public class SendMessageOptions {
               
               java.util.Objects.equals(appLabel, _uniffiThat.appLabel) && 
               
-              ephemeral == _uniffiThat.ephemeral
+              ephemeral == _uniffiThat.ephemeral && 
+              
+              java.util.Objects.equals(expiresAtMs, _uniffiThat.expiresAtMs)
               
             );
         };
@@ -133,6 +146,7 @@ public class SendMessageOptions {
         _uniffiHash = 31 * _uniffiHash + java.util.Objects.hashCode(forwardInfo);
         _uniffiHash = 31 * _uniffiHash + java.util.Objects.hashCode(appLabel);
         _uniffiHash = 31 * _uniffiHash + java.lang.Boolean.hashCode(ephemeral);
+        _uniffiHash = 31 * _uniffiHash + java.util.Objects.hashCode(expiresAtMs);
         return _uniffiHash;
     }
 

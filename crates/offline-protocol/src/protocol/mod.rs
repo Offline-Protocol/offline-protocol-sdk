@@ -319,6 +319,11 @@ pub struct OfflineProtocol {
     /// A stale early deadline is harmless: it causes one extra scan, which then
     /// recomputes the real minimum.
     next_pending_message_expiry: Option<DateTime<Utc>>,
+    /// The earliest sender-chosen expiry among the messages this device
+    /// still holds, in Unix milliseconds, or `None` when none has one. It
+    /// only gates the sweep, so being early is harmless and it starts at
+    /// zero: the first tick after a launch looks at what was restored.
+    next_message_expiry_ms: Option<i64>,
 
     /// Key packages received but not yet used (sender_id -> package).
     pub(crate) pending_key_packages: HashMap<String, ReceivedKeyPackage>,
@@ -1394,6 +1399,7 @@ impl OfflineProtocol {
             deferred_restore_settlements: Vec::new(),
             suppressed_restore_settlements: 0,
             next_pending_message_expiry: None,
+            next_message_expiry_ms: Some(0),
             pending_key_packages: HashMap::new(),
             key_package_sent_to: HashMap::new(),
             known_peers: HashMap::new(),
