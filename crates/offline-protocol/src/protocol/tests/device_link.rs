@@ -17,6 +17,7 @@ use offline_protocol_data::DataValue;
 use offline_protocol_transport::{MockTransport, Transport, TransportType};
 
 use crate::mls::InMemoryStorage;
+use crate::protocol::personal_space::BLOCKS_DOC;
 use crate::protocol::storage_keys;
 use crate::protocol::tests::create_test_config_for_user;
 use crate::protocol::{OfflineProtocol, TestProtocolStateStorage};
@@ -248,7 +249,23 @@ impl Room {
             .position(|device| device.address == address)
     }
 
+    /// `a` and `b` come back into range of each other after longer apart than
+    /// the offer window, so rediscovery has each offer its versions again.
+    fn reunite(&mut self, a: usize, b: usize) {
+        for index in [a, b] {
+            self.devices[index].protocol.last_data_sync_offer.clear();
+        }
+        self.meet(a, b);
+    }
+
     fn step(&mut self) -> usize {
+        self.step_watching(usize::MAX, &mut |_| {})
+    }
+
+    /// [`Self::step`], handing frames over one at a time and calling
+    /// `between` on `watched` once each frame addressed to it has been
+    /// received, so a test can act in the moment between two frames.
+    fn step_watching(&mut self, watched: usize, between: &mut dyn FnMut(&mut Device)) -> usize {
         for device in &mut self.devices {
             while device.protocol.receive_message().is_some() {}
             device.protocol.last_reconciliation_at = None;
@@ -280,6 +297,11 @@ impl Room {
                     .transport
                     .queue_message_from(frame, sender.clone());
                 moved += 1;
+                if to == watched {
+                    let device = &mut self.devices[to];
+                    while device.protocol.receive_message().is_some() {}
+                    between(device);
+                }
             }
         }
         moved
@@ -2993,13 +3015,113 @@ fn a_lost_copy_of_the_block_list_unblocks_nothing() {
     );
 
     room.offline.clear();
+    room.reunite(PHONE, LAPTOP);
     room.run(40);
+    let space = space_of(&room.devices[LAPTOP]);
+    assert!(
+        room.devices[LAPTOP].protocol.holds_block_list(&space),
+        "the list came back to the laptop"
+    );
     for index in [PHONE, LAPTOP] {
         assert!(
             room.devices[index].protocol.is_user_blocked(&stranger),
             "still blocked once the list is back"
         );
     }
+}
+
+#[test]
+fn a_block_list_an_offer_created_but_did_not_fill_unblocks_nothing() {
+    let mut room = Room::new(&["phone", "laptop", "stranger", "other"]);
+    let stranger = room.devices[STRANGER].address.clone();
+    let other = room.devices[3].address.clone();
+    room.run(10);
+    room.link(PHONE, LAPTOP);
+    room.devices[PHONE]
+        .protocol
+        .block_user(&stranger)
+        .expect("block");
+    room.run(30);
+    assert!(room.devices[LAPTOP].protocol.is_user_blocked(&stranger));
+
+    // The laptop loses every document while away, and comes back.
+    room.offline.push(LAPTOP);
+    room.devices[LAPTOP].restart_with_a_fresh_data_store();
+    room.run(10);
+    room.offline.clear();
+    room.reunite(PHONE, LAPTOP);
+
+    // The phone's offer names the list, so the laptop creates it empty and
+    // asks for its contents. In that moment the user blocks someone else
+    // on the laptop, which merges.
+    let space = space_of(&room.devices[LAPTOP]);
+    let mut acted = false;
+    let mut stranger_held = true;
+    for _ in 0..40 {
+        room.step_watching(LAPTOP, &mut |laptop| {
+            if acted || !laptop.protocol.data_holds_doc(&space, BLOCKS_DOC) {
+                return;
+            }
+            let empty = laptop
+                .protocol
+                .read_doc(&space, BLOCKS_DOC, |doc| doc.map_keys("blocked"))
+                .expect("read the list")
+                .is_empty();
+            if !empty {
+                return;
+            }
+            laptop.protocol.block_user(&other).expect("block another");
+            stranger_held = laptop.protocol.is_user_blocked(&stranger);
+            acted = true;
+        });
+    }
+    assert!(
+        acted,
+        "the laptop held an empty copy of the list before its contents arrived"
+    );
+    assert!(
+        stranger_held,
+        "an empty copy an offer created is not the list; read as one it unblocks \
+         everyone the laptop last saw blocked"
+    );
+
+    room.run(40);
+    for index in [PHONE, LAPTOP] {
+        for address in [&stranger, &other] {
+            assert!(
+                room.devices[index].protocol.is_user_blocked(address),
+                "both blocks hold on both devices once the list is back"
+            );
+        }
+    }
+}
+
+#[test]
+fn an_empty_copy_of_the_block_list_is_not_the_spaces_history() {
+    let mut room = Room::new(&["phone", "laptop"]);
+    room.run(10);
+    room.link(PHONE, LAPTOP);
+    let space = space_of(&room.devices[LAPTOP]);
+
+    // The laptop as a joiner that holds only the placeholder an offer
+    // created: not caught up, and no list in its copy.
+    room.offline.push(LAPTOP);
+    room.devices[LAPTOP].restart_with_a_fresh_data_store();
+    let laptop = &mut room.devices[LAPTOP].protocol;
+    laptop.device_link.record.blocks_merged = false;
+    laptop
+        .data_create_doc(&space, BLOCKS_DOC)
+        .expect("the placeholder");
+    assert!(laptop.data_holds_doc(&space, BLOCKS_DOC));
+    assert!(!laptop.holds_block_list(&space));
+
+    // What a member's offer naming another empty copy says: this copy
+    // covers that one. Empty covers empty, so it says nothing.
+    laptop.block_list_caught_up(false);
+    assert!(
+        !laptop.device_link.record.blocks_merged,
+        "an empty copy covering another is not caught up with the space"
+    );
 }
 
 #[test]

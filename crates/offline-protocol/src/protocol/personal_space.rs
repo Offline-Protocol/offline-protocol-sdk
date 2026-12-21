@@ -282,8 +282,20 @@ impl OfflineProtocol {
     /// a change from it applied (`changed`), or a version offer named a
     /// copy this one already covers. From here its writes are ordered after
     /// the space's history, so it may merge.
+    ///
+    /// Only a copy that holds the list counts (see [`Self::holds_block_list`]):
+    /// an empty copy covers another empty copy, so two devices that each hold
+    /// only the placeholder a version offer created would otherwise tell each
+    /// other they had caught up, and write ahead of the space's history.
     #[cfg(feature = "data")]
     pub(crate) fn block_list_caught_up(&mut self, changed: bool) {
+        let Some(space) = self.personal_space_ready() else {
+            return;
+        };
+        if !self.holds_block_list(&space) {
+            debug!("This device's copy of the block list is not the space's list yet");
+            return;
+        }
         let first = !self.device_link.record.blocks_merged;
         if first {
             self.device_link.record.blocks_merged = true;
@@ -444,6 +456,24 @@ impl OfflineProtocol {
         })
     }
 
+    /// Whether this device's copy of the block list is the space's list: it
+    /// holds the [`META`] entry the list's creator wrote first.
+    ///
+    /// Holding the document is not enough. A version offer naming a document
+    /// this device lacks creates it empty before its contents arrive, and an
+    /// empty copy read as the list unblocks every address in
+    /// `synced_blocks`. Every write to the list comes after the marker in its
+    /// history, so a copy without it holds nothing of the space's.
+    #[cfg(feature = "data")]
+    pub(crate) fn holds_block_list(&mut self, space: &str) -> bool {
+        if !self.data_holds_doc(space, BLOCKS_DOC) {
+            return false;
+        }
+        self.read_doc(space, BLOCKS_DOC, |doc| doc.map_get(META, "version"))
+            .map(|marker| marker.is_some())
+            .unwrap_or(false)
+    }
+
     /// Whether this device may merge with the space's block list now: its
     /// copy holds the space's history.
     ///
@@ -451,18 +481,19 @@ impl OfflineProtocol {
     /// copy has seen. A write made before this device caught up is ordered
     /// before the space's older changes, so a block shared on joining would
     /// lose to an unblock another device made long ago, and the merge would
-    /// then read the block's absence as an unblock. A copy that is missing
-    /// says nothing at all: read as empty, it would unblock everything this
-    /// device last saw the list hold.
+    /// then read the block's absence as an unblock. A copy that is missing,
+    /// or empty because only an offer created it, says nothing at all: read
+    /// as empty, it would unblock everything this device last saw the list
+    /// hold.
     ///
-    /// The only member is caught up by definition. When it holds no copy, it
-    /// creates one (whatever it last saw belonged to a copy no other device
-    /// can have changed since), so a joining device has a list to catch up
-    /// with.
+    /// The only member is caught up by definition. When its copy is not the
+    /// list, it makes it one (whatever it last saw belonged to a copy no
+    /// other device can have changed since), so a joining device has a list
+    /// to catch up with.
     #[cfg(feature = "data")]
     fn block_list_ready(&mut self, space: &str) -> bool {
-        let held = self.data_holds_doc(space, BLOCKS_DOC);
-        if held && self.device_link.record.blocks_merged {
+        let listed = self.holds_block_list(space);
+        if listed && self.device_link.record.blocks_merged {
             return true;
         }
         let local = self.local_id.clone();
@@ -474,7 +505,7 @@ impl OfflineProtocol {
             debug!("Waiting to catch up with the space's block list before merging");
             return false;
         }
-        if !held {
+        if !listed {
             let created = self
                 .with_engine_doc(space, BLOCKS_DOC, true, |doc| {
                     doc.map_set(META, "version", DataValue::Int { value: 1 })
@@ -484,6 +515,8 @@ impl OfflineProtocol {
                 warn!(error = %e, "Could not create the shared block list");
                 return false;
             }
+            // The copy holds nothing this device agreed on: every write to the
+            // list follows the marker, so one without it holds no writes.
             self.device_link.record.synced_blocks.clear();
         }
         self.device_link.record.blocks_merged = true;

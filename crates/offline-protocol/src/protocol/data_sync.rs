@@ -1654,7 +1654,9 @@ impl OfflineProtocol {
 
         // A member's copy of the personal space's block list that this one
         // already covers sends nothing either way, so no import says this
-        // device has caught up with the space's history. The offer does.
+        // device has caught up with the space's history. The offer does, when
+        // this copy is the list at all: `block_list_caught_up` refuses an
+        // empty one, which covers another empty one.
         if self.is_personal_space(space) {
             let block_list = super::personal_space::BLOCKS_DOC;
             if let (Some(theirs_encoded), Some(ours_encoded)) =

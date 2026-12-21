@@ -127,7 +127,7 @@ Reading membership from `_op.devices` would let any linked device add an
 address to the user's devices with one write. Sharing a block on a linked
 device would let one device cut the user off from another. Making the merge
 two-way loses either every pre-link block or every remote unblock. Letting a
-joiner write to the list before it has caught up, or reading a missing copy
-as an empty one, loses blocks the user made. Each of
+joiner write to the list before it has caught up, or reading a missing copy,
+or one an offer created empty, as the list, loses blocks the user made. Each of
 those is a one-line simplification; the tests in
 `protocol/tests/device_link.rs` that name them fail.

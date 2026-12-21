@@ -496,16 +496,33 @@ settles a block and an unblock by last writer wins, ordered by the history
 each copy has seen, so a write made before a device caught up is ordered
 before every change the space already made: a block a device shares on
 joining would lose to an unblock another device made long ago, and the merge
-would then read the block's absence as an unblock. A device has caught up
-when a change to `_op.blocks` from another member applies, or a member's
-version offer names a copy of `_op.blocks` its own already includes. Until
-then it neither reads the list nor writes to it. A copy it does not hold says
-nothing: read as empty, it would unblock every address in `synced_blocks`.
-The only member of a space has caught up by definition, and when it holds no
-copy it creates one with the `meta` entry and clears `synced_blocks`. That is
-how the creator makes the list a joiner catches up with. The record keeps
-whether the device has caught up (`blocks_merged`); leaving the personal space
-clears it and `synced_blocks`.
+would then read the block's absence as an unblock.
+
+A copy **is the list** only when it holds the `meta` entry. Holding the
+document is not enough: a version offer naming a document a device lacks
+creates it empty before its contents arrive, and so does a device that lost
+its documents and hears the offer again. Every write to the list follows the
+marker in its history, so a copy without it holds nothing of the space's,
+and an empty copy also includes another empty copy.
+
+A device has caught up when its copy is the list and either a change to
+`_op.blocks` from another member applies, or a member's version offer names a
+copy of `_op.blocks` its own already includes. Until then it neither reads the
+list nor writes to it, and a device that had caught up waits again while its
+copy is not the list. A copy that is missing or not the list says nothing:
+read as empty, it would unblock every address in `synced_blocks`. The only
+member of a space has caught up by definition, and when its copy is not the
+list it writes the `meta` entry and clears `synced_blocks`. That is how the
+creator makes the list a joiner catches up with. The record keeps whether the
+device has caught up (`blocks_merged`); leaving the personal space clears it
+and `synced_blocks`.
+
+**A limit.** A space whose only member had not made the list by the time
+another device joined (its data layer was off, or the write failed) has no
+list for anyone to catch up with, so no device merges and blocks are not shared.
+Each device keeps its own blocks; nothing is lost or undone. Making a list
+then would need a device to know that no other member holds one, which no
+device can know while any member is out of range.
 
 ### Own devices
 
