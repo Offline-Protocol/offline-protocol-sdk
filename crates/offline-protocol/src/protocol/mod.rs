@@ -759,6 +759,10 @@ pub struct OfflineProtocol {
 
     /// Secure storage for MLS/key material and SDK-owned secrets.
     secure_storage: Option<Arc<dyn MlsStorage>>,
+    /// An identity opened from an export, waiting for the store MLS will be
+    /// initialised over. Taken only by an initialisation that succeeds, so a
+    /// failed one cannot fall through to minting a fresh identity on retry.
+    staged_identity_import: Option<crate::identity_transfer::OpenedIdentity>,
 
     /// Install-scoped storage for restartable message-plane and protocol state.
     protocol_state_storage: Option<Arc<dyn ProtocolStateStorage>>,
@@ -1430,6 +1434,7 @@ impl OfflineProtocol {
             control_gate_warned: HashMap::new(),
             pending_queue: PendingDecryptionQueue::default(),
             secure_storage: None,
+            staged_identity_import: None,
             protocol_state_storage: None,
             state_record_cipher: None,
             #[cfg(feature = "data")]
@@ -1554,6 +1559,43 @@ impl OfflineProtocol {
         self.identity_established.then_some(self.local_id.as_str())
     }
 
+    /// Seals this device's identity key under `wrapping_key` (32 bytes of key
+    /// material) so it can be moved to another device.
+    ///
+    /// The blob is the identity and nothing else: no sessions, groups or
+    /// messages. A device that imports it has this device's address and must
+    /// be the only one using it, so the application erases this device once
+    /// the other has it (ADR 0044). `MlsNotInitialized` before MLS is
+    /// initialised.
+    pub fn export_identity(&self, wrapping_key: &[u8]) -> Result<Vec<u8>> {
+        let storage = self
+            .secure_storage
+            .as_ref()
+            .ok_or(Error::MlsNotInitialized)?;
+        crate::identity_transfer::export_identity(storage, wrapping_key)
+    }
+
+    /// Opens an identity export and stages it, so that the next
+    /// initialisation of MLS installs it into the store it is given and this
+    /// device takes the exported address. Returns that address.
+    ///
+    /// Only before MLS is initialised (`InvalidState` after): that is the one
+    /// moment a store can be empty. The store must hold no identity, or this
+    /// same one; initialisation fails with `InvalidState` over a store that
+    /// holds another, and keeps failing on this instance, because an import
+    /// never replaces a key and never falls back to a fresh one.
+    pub fn import_identity(&mut self, blob: &[u8], wrapping_key: &[u8]) -> Result<String> {
+        if self.mls_manager.is_some() {
+            return Err(Error::InvalidState(
+                "an identity is imported before MLS is initialised".to_string(),
+            ));
+        }
+        let opened = crate::identity_transfer::open_identity_export(blob, wrapping_key)?;
+        let address = opened.address().to_string();
+        self.staged_identity_import = Some(opened);
+        Ok(address)
+    }
+
     /// `adopt_legacy_state` exists only so test fixtures can point both handles
     /// at one backend. Adoption moves records *between* the two stores, which
     /// on a shared backend would mean deleting a record through the same store
@@ -1578,6 +1620,13 @@ impl OfflineProtocol {
         // protocol has no address — `local_id` is still the profile — which is
         // exactly why the key has to be resolved here, ahead of the manager
         // that embeds the id in its credential and in every session slot.
+        // An imported identity goes in first, so the bootstrap below finds
+        // it instead of minting one. It stays staged until this function
+        // succeeds: an instance told to be that identity never starts as
+        // another, whatever made an attempt fail.
+        if let Some(staged) = &self.staged_identity_import {
+            staged.install(&secure_storage)?;
+        }
         let (_, address) = MlsManager::load_or_create_identity(&secure_storage)?;
         let local_id = address.to_string();
 
@@ -1826,6 +1875,7 @@ impl OfflineProtocol {
         }
 
         self.mls_manager = Some(manager);
+        self.staged_identity_import = None;
         #[cfg(feature = "telemetry-pipe")]
         self.attach_telemetry_storage();
         // A re-init can swap the identity, and with it which groups exist, so

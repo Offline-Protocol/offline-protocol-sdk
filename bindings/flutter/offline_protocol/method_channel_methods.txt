@@ -55,6 +55,7 @@ endServiceSubscription
 endTelemetrySession
 eraseCustody
 establishSecureSession
+exportIdentity
 finalizeFile
 flushTelemetry
 forceTransport
@@ -83,6 +84,7 @@ getState
 getTopology
 getTransportMetrics
 hasPendingKeyPackage
+importIdentity
 initializeMlsWithSecureStorage
 internetConfirmSent
 internetForceReconnect

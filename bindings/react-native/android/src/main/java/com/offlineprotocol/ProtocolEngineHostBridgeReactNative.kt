@@ -170,6 +170,12 @@ fun establishSecureSession(module: OfflineProtocolModule, peerId: String, promis
     }
 }
 
+fun exportIdentity(module: OfflineProtocolModule, wrappingKeyBase64: String, promise: Promise) {
+    run(module, promise, "ERROR_IDENTITY_EXPORT", "Protocol not initialized") { host, context ->
+        ProtocolEngineHostBridge.exportIdentity(host, context, mapOf("wrappingKeyBase64" to wrappingKeyBase64))
+    }
+}
+
 fun finalizeFile(module: OfflineProtocolModule, fileId: String, promise: Promise) {
     run(module, promise, "ERROR_FILE", "Protocol not initialized") { host, context ->
         ProtocolEngineHostBridge.finalizeFile(host, context, mapOf("fileId" to fileId))
@@ -329,6 +335,12 @@ fun getTransportMetrics(module: OfflineProtocolModule, transportType: String, pr
 fun hasPendingKeyPackage(module: OfflineProtocolModule, peerId: String, promise: Promise) {
     run(module, promise, "ERROR_MLS", "Protocol not initialized") { host, context ->
         ProtocolEngineHostBridge.hasPendingKeyPackage(host, context, mapOf("peerId" to peerId))
+    }
+}
+
+fun importIdentity(module: OfflineProtocolModule, blobBase64: String, wrappingKeyBase64: String, promise: Promise) {
+    run(module, promise, "ERROR_IDENTITY_IMPORT", "Protocol not initialized") { host, context ->
+        ProtocolEngineHostBridge.importIdentity(host, context, mapOf("blobBase64" to blobBase64, "wrappingKeyBase64" to wrappingKeyBase64))
     }
 }
 

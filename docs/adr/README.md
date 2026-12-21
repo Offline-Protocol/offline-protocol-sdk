@@ -54,6 +54,7 @@ silently undo it. Decisions that follow from the obvious default do not need one
 | [0041](0041-a-groups-records-are-kept-while-storage-agrees.md) | A group's records are kept in memory while storage agrees | Accepted |
 | [0042](0042-a-personal-space-links-one-users-devices.md) | A personal space links one user's devices, and a one-time code admits each | Proposed |
 | [0043](0043-a-personal-space-shares-what-the-engine-knows.md) | A personal space shares the device list and the block list, and own devices are not strangers | Proposed |
+| [0044](0044-an-identity-moves-it-is-never-copied.md) | An identity moves to a new device as a sealed blob, and is never copied | Proposed |
 
 ## Format
 

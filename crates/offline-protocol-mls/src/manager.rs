@@ -133,6 +133,27 @@ pub struct MlsManager {
     group_manager: GroupManager,
 }
 
+/// An identity key as its two raw halves, `(private, public)`. The private
+/// half is scrubbed when dropped.
+pub type IdentityKeyMaterial = (zeroize::Zeroizing<Vec<u8>>, Vec<u8>);
+
+/// The two halves of the stored identity key, read out of the record the
+/// signature key type serialises itself to. That type keeps its private half
+/// behind a test-only accessor, and the record's field names are what this
+/// store has always held, so they are read by name.
+#[derive(serde::Deserialize)]
+struct RawIdentityKeyPair {
+    private: Vec<u8>,
+    public: Vec<u8>,
+}
+
+impl Drop for RawIdentityKeyPair {
+    fn drop(&mut self) {
+        use zeroize::Zeroize;
+        self.private.zeroize();
+    }
+}
+
 impl MlsManager {
     /// Creates a new MLS manager.
     pub fn new(user_id: impl Into<String>, storage: Arc<dyn MlsStorage>) -> Result<Self> {
@@ -202,6 +223,86 @@ impl MlsManager {
 
         let address = Self::derive_address(signature_keys.public())?;
         Ok((signature_keys, address))
+    }
+
+    /// The stored identity key as its two raw halves, `(private, public)`,
+    /// or `None` when this store holds no identity.
+    ///
+    /// This is the one place the private half leaves the store, and it
+    /// exists for identity transfer only: the caller seals it before it goes
+    /// anywhere. Nothing here mints a key, so reading an empty store leaves
+    /// it empty.
+    pub fn identity_key_material(
+        storage: &Arc<dyn MlsStorage>,
+    ) -> Result<Option<IdentityKeyMaterial>> {
+        let Some(json) = storage.load(StorageKeyType::Identity.as_str(), "key_pair")? else {
+            return Ok(None);
+        };
+        let json = zeroize::Zeroizing::new(json);
+        let mut raw: RawIdentityKeyPair = serde_json::from_slice(&json).map_err(|e| {
+            MlsError::Deserialization(format!("Failed to deserialize signature keys: {}", e))
+        })?;
+        Ok(Some((
+            zeroize::Zeroizing::new(std::mem::take(&mut raw.private)),
+            std::mem::take(&mut raw.public),
+        )))
+    }
+
+    /// Writes an identity key into a store that has none, and returns the
+    /// address it derives to. Returns `None`, having written nothing, when
+    /// the store already holds an identity.
+    ///
+    /// Invariant: this never replaces an identity. A store with a key has
+    /// sessions, groups and key packages signed by it, and a different key
+    /// under them is a device that can decrypt nothing and that every peer
+    /// rejects. The two halves are checked against each other by signing and
+    /// verifying before anything is written, so a damaged or mismatched pair
+    /// is refused instead of becoming an address nobody can prove.
+    pub fn install_identity(
+        storage: &Arc<dyn MlsStorage>,
+        private: &[u8],
+        public: &[u8],
+    ) -> Result<Option<Address>> {
+        let key_type = StorageKeyType::Identity.as_str();
+        if storage.load(key_type, "key_pair")?.is_some() {
+            return Ok(None);
+        }
+        let address = Self::check_identity_key_pair(private, public)?;
+        let keys = SignatureKeyPair::from_raw(
+            DEFAULT_CIPHERSUITE.signature_algorithm(),
+            private.to_vec(),
+            public.to_vec(),
+        );
+        let keys_json = zeroize::Zeroizing::new(
+            serde_json::to_vec(&keys).map_err(|e| MlsError::Serialization(e.to_string()))?,
+        );
+        storage.store(key_type, "key_pair", &keys_json)?;
+        info!("Installed an imported identity key");
+        Ok(Some(address))
+    }
+
+    /// Checks that `private` and `public` are the two halves of one identity
+    /// key, by signing with one and verifying with the other, and returns
+    /// the address the key derives to. Writes nothing.
+    pub fn check_identity_key_pair(private: &[u8], public: &[u8]) -> Result<Address> {
+        use openmls_traits::signatures::Signer;
+
+        let address = Self::derive_address(public)?;
+        let keys = SignatureKeyPair::from_raw(
+            DEFAULT_CIPHERSUITE.signature_algorithm(),
+            private.to_vec(),
+            public.to_vec(),
+        );
+        const PROBE: &[u8] = b"offline-protocol identity key pair probe";
+        let signature = keys
+            .sign(PROBE)
+            .map_err(|e| MlsError::Signing(format!("Identity key cannot sign: {:?}", e)))?;
+        if !Self::verify_signature(public, PROBE, signature.as_slice())? {
+            return Err(MlsError::InvalidPublicKey(
+                "the private and public halves are not one key pair".to_string(),
+            ));
+        }
+        Ok(address)
     }
 
     /// Ensures the user has an identity.

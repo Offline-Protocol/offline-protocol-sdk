@@ -1031,6 +1031,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_establish_secure_session(
     ): Int
+    external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_export_identity(
+    ): Int
     external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_finalize_file(
     ): Int
     external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_flush_telemetry(
@@ -1104,6 +1106,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_has_pending_key_package(
     ): Int
     external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_identity_assertion(
+    ): Int
+    external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_import_identity(
     ): Int
     external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_initialize_mls(
     ): Int
@@ -1642,6 +1646,8 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_establish_secure_session(`ptr`: Long,`peerId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_export_identity(`ptr`: Long,`wrappingKey`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_finalize_file(`ptr`: Long,`fileId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_flush_telemetry(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1715,6 +1721,8 @@ internal object UniffiLib {
     external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_has_pending_key_package(`ptr`: Long,`peerId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
     external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_identity_assertion(`ptr`: Long,`signedData`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_import_identity(`ptr`: Long,`blob`: RustBuffer.ByValue,`wrappingKey`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_initialize_mls(`ptr`: Long,`secureStorage`: Long,`protocolStateStorage`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
@@ -2404,6 +2412,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_establish_secure_session() and 0xFFFF) != 52793) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_export_identity() and 0xFFFF) != 56597) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_finalize_file() and 0xFFFF) != 48884) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2513,6 +2524,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_identity_assertion() and 0xFFFF) != 12802) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_import_identity() and 0xFFFF) != 45034) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_initialize_mls() and 0xFFFF) != 28255) {
@@ -4989,6 +5003,8 @@ public interface OfflineProtocolInterface {
     
     fun `establishSecureSession`(`peerId`: kotlin.String): MlsWelcomeMessage?
     
+    fun `exportIdentity`(`wrappingKey`: List<kotlin.UByte>): List<kotlin.UByte>
+    
     fun `finalizeFile`(`fileId`: kotlin.String)
     
     fun `flushTelemetry`()
@@ -5062,6 +5078,8 @@ public interface OfflineProtocolInterface {
     fun `hasPendingKeyPackage`(`peerId`: kotlin.String): kotlin.Boolean
     
     fun `identityAssertion`(`signedData`: List<kotlin.UByte>): List<kotlin.UByte>
+    
+    fun `importIdentity`(`blob`: List<kotlin.UByte>, `wrappingKey`: List<kotlin.UByte>): kotlin.String
     
     fun `initializeMls`(`secureStorage`: MlsStorageProvider, `protocolStateStorage`: ProtocolStateStorageProvider)
     
@@ -5936,6 +5954,21 @@ open class OfflineProtocol: Disposable, AutoCloseable, OfflineProtocolInterface
     
 
     
+    @Throws(ProtocolException::class)override fun `exportIdentity`(`wrappingKey`: List<kotlin.UByte>): List<kotlin.UByte> {
+            return FfiConverterSequenceUByte.lift(
+    callWithHandle {
+    uniffiRustCallWithError(ProtocolException) { _status ->
+    UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_export_identity(
+        it,
+        
+        FfiConverterSequenceUByte.lower(`wrappingKey`),_status)
+}
+    }
+    )
+    }
+    
+
+    
     @Throws(ProtocolException::class)override fun `finalizeFile`(`fileId`: kotlin.String)
         = 
     callWithHandle {
@@ -6443,6 +6476,22 @@ open class OfflineProtocol: Disposable, AutoCloseable, OfflineProtocolInterface
         it,
         
         FfiConverterSequenceUByte.lower(`signedData`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(ProtocolException::class)override fun `importIdentity`(`blob`: List<kotlin.UByte>, `wrappingKey`: List<kotlin.UByte>): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(ProtocolException) { _status ->
+    UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_import_identity(
+        it,
+        
+        FfiConverterSequenceUByte.lower(`blob`),
+        FfiConverterSequenceUByte.lower(`wrappingKey`),_status)
 }
     }
     )

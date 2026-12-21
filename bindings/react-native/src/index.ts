@@ -3546,6 +3546,60 @@ export class OfflineProtocol {
   }
 
   /**
+   * Seals this device's identity key so it can be moved to another device.
+   *
+   * The result is the identity and nothing else: no session, group or message
+   * is in it. A device that imports it has this device's address. One identity
+   * runs on one device, so once the other device has started, call `destroy()`
+   * and `wipeAllPersistedState()` here. Two devices answering as one address
+   * tear down each other's sessions.
+   *
+   * `wrappingKey` is exactly 32 bytes of key material, not a passphrase: the
+   * SDK does not stretch it. If it starts as something a person types, derive
+   * it with a password KDF first. Whoever holds the blob and that key is this
+   * user, permanently, because an address cannot be rotated.
+   *
+   * @param wrappingKey - 32 bytes the blob is sealed under
+   * @returns The sealed identity
+   * @throws Error if MLS is not initialized or the key is not 32 bytes
+   */
+  async exportIdentity(wrappingKey: Uint8Array): Promise<Uint8Array> {
+    const blobBase64 = await OfflineProtocolNativeModule.exportIdentity(
+      bytesToBase64(wrappingKey)
+    );
+    return base64ToBytes(blobBase64);
+  }
+
+  /**
+   * Opens an identity export and stages it, so that the next
+   * `initializeMlsWithSecureStorage()` installs it and this device takes the
+   * exported address. Call it after `initialize()` and before
+   * `initializeMlsWithSecureStorage()`.
+   *
+   * An import only fills an empty store. If this device already holds a
+   * different identity, `initializeMlsWithSecureStorage()` rejects and nothing
+   * is written: it never replaces a key and never falls back to a new one.
+   * Erase first with `wipeAllPersistedState()`; a fresh install is already
+   * empty.
+   *
+   * The device starts with the address and nothing else. Each 1:1 session is
+   * rebuilt when either side next writes, and a group is rejoined by an admin
+   * removing the address and adding it again.
+   *
+   * @param blob - The sealed identity from `exportIdentity`
+   * @param wrappingKey - The 32 bytes it was sealed under
+   * @returns The address (`off1…`) this device will have
+   * @throws Error if the blob does not open under the key, or MLS is already
+   *   initialized
+   */
+  async importIdentity(blob: Uint8Array, wrappingKey: Uint8Array): Promise<string> {
+    return await OfflineProtocolNativeModule.importIdentity(
+      bytesToBase64(blob),
+      bytesToBase64(wrappingKey)
+    );
+  }
+
+  /**
    * Byte-oriented variant of {@link signData}. Signs the same bytes with the
    * same key and returns the same signature, but never boxes a byte.
    *

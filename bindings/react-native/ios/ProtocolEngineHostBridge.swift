@@ -1058,6 +1058,20 @@ enum ProtocolEngineHostBridge {
         return A.ints(try host.requireProtocol().signData(data: try A.byteList(m, "data")))
     }
 
+    static func exportIdentity(host: ProtocolEngineHost, env: EngineBridgeEnvironment, arguments: Any?) throws -> Any? {
+        let m = try A.map(arguments, for: "exportIdentity")
+        let blob = try host.requireProtocol().exportIdentity(wrappingKey: [UInt8](try A.requireBase64(m, "wrappingKeyBase64")))
+        return Data(blob).base64EncodedString()
+    }
+
+    static func importIdentity(host: ProtocolEngineHost, env: EngineBridgeEnvironment, arguments: Any?) throws -> Any? {
+        let m = try A.map(arguments, for: "importIdentity")
+        return try host.requireProtocol().importIdentity(
+            blob: [UInt8](try A.requireBase64(m, "blobBase64")),
+            wrappingKey: [UInt8](try A.requireBase64(m, "wrappingKeyBase64"))
+        )
+    }
+
     static func signDataBase64(host: ProtocolEngineHost, env: EngineBridgeEnvironment, arguments: Any?) throws -> Any? {
         let m = try A.map(arguments, for: "signDataBase64")
         let signature = try host.requireProtocol().signData(data: try A.requireBase64(m, "dataBase64"))

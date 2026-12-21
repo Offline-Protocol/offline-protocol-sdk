@@ -7785,6 +7785,31 @@ impl OfflineProtocol {
     // IDENTITY AND SIGNING OPERATIONS
     // ========================================================================
 
+    /// Seals this device's identity key under `wrapping_key` so it can be
+    /// moved to another device. The private key never crosses the FFI in
+    /// the clear, and this function's copy of the wrapping key is scrubbed.
+    pub fn export_identity(&self, wrapping_key: Vec<u8>) -> Result<Vec<u8>, ProtocolError> {
+        let wrapping_key = zeroize::Zeroizing::new(wrapping_key);
+        let protocol = self.lock_inner()?;
+        protocol
+            .export_identity(&wrapping_key)
+            .map_err(ProtocolError::from)
+    }
+
+    /// Opens an identity export and stages it for the next MLS
+    /// initialisation, returning the address this device will take.
+    pub fn import_identity(
+        &self,
+        blob: Vec<u8>,
+        wrapping_key: Vec<u8>,
+    ) -> Result<String, ProtocolError> {
+        let wrapping_key = zeroize::Zeroizing::new(wrapping_key);
+        let mut protocol = self.lock_inner()?;
+        protocol
+            .import_identity(&blob, &wrapping_key)
+            .map_err(ProtocolError::from)
+    }
+
     /// Get the identity public key (Ed25519, 32 bytes).
     ///
     /// This is the public key used for MLS operations and can be shared with others

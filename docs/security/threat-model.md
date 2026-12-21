@@ -1706,6 +1706,46 @@ photographed. An application should issue a code only when the user asks to
 add a device, with the shortest lifetime the user can work with, and never
 log it.
 
+### R38. An identity export is the identity
+
+`export_identity`
+([ADR 0044](../adr/0044-an-identity-moves-it-is-never-copied.md)) seals a
+device's identity key under a 32-byte wrapping key the application supplies,
+so a person can keep their address on a new phone. Whoever holds the blob and
+its wrapping key is that user: they can import the identity on a device of
+their own, answer as the address, and be re-keyed into each 1:1 session by
+contacts who believe they are talking to a restored phone. An address cannot
+be rotated, so this does not expire and cannot be revoked.
+
+**What the blob does not give away:** nothing without the wrapping key. It is
+XChaCha20-Poly1305 with a random nonce and an authenticated header, the
+sealing key is derived from the wrapping key under a label of its own, and
+two exports of one identity share no bytes past the header. It holds no
+session, group or message state, so it decrypts no past traffic: a thief
+with blob and key reads only what is sent after they take the address over.
+
+**What bounds it:** the strength of the wrapping key, entirely. The SDK does
+not stretch it, so a key made from a short passphrase without a password KDF
+falls to an offline search of the blob. Where the blob is kept decides who
+can try: a blob in a cloud backup is available to the backup provider and to
+anyone who compromises the account. An import never replaces an identity
+that a store already holds, so a blob cannot be used to swap the key under a
+running install.
+
+**Seeing it happen:** not yet. A second device answering as an address tears
+down sessions the first builds, which a user experiences as unreliable
+delivery, not as an alert. A signal for "this address is active on another
+device" is not built.
+
+**Why it stands:** the alternative was that a replaced phone is a new person
+to every contact, which pushes applications to keep the key somewhere
+themselves, in the clear, with a scheme of their own. Sealing it in the SDK
+under a caller-held key is the narrower risk. An application should prefer a
+random wrapping key carried over a channel it already trusts (a
+device-to-device transfer, a platform keychain that syncs) to anything a
+person types, keep the blob no longer than the move takes, and erase the old
+device once the new one has started.
+
 ## Network egress
 
 Until 0.26 the Rust crates opened no socket: every byte that left a device

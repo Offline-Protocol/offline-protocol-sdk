@@ -727,6 +727,8 @@ def _uniffi_check_api_checksums(lib):
         raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     if lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_establish_secure_session() != 52793:
         raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    if lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_export_identity() != 56597:
+        raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     if lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_finalize_file() != 48884:
         raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     if lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_flush_telemetry() != 52440:
@@ -800,6 +802,8 @@ def _uniffi_check_api_checksums(lib):
     if lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_has_pending_key_package() != 50833:
         raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     if lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_identity_assertion() != 12802:
+        raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    if lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_import_identity() != 45034:
         raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     if lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_initialize_mls() != 28255:
         raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
@@ -1388,6 +1392,9 @@ _UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_erase_
 _UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_establish_secure_session.argtypes = (
 )
 _UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_establish_secure_session.restype = ctypes.c_uint16
+_UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_export_identity.argtypes = (
+)
+_UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_export_identity.restype = ctypes.c_uint16
 _UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_finalize_file.argtypes = (
 )
 _UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_finalize_file.restype = ctypes.c_uint16
@@ -1499,6 +1506,9 @@ _UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_has_pe
 _UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_identity_assertion.argtypes = (
 )
 _UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_identity_assertion.restype = ctypes.c_uint16
+_UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_import_identity.argtypes = (
+)
+_UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_import_identity.restype = ctypes.c_uint16
 _UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_initialize_mls.argtypes = (
 )
 _UniffiLib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_initialize_mls.restype = ctypes.c_uint16
@@ -2523,6 +2533,12 @@ _UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_establish_se
     ctypes.POINTER(_UniffiRustCallStatus),
 )
 _UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_establish_secure_session.restype = _UniffiRustBuffer
+_UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_export_identity.argtypes = (
+    ctypes.c_uint64,
+    _UniffiRustBuffer,
+    ctypes.POINTER(_UniffiRustCallStatus),
+)
+_UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_export_identity.restype = _UniffiRustBuffer
 _UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_finalize_file.argtypes = (
     ctypes.c_uint64,
     _UniffiRustBuffer,
@@ -2729,6 +2745,13 @@ _UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_identity_ass
     ctypes.POINTER(_UniffiRustCallStatus),
 )
 _UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_identity_assertion.restype = _UniffiRustBuffer
+_UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_import_identity.argtypes = (
+    ctypes.c_uint64,
+    _UniffiRustBuffer,
+    _UniffiRustBuffer,
+    ctypes.POINTER(_UniffiRustCallStatus),
+)
+_UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_import_identity.restype = _UniffiRustBuffer
 _UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_initialize_mls.argtypes = (
     ctypes.c_uint64,
     ctypes.c_uint64,
@@ -12098,6 +12121,8 @@ class OfflineProtocolProtocol(typing.Protocol):
         raise NotImplementedError
     def establish_secure_session(self, peer_id: str) -> typing.Optional[MlsWelcomeMessage]:
         raise NotImplementedError
+    def export_identity(self, wrapping_key: typing.List[int]) -> typing.List[int]:
+        raise NotImplementedError
     def finalize_file(self, file_id: str) -> None:
         raise NotImplementedError
     def flush_telemetry(self, ) -> None:
@@ -12171,6 +12196,8 @@ class OfflineProtocolProtocol(typing.Protocol):
     def has_pending_key_package(self, peer_id: str) -> bool:
         raise NotImplementedError
     def identity_assertion(self, signed_data: typing.List[int]) -> typing.List[int]:
+        raise NotImplementedError
+    def import_identity(self, blob: typing.List[int],wrapping_key: typing.List[int]) -> str:
         raise NotImplementedError
     def initialize_mls(self, secure_storage: MlsStorageProvider,protocol_state_storage: ProtocolStateStorageProvider) -> None:
         raise NotImplementedError
@@ -12986,6 +13013,21 @@ class OfflineProtocol(OfflineProtocolProtocol):
             *_uniffi_lowered_args,
         )
         return _uniffi_lift_return(_uniffi_ffi_result)
+    def export_identity(self, wrapping_key: typing.List[int]) -> typing.List[int]:
+        
+        _UniffiFfiConverterSequenceUInt8.check_lower(wrapping_key)
+        _uniffi_lowered_args = (
+            self._uniffi_clone_handle(),
+            _UniffiFfiConverterSequenceUInt8.lower(wrapping_key),
+        )
+        _uniffi_lift_return = _UniffiFfiConverterSequenceUInt8.lift
+        _uniffi_error_converter = _UniffiFfiConverterTypeProtocolError
+        _uniffi_ffi_result = _uniffi_rust_call_with_error(
+            _uniffi_error_converter,
+            _UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_export_identity,
+            *_uniffi_lowered_args,
+        )
+        return _uniffi_lift_return(_uniffi_ffi_result)
     def finalize_file(self, file_id: str) -> None:
         
         _UniffiFfiConverterString.check_lower(file_id)
@@ -13490,6 +13532,24 @@ class OfflineProtocol(OfflineProtocolProtocol):
         _uniffi_ffi_result = _uniffi_rust_call_with_error(
             _uniffi_error_converter,
             _UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_identity_assertion,
+            *_uniffi_lowered_args,
+        )
+        return _uniffi_lift_return(_uniffi_ffi_result)
+    def import_identity(self, blob: typing.List[int],wrapping_key: typing.List[int]) -> str:
+        
+        _UniffiFfiConverterSequenceUInt8.check_lower(blob)
+
+        _UniffiFfiConverterSequenceUInt8.check_lower(wrapping_key)
+        _uniffi_lowered_args = (
+            self._uniffi_clone_handle(),
+            _UniffiFfiConverterSequenceUInt8.lower(blob),
+            _UniffiFfiConverterSequenceUInt8.lower(wrapping_key),
+        )
+        _uniffi_lift_return = _UniffiFfiConverterString.lift
+        _uniffi_error_converter = _UniffiFfiConverterTypeProtocolError
+        _uniffi_ffi_result = _uniffi_rust_call_with_error(
+            _uniffi_error_converter,
+            _UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_import_identity,
             *_uniffi_lowered_args,
         )
         return _uniffi_lift_return(_uniffi_ffi_result)

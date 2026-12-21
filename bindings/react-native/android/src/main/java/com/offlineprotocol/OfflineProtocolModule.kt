@@ -2894,6 +2894,26 @@ class OfflineProtocolModule(reactContext: ReactApplicationContext) :
     }
 
     /**
+     * Seals this device's identity key under a 32-byte wrapping key so it can
+     * be moved to another device. Resolves the sealed blob as base64; the
+     * private key never crosses the bridge in the clear.
+     */
+    @ReactMethod
+    fun exportIdentity(wrappingKeyBase64: String, promise: Promise) {
+        ProtocolEngineHostBridgeReactNative.exportIdentity(this, wrappingKeyBase64, promise)
+    }
+
+    /**
+     * Stages an identity export for the next `initializeMlsWithSecureStorage`,
+     * which installs it into a store that holds no identity. Resolves the
+     * address this device will take.
+     */
+    @ReactMethod
+    fun importIdentity(blobBase64: String, wrappingKeyBase64: String, promise: Promise) {
+        ProtocolEngineHostBridgeReactNative.importIdentity(this, blobBase64, wrappingKeyBase64, promise)
+    }
+
+    /**
      * Byte-oriented variant of `signData`: the input crosses the bridge as one
      * base64 string and the signature comes back as one. The decoded
      * ByteArray goes to `signDataBytes` (UDL `bytes`) as is. Mapping it to

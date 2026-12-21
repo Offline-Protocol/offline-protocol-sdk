@@ -165,6 +165,12 @@ enum ProtocolEngineHostBridgeReactNative {
         }
     }
 
+    static func exportIdentity(_ module: OfflineProtocolModule, _ wrappingKeyBase64: String, resolver: @escaping RCTPromiseResolveBlock, rejecter: @escaping RCTPromiseRejectBlock) {
+        run(module, resolver: resolver, rejecter: rejecter, errorCode: "ERROR_IDENTITY_EXPORT", errorMessage: "Protocol not initialized") { host, env in
+            try ProtocolEngineHostBridge.exportIdentity(host: host, env: env, arguments: ["wrappingKeyBase64": wrappingKeyBase64])
+        }
+    }
+
     static func finalizeFile(_ module: OfflineProtocolModule, _ fileId: String, resolver: @escaping RCTPromiseResolveBlock, rejecter: @escaping RCTPromiseRejectBlock) {
         run(module, resolver: resolver, rejecter: rejecter, errorCode: "ERROR_FILE", errorMessage: "Protocol not initialized") { host, env in
             try ProtocolEngineHostBridge.finalizeFile(host: host, env: env, arguments: ["fileId": fileId])
@@ -324,6 +330,12 @@ enum ProtocolEngineHostBridgeReactNative {
     static func hasPendingKeyPackage(_ module: OfflineProtocolModule, _ peerId: String, resolver: @escaping RCTPromiseResolveBlock, rejecter: @escaping RCTPromiseRejectBlock) {
         run(module, resolver: resolver, rejecter: rejecter, errorCode: "ERROR_MLS", errorMessage: "Protocol not initialized") { host, env in
             try ProtocolEngineHostBridge.hasPendingKeyPackage(host: host, env: env, arguments: ["peerId": peerId])
+        }
+    }
+
+    static func importIdentity(_ module: OfflineProtocolModule, _ blobBase64: String, wrappingKeyBase64: String, resolver: @escaping RCTPromiseResolveBlock, rejecter: @escaping RCTPromiseRejectBlock) {
+        run(module, resolver: resolver, rejecter: rejecter, errorCode: "ERROR_IDENTITY_IMPORT", errorMessage: "Protocol not initialized") { host, env in
+            try ProtocolEngineHostBridge.importIdentity(host: host, env: env, arguments: ["blobBase64": blobBase64, "wrappingKeyBase64": wrappingKeyBase64])
         }
     }
 

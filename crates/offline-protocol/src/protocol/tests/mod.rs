@@ -27280,6 +27280,69 @@ fn cancelling_a_message_waiting_for_a_session_removes_its_plaintext() {
     assert!(!protocol.pending_encrypted_messages.contains_key(&id("bob")));
 }
 
+/// The whole move, at the engine: the old device exports, a fresh instance
+/// imports and then initialises MLS over an empty store, and it comes up as
+/// the old device's address instead of minting its own.
+#[test]
+fn an_engine_that_imports_an_identity_starts_as_that_address() {
+    let key = [9u8; 32];
+    let mut old = OfflineProtocol::new(create_test_config()).unwrap();
+    assert!(matches!(
+        old.export_identity(&key),
+        Err(Error::MlsNotInitialized)
+    ));
+    old.initialize_mls_for_test(Arc::new(crate::mls::InMemoryStorage::new()))
+        .unwrap();
+    let address = old.local_address().unwrap().to_string();
+    let blob = old.export_identity(&key).unwrap();
+
+    let mut new = OfflineProtocol::new(create_test_config()).unwrap();
+    assert_eq!(new.import_identity(&blob, &key).unwrap(), address);
+    new.initialize_mls_for_test(Arc::new(crate::mls::InMemoryStorage::new()))
+        .unwrap();
+    assert_eq!(new.local_address(), Some(address.as_str()));
+
+    // Once MLS is up the store is no longer empty, and the call says so.
+    assert!(matches!(
+        new.import_identity(&blob, &key),
+        Err(Error::InvalidState(_))
+    ));
+}
+
+/// An instance told to be an imported identity never starts as another. Over
+/// a store that holds a different identity it refuses, keeps refusing, and
+/// leaves that store's own key alone; a fallback to "initialise anyway" here
+/// would be a device silently running under the wrong address.
+#[test]
+fn an_import_refuses_a_store_that_holds_another_identity() {
+    let key = [9u8; 32];
+    let mut old = OfflineProtocol::new(create_test_config()).unwrap();
+    old.initialize_mls_for_test(Arc::new(crate::mls::InMemoryStorage::new()))
+        .unwrap();
+    let blob = old.export_identity(&key).unwrap();
+    let imported = old.local_address().unwrap().to_string();
+
+    let occupied: Arc<dyn MlsStorage> = Arc::new(crate::mls::InMemoryStorage::new());
+    let (_, own) = MlsManager::load_or_create_identity(&occupied).unwrap();
+
+    let mut new = OfflineProtocol::new(create_test_config()).unwrap();
+    new.import_identity(&blob, &key).unwrap();
+    for _ in 0..2 {
+        assert!(matches!(
+            new.initialize_mls_for_test(occupied.clone()),
+            Err(Error::InvalidState(_))
+        ));
+        assert_eq!(new.local_address(), None);
+    }
+    let (_, still) = MlsManager::load_or_create_identity(&occupied).unwrap();
+    assert_eq!(still, own);
+
+    // The same instance over an empty store is the imported identity.
+    new.initialize_mls_for_test(Arc::new(crate::mls::InMemoryStorage::new()))
+        .unwrap();
+    assert_eq!(new.local_address(), Some(imported.as_str()));
+}
+
 /// `false` is an answer, not an error: the id is well formed and this device
 /// holds nothing for it. Something that is not an id at all is the caller's
 /// mistake and says so.
