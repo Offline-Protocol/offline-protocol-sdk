@@ -64,6 +64,10 @@ Questions about a release, or about upgrading to one? Ask in the
     device that is still linked can now unblock people everywhere
     ([R37](docs/security/threat-model.md#r37-a-device-link-code-admits-whoever-presents-it-first));
     unlinking it ends that.
+  - A device unlinked and linked again within 30 seconds now catches up with
+    the space: the version offers on joining a group and on adding a member
+    were suppressed by the per-peer offer window, so it saw nothing that
+    changed while it was out until someone edited or it restarted.
   - Every binding has both calls: the UniFFI bindings, the C API, C#, the
     local API (in the `device_linking` group), React Native
     (`linkedDevices()`, `setDeviceName(name)`), the browser (the same two on

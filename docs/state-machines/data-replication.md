@@ -164,7 +164,12 @@ Triggers, each of which names its cause in the logs:
 
 Offers to one peer are suppressed for 30 seconds after the last one. The
 window delays only the reconciliation sweep: a local change does not wait for
-it, and the next trigger repeats the sweep anyway.
+it, and the next trigger repeats the sweep anyway. A membership change
+(`group_joined`, `member_added`) is offered outside the window: it cannot
+repeat the way rediscovery can, and it is the one moment an offer is always
+owed. Inside the window a device removed from a group and added back would
+get no offer from either side, and would catch up with nothing that changed
+while it was out until somebody edited or it next started.
 
 The settle offer neither waits for that window nor starts it. It exists
 because a delta held behind a lost predecessor is noticed when the next one

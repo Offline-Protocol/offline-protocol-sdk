@@ -2861,3 +2861,31 @@ fn own_devices_open_a_session_with_automatic_key_exchange_off() {
         "anyone else still waits for the application"
     );
 }
+
+#[test]
+fn a_device_linked_again_at_once_catches_up_with_what_changed_while_it_was_out() {
+    let mut room = Room::new(&["phone", "laptop"]);
+    let laptop = room.devices[LAPTOP].address.clone();
+    room.run(10);
+    room.link(PHONE, LAPTOP);
+    let space = space_of(&room.devices[PHONE]);
+    room.devices[PHONE].write(&space, "before", "1");
+    room.run(30);
+    room.devices[PHONE]
+        .protocol
+        .unlink_device(&laptop)
+        .expect("unlink");
+    room.run(30);
+    room.devices[PHONE].write(&space, "while-out", "2");
+
+    // Inside the offer window of the first link: the offers on joining and
+    // on admitting are owed all the same.
+    room.link(PHONE, LAPTOP);
+    room.run(40);
+
+    assert_eq!(
+        room.devices[LAPTOP].read(&space, "while-out"),
+        Some(DataValue::text("2")),
+        "the relinked laptop caught up with the edit made while it was out"
+    );
+}

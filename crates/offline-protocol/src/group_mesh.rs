@@ -1866,7 +1866,7 @@ impl OfflineProtocol {
             // documents, and a peer reading a complete offer that omits
             // theirs answers with the whole of each one.
             #[cfg(feature = "data")]
-            self.kick_group_data_sync(&group_id, sender, "group_joined");
+            self.kick_group_data_sync_on_join(&group_id, sender, "group_joined");
 
             self.emit_event(Event::group_member_added(
                 group_id.clone(),
@@ -3746,7 +3746,7 @@ impl OfflineProtocol {
         // be the one that is lost, and a redundant offer costs one frame
         // that a current replica answers with nothing.
         #[cfg(feature = "data")]
-        self.kick_group_data_sync(group_id, invitee_user_id, "member_added");
+        self.kick_group_data_sync_on_join(group_id, invitee_user_id, "member_added");
 
         info!(group_id = %group_id, invitee = %invitee_user_id, "Invited member to group");
         Ok(())

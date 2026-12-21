@@ -729,6 +729,27 @@ impl OfflineProtocol {
     /// [`Self::offer_versions_over`] gives: a read that fails will still
     /// fail a moment later, and retrying it at discovery speed is the
     /// traffic the window exists to prevent.
+    /// [`Self::kick_group_data_sync`] for a membership change: `member`
+    /// joined `group_id`, or this device joined it from `member`'s invite.
+    ///
+    /// Outside the offer window. The window is there for rediscovery, which
+    /// can repeat every few seconds; a membership change cannot, and it is
+    /// the one moment an offer is always owed. A device unlinked and linked
+    /// again within the window would otherwise get no offer from either
+    /// side, and would catch up with nothing that changed while it was out
+    /// of the space, until somebody edited or it next started.
+    #[cfg(feature = "data")]
+    pub(crate) fn kick_group_data_sync_on_join(
+        &mut self,
+        group_id: &str,
+        member: &str,
+        cause: &str,
+    ) {
+        self.last_data_sync_offer
+            .remove(&group_offer_key(member, group_id));
+        self.kick_group_data_sync(group_id, member, cause);
+    }
+
     fn data_sync_offer_due(&mut self, key: &str) -> bool {
         if let Some(last) = self.last_data_sync_offer.get(key) {
             if Instant::now().duration_since(*last) < DATA_SYNC_OFFER_INTERVAL {
