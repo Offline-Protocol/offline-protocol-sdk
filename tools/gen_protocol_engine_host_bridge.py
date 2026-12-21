@@ -426,6 +426,9 @@ IMPL["sendMessageRich"] = """
             forwardInfo = parseForwardInfo(optionsMap?.get("forward_info") as? Map<String, Any?>),
             appLabel = (optionsMap?.get("app_label") ?: optionsMap?.get("app_id")) as? String,
             ephemeral = optionsMap?.get("ephemeral") as? Boolean ?: false,
+            // A JS number is a Double by the time it is here; a whole
+            // number of milliseconds is exact in one far past any date.
+            expiresAtMs = (optionsMap?.get("expires_at_ms") as? Number)?.toLong(),
         )
         return host.sendMessageRich(requireString(map, "recipient"), requireString(map, "content"), sendOptions)
     }

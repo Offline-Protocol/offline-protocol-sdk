@@ -42,6 +42,7 @@ impl OfflineProtocol {
             && options.media_metadata.is_none()
             && options.forward_info.is_none()
             && options.via_transport.is_none()
+            && options.expires_at_ms.is_none()
             && options
                 .content_type
                 .is_none_or(|content_type| content_type == ContentType::Text);

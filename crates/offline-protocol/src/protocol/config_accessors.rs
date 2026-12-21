@@ -314,6 +314,7 @@ impl OfflineProtocol {
         self.reachability
             .prune(offline_protocol_core::time::Instant::now());
         self.cleanup_expired_pending_messages_if_due();
+        self.expire_due_messages();
         self.cleanup_outbox();
         self.mesh_services.cleanup_expired();
         self.prune_superseded();
