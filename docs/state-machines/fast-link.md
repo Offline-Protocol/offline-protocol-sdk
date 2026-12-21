@@ -57,7 +57,13 @@ Until it does, all are false and every request is refused. The third is the
 application's `wifiDirect.fastLink` setting, not the platform's: with it
 false (`requestedOnly`), a peer's `request` and an `offer` this device did
 not ask for are answered `declined`, so only links this application asked
-for go ahead and no join prompt or group appears that it did not want.
+for go ahead and no join prompt or group appears that it did not want. The
+one exception is a peer that is another of the user's own devices, a member
+of this device's personal space by its MLS roster
+([ADR 0043](../adr/0043-a-personal-space-shares-what-the-engine-knows.md)):
+its `request` or `offer` is taken as if this device had asked. The roles
+still apply, so a device that cannot host still declines a request from one
+of its own devices.
 
 ## The host
 

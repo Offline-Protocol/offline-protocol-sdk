@@ -623,8 +623,8 @@ impl OfflineProtocol {
             // tiebreak to discard, every frame of both crossing each device in
             // between. The fresh package a new session sends for group invites
             // still goes, after the Welcome.
-            if self.config.encryption.auto_key_exchange
-                && self.config.encryption.enabled
+            let exchanges_keys = self.exchanges_keys_with(sender);
+            if exchanges_keys
                 && !self.key_package_sent_to.contains_key(sender)
                 && self.can_reach_recipient(sender)
             {
@@ -633,7 +633,9 @@ impl OfflineProtocol {
 
             // Auto-establish the session now that we have the peer's key
             // package. This avoids waiting until the first send attempt.
-            if self.config.encryption.auto_key_exchange && self.mls_manager.is_some() {
+            if (self.config.encryption.auto_key_exchange || self.is_linked_device(sender))
+                && self.mls_manager.is_some()
+            {
                 match self.establish_secure_session(sender) {
                     Ok(Some(_)) => {
                         info!(sender = %sender, "Auto-established secure session after key package exchange");

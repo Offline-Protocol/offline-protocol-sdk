@@ -167,6 +167,7 @@ pub(crate) mod tests {
         "protocol.device.linked",
         "protocol.device.unlinked",
         "protocol.device.link_refused",
+        "protocol.device.linked_devices_changed",
         "protocol.service.discovered",
         "protocol.service.request_received",
         "protocol.service.response_received",
@@ -364,6 +365,7 @@ pub(crate) mod tests {
             | Event::DeviceLinked { .. }
             | Event::DeviceUnlinked { .. }
             | Event::DeviceLinkRefused { .. }
+            | Event::LinkedDevicesChanged { .. }
             | Event::ServiceDiscovered { .. }
             | Event::ServiceRequestReceived { .. }
             | Event::ServiceResponseReceived { .. }
@@ -467,6 +469,7 @@ pub(crate) mod tests {
             Event::RealtimeLinkOffered {
                 peer_id: String::new(),
                 link_id: String::new(),
+                linked_device: false,
             },
             Event::FastLinkChanged {
                 peer_id: String::new(),
@@ -762,6 +765,9 @@ pub(crate) mod tests {
             Event::DeviceLinkRefused {
                 peer_id: String::new(),
                 reason: String::new(),
+            },
+            Event::LinkedDevicesChanged {
+                space_id: String::new(),
             },
             Event::ServiceDiscovered {
                 query_id: String::new(),

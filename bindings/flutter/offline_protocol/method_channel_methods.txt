@@ -97,6 +97,7 @@ isMlsInitialized
 isRelay
 isUserBlocked
 linkDeviceWithCode
+linkedDevices
 listLinkedDevices
 localAddress
 meshCreateGroup
@@ -160,6 +161,7 @@ serviceSubscribers
 serviceSubscriptions
 setBatteryLevel
 setBatteryState
+setDeviceName
 setRelayPriority
 setServiceSubscriptionPolicy
 setServiceTopicCheckpoint

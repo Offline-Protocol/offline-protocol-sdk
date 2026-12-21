@@ -50,6 +50,10 @@ METHOD_GROUPS: dict[str, frozenset[str]] = {
             "link_device_with_code",
             "list_linked_devices",
             "unlink_device",
+            # The device list and its names (ADR 0043): a name is what every
+            # linked device shows, so renaming acts on the shared identity.
+            "linked_devices",
+            "set_device_name",
         }
     ),
     "tuning": frozenset(

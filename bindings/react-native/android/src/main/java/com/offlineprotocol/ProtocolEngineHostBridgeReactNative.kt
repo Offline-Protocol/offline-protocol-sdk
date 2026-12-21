@@ -410,6 +410,12 @@ fun linkDeviceWithCode(module: OfflineProtocolModule, code: String, promise: Pro
     }
 }
 
+fun linkedDevices(module: OfflineProtocolModule, promise: Promise) {
+    run(module, promise, "ERROR_DEVICE_LINK", "Failed to list linked devices", mapProtocolErrors = true) { host, context ->
+        ProtocolEngineHostBridge.linkedDevices(host, context, null)
+    }
+}
+
 fun listLinkedDevices(module: OfflineProtocolModule, promise: Promise) {
     run(module, promise, "ERROR_DEVICE_LINK", "Failed to list linked devices", mapProtocolErrors = true) { host, context ->
         ProtocolEngineHostBridge.listLinkedDevices(host, context, null)
@@ -659,6 +665,12 @@ fun setBatteryLevel(module: OfflineProtocolModule, level: Int, promise: Promise)
 fun setBatteryState(module: OfflineProtocolModule, level: Int, isCharging: Boolean, promise: Promise) {
     run(module, promise, "ERROR_BATTERY", "Protocol not initialized") { host, context ->
         ProtocolEngineHostBridge.setBatteryState(host, context, mapOf("level" to level, "isCharging" to isCharging))
+    }
+}
+
+fun setDeviceName(module: OfflineProtocolModule, name: String?, promise: Promise) {
+    run(module, promise, "ERROR_DEVICE_LINK", "Failed to set the device name", mapProtocolErrors = true) { host, context ->
+        ProtocolEngineHostBridge.setDeviceName(host, context, mapOf("name" to name))
     }
 }
 

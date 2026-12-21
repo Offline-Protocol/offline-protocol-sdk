@@ -729,6 +729,27 @@ impl OfflineProtocol {
     /// [`Self::offer_versions_over`] gives: a read that fails will still
     /// fail a moment later, and retrying it at discovery speed is the
     /// traffic the window exists to prevent.
+    /// [`Self::kick_group_data_sync`] for a membership change: `member`
+    /// joined `group_id`, or this device joined it from `member`'s invite.
+    ///
+    /// Outside the offer window. The window is there for rediscovery, which
+    /// can repeat every few seconds; a membership change cannot, and it is
+    /// the one moment an offer is always owed. A device unlinked and linked
+    /// again within the window would otherwise get no offer from either
+    /// side, and would catch up with nothing that changed while it was out
+    /// of the space, until somebody edited or it next started.
+    #[cfg(feature = "data")]
+    pub(crate) fn kick_group_data_sync_on_join(
+        &mut self,
+        group_id: &str,
+        member: &str,
+        cause: &str,
+    ) {
+        self.last_data_sync_offer
+            .remove(&group_offer_key(member, group_id));
+        self.kick_group_data_sync(group_id, member, cause);
+    }
+
     fn data_sync_offer_due(&mut self, key: &str) -> bool {
         if let Some(last) = self.last_data_sync_offer.get(key) {
             if Instant::now().duration_since(*last) < DATA_SYNC_OFFER_INTERVAL {
@@ -1631,6 +1652,28 @@ impl OfflineProtocol {
             }
         }
 
+        // A member's copy of the personal space's block list that this one
+        // already covers sends nothing either way, so no import says this
+        // device has caught up with the space's history. The offer does, when
+        // this copy is the list at all: `block_list_caught_up` refuses an
+        // empty one, which covers another empty one.
+        if self.is_personal_space(space) {
+            let block_list = super::personal_space::BLOCKS_DOC;
+            if let (Some(theirs_encoded), Some(ours_encoded)) =
+                (theirs.get(block_list), ours.get(block_list))
+            {
+                let covers = match (BASE64.decode(ours_encoded), BASE64.decode(theirs_encoded)) {
+                    (Ok(ours_token), Ok(theirs_token)) => VersionToken::from_bytes(ours_token)
+                        .includes(&VersionToken::from_bytes(theirs_token))
+                        .unwrap_or(false),
+                    _ => false,
+                };
+                if covers {
+                    self.block_list_caught_up(false);
+                }
+            }
+        }
+
         // One answer, and the exchange is over. Answering an answer is how a
         // pair of replicas talk to each other forever.
         //
@@ -2108,6 +2151,11 @@ impl OfflineProtocol {
         match outcome {
             Ok(RemoteImport::Applied) => {
                 debug!(space, doc, "Applied a remote change");
+                // The engine's own documents in the personal space carry
+                // state it acts on: a block, a device's new name.
+                if super::personal_space::is_engine_doc(doc) {
+                    self.personal_space_doc_applied(space, doc);
+                }
             }
             Ok(RemoteImport::AlreadyHave) => {}
             Ok(RemoteImport::Parked) => match kind {

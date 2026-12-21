@@ -308,6 +308,7 @@ fn scrub_in_place(event: &mut Event, scrubber: &Scrubber) {
         Event::RealtimeLinkOffered {
             peer_id,
             link_id: _,
+            linked_device: _,
         } => {
             hash_string(peer_id, scrubber);
         }
@@ -749,6 +750,9 @@ fn scrub_in_place(event: &mut Event, scrubber: &Scrubber) {
         Event::DeviceLinkRefused { peer_id, reason: _ } => {
             hash_string(peer_id, scrubber);
         }
+        Event::LinkedDevicesChanged { space_id } => {
+            hash_string(space_id, scrubber);
+        }
         Event::ServiceDiscovered {
             provider_peer_id,
             query_id: _,
@@ -1032,6 +1036,7 @@ fn event_variant_exhaustiveness_ward(e: &Event) {
         | Event::DeviceLinked { .. }
         | Event::DeviceUnlinked { .. }
         | Event::DeviceLinkRefused { .. }
+        | Event::LinkedDevicesChanged { .. }
         | Event::ServiceDiscovered { .. }
         | Event::ServiceRequestReceived { .. }
         | Event::ServiceResponseReceived { .. }

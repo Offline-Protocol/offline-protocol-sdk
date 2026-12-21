@@ -105,6 +105,8 @@ EXPOSED: frozenset[str] = frozenset(
         "link_device_with_code",
         "list_linked_devices",
         "unlink_device",
+        "linked_devices",
+        "set_device_name",
         # blocking
         "block_user",
         "unblock_user",

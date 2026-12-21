@@ -410,6 +410,16 @@ export class OfflineNode extends EventTarget {
     return this.#call("unlinkDevice", { deviceAddress });
   }
 
+  /// Every device in the personal space with its name and last activity.
+  linkedDevices() {
+    return this.#call("linkedDevices", {});
+  }
+
+  /// What this node calls itself in the personal space; null clears it.
+  setDeviceName(name) {
+    return this.#call("setDeviceName", { name });
+  }
+
   /// `ephemeral` as for sendMessage, to every member holding a live link.
   sendGroupMessage(groupId, content, { ephemeral = false } = {}) {
     return this.#call("sendGroupMessage", { groupId, content, ephemeral });

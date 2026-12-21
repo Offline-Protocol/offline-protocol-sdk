@@ -249,6 +249,25 @@ pub(crate) struct PersonalSpaceRecord {
     /// is not newer replace a member.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) admitted: Vec<AdmittedDevice>,
+    /// What this device calls itself in the personal space's device list.
+    /// Kept across spaces: it describes the device, not the space.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) device_name: Option<String>,
+    /// The addresses the space's block list held when this device last
+    /// reconciled with it, sorted. It is the common ancestor of a three-way
+    /// merge: a local block missing from the list is one this device has
+    /// not shared yet, unless the list held it before, in which case
+    /// another device unblocked it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) synced_blocks: Vec<String>,
+    /// Whether this device's copy of the space's block list holds the
+    /// space's history: it created the space, was its only member, or has
+    /// caught up with another member's copy. Until then it writes nothing
+    /// to the list. A write made earlier is ordered before every change the
+    /// space already made, so an older unblock would delete a block this
+    /// device shares on joining.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) blocks_merged: bool,
 }
 
 /// A device this device admitted to its personal space.
@@ -504,6 +523,8 @@ impl OfflineProtocol {
             return Err(e);
         }
         info!(space = %space, "Created the personal space");
+        #[cfg(feature = "data")]
+        self.refresh_personal_space_docs();
         Ok(space)
     }
 
@@ -1115,6 +1136,12 @@ impl OfflineProtocol {
             self.local_id.clone(),
             issuer.to_string(),
         ));
+        // The space's documents have not reached this device yet. Its entry
+        // in the device list is written now; its blocks wait until its copy
+        // of the block list has caught up with the space's, so they are
+        // ordered after every change the space already made.
+        #[cfg(feature = "data")]
+        self.refresh_personal_space_docs();
     }
 
     /// A membership change in a group this device stays in: when the group
@@ -1181,6 +1208,12 @@ impl OfflineProtocol {
             return;
         }
         self.persist_personal_space();
+        #[cfg(feature = "data")]
+        if by == local {
+            for device in removed.iter().filter(|device| **device != local) {
+                self.forget_listed_device(device);
+            }
+        }
         for event in events {
             self.emit_event(event);
         }
@@ -1503,13 +1536,13 @@ impl OfflineProtocol {
         }
     }
 
-    fn persist_personal_space(&mut self) {
+    pub(crate) fn persist_personal_space(&mut self) {
         if let Err(e) = self.try_persist_personal_space() {
             warn!(error = %e, "Failed to persist the personal space record");
         }
     }
 
-    fn try_persist_personal_space(&mut self) -> Result<()> {
+    pub(crate) fn try_persist_personal_space(&mut self) -> Result<()> {
         if self.device_link.record_unreadable {
             return Err(Error::InvalidState(
                 "the personal space record could not be read; restart to try again".to_string(),
@@ -1606,6 +1639,10 @@ impl OfflineProtocol {
         record.space_id = space;
         record.unlinked.clear();
         record.admitted.clear();
+        // What the last space's block list held says nothing about the next,
+        // and this device has not caught up with the next one's.
+        record.synced_blocks.clear();
+        record.blocks_merged = false;
     }
 
     /// A Welcome noted by [`Self::note_link_join`] was not joined after all:

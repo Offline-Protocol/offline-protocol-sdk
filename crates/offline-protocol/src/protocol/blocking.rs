@@ -15,7 +15,21 @@ impl OfflineProtocol {
     ///
     /// Blocking is idempotent — calling this for an already-blocked user
     /// succeeds silently.
+    ///
+    /// In a personal space the block reaches the user's other devices too
+    /// (ADR 0043).
     pub fn block_user(&mut self, user_id: &str) -> Result<()> {
+        self.block_user_here(user_id)?;
+        // The user's other devices block them too (ADR 0043).
+        #[cfg(feature = "data")]
+        self.share_block_change();
+        Ok(())
+    }
+
+    /// [`Self::block_user`] on this device only. The shared block list
+    /// applies what another device decided through this, so the decision is
+    /// never written back to the list it came from.
+    pub(crate) fn block_user_here(&mut self, user_id: &str) -> Result<()> {
         // Validate user_id format
         let _ = UserId::new(user_id)
             .map_err(|_| Error::InvalidConfiguration(format!("Invalid user ID: {}", user_id)))?;
@@ -85,7 +99,20 @@ impl OfflineProtocol {
     /// re-discovery.
     ///
     /// Unblocking a non-blocked user succeeds silently.
+    ///
+    /// In a personal space the unblock reaches the user's other devices too
+    /// (ADR 0043).
     pub fn unblock_user(&mut self, user_id: &str) -> Result<()> {
+        self.unblock_user_here(user_id)?;
+        // And unblock them (ADR 0043).
+        #[cfg(feature = "data")]
+        self.share_block_change();
+        Ok(())
+    }
+
+    /// [`Self::unblock_user`] on this device only, for the same reason as
+    /// [`Self::block_user_here`].
+    pub(crate) fn unblock_user_here(&mut self, user_id: &str) -> Result<()> {
         // Validate user_id format
         let _ = UserId::new(user_id)
             .map_err(|_| Error::InvalidConfiguration(format!("Invalid user ID: {}", user_id)))?;
@@ -101,10 +128,10 @@ impl OfflineProtocol {
 
         // If the peer is currently nearby and MLS is active, proactively send a
         // fresh key package so both sides can re-establish the session without
-        // waiting for a new neighbor discovery cycle.
+        // waiting for a new neighbor discovery cycle. With automatic exchange
+        // off this still holds for one of the user's own devices (ADR 0043).
         if self.known_peers.contains_key(user_id)
-            && self.config.encryption.enabled
-            && self.config.encryption.auto_key_exchange
+            && self.exchanges_keys_with(user_id)
             && self.mls_manager.is_some()
         {
             if let Err(e) = self.send_key_package_to(user_id, true) {

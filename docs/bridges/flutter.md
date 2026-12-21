@@ -103,7 +103,7 @@ thread it kills the process and the call is never answered. It is reported as
 ## F3. Method-channel API is pinned across three languages
 
 Dart calls `MethodChannel('com.offlineprotocol/offline_protocol')`. The canonical
-list is `method_channel_methods.txt` (191 methods: the React Native surface
+list is `method_channel_methods.txt` (193 methods: the React Native surface
 plus `replayEvents`). Dart mirrors it in `OfflineProtocol.nativeMethodChannelMethods`;
 Android dispatches in `FlutterEngineChannel.kt` and iOS in
 `FlutterEngineChannel.swift`, both generated from it. CI enforces parity via

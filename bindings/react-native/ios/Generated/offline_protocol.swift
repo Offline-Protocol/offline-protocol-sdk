@@ -1699,6 +1699,8 @@ public protocol OfflineProtocolProtocol: AnyObject, Sendable {
     
     func linkDeviceWithCode(code: String) throws  -> String
     
+    func linkedDevices() throws  -> [LinkedDevice]
+    
     func listGroups() throws  -> [String]
     
     func listLinkedDevices() throws  -> [String]
@@ -1866,6 +1868,8 @@ public protocol OfflineProtocolProtocol: AnyObject, Sendable {
     func setBatteryState(level: UInt8, isCharging: Bool) throws 
     
     func setBleTransportCallback(callback: BleTransportCallback) 
+    
+    func setDeviceName(name: String?) throws 
     
     func setEventCallback(callback: EventCallback) 
     
@@ -2845,6 +2849,15 @@ open func linkDeviceWithCode(code: String)throws  -> String  {
 })
 }
     
+open func linkedDevices()throws  -> [LinkedDevice]  {
+    return try  FfiConverterSequenceTypeLinkedDevice.lift(try rustCallWithError(FfiConverterTypeProtocolError_lift) {
+        uniffiCallStatus in
+    uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_linked_devices(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
 open func listGroups()throws  -> [String]  {
     return try  FfiConverterSequenceString.lift(try rustCallWithError(FfiConverterTypeProtocolError_lift) {
         uniffiCallStatus in
@@ -3682,6 +3695,15 @@ open func setBleTransportCallback(callback: BleTransportCallback)  {try! rustCal
     uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_set_ble_transport_callback(
             self.uniffiCloneHandle(),
         FfiConverterCallbackInterfaceBleTransportCallback_lower(callback),uniffiCallStatus
+    )
+}
+}
+    
+open func setDeviceName(name: String?)throws   {try rustCallWithError(FfiConverterTypeProtocolError_lift) {
+        uniffiCallStatus in
+    uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_set_device_name(
+            self.uniffiCloneHandle(),
+        FfiConverterOptionString.lower(name),uniffiCallStatus
     )
 }
 }
@@ -5260,6 +5282,68 @@ public func FfiConverterTypeInviteInfo_lift(_ buf: RustBuffer) throws -> InviteI
 #endif
 public func FfiConverterTypeInviteInfo_lower(_ value: InviteInfo) -> RustBuffer {
     return FfiConverterTypeInviteInfo.lower(value)
+}
+
+
+public struct LinkedDevice: Equatable, Hashable {
+    public var address: String
+    public var name: String?
+    public var lastActiveMs: Int64?
+    public var thisDevice: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(address: String, name: String?, lastActiveMs: Int64?, thisDevice: Bool) {
+        self.address = address
+        self.name = name
+        self.lastActiveMs = lastActiveMs
+        self.thisDevice = thisDevice
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension LinkedDevice: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeLinkedDevice: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> LinkedDevice {
+        return
+            try LinkedDevice(
+                address: FfiConverterString.read(from: &buf), 
+                name: FfiConverterOptionString.read(from: &buf), 
+                lastActiveMs: FfiConverterOptionInt64.read(from: &buf), 
+                thisDevice: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: LinkedDevice, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.address, into: &buf)
+        FfiConverterOptionString.write(value.name, into: &buf)
+        FfiConverterOptionInt64.write(value.lastActiveMs, into: &buf)
+        FfiConverterBool.write(value.thisDevice, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLinkedDevice_lift(_ buf: RustBuffer) throws -> LinkedDevice {
+    return try FfiConverterTypeLinkedDevice.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLinkedDevice_lower(_ value: LinkedDevice) -> RustBuffer {
+    return FfiConverterTypeLinkedDevice.lower(value)
 }
 
 
@@ -11978,6 +12062,31 @@ fileprivate struct FfiConverterSequenceString: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeLinkedDevice: FfiConverterRustBuffer {
+    typealias SwiftType = [LinkedDevice]
+
+    public static func write(_ value: [LinkedDevice], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeLinkedDevice.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [LinkedDevice] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [LinkedDevice]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeLinkedDevice.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeMessageStats: FfiConverterRustBuffer {
     typealias SwiftType = [MessageStats]
 
@@ -12612,6 +12721,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_link_device_with_code() != 63593) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_linked_devices() != 30964) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_list_groups() != 26113) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -12862,6 +12974,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_set_ble_transport_callback() != 15468) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_set_device_name() != 39879) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_set_event_callback() != 57350) {

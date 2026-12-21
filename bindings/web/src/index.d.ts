@@ -233,6 +233,18 @@ export interface GroupInfo {
   [field: string]: unknown;
 }
 
+/** One device in the personal space (ADR 0043). */
+export interface LinkedDevice {
+  /** The device's address. */
+  address: string;
+  /** What the device calls itself, or null when it has not said. */
+  name: string | null;
+  /** When it last started with the space, wall-clock ms by its own clock. */
+  lastActiveMs: number | null;
+  /** Whether this is the node answering. */
+  thisDevice: boolean;
+}
+
 export interface SendOptions {
   /**
    * Send once over the live link and never retry (W10). For state the next
@@ -342,6 +354,19 @@ export class OfflineNode extends EventTarget {
    * and receives no later edits. This node's own address leaves the space.
    */
   unlinkDevice(deviceAddress: string): Promise<void>;
+  /**
+   * Every device in the personal space with what each says about itself
+   * (ADR 0043), sorted by address; empty without one. `name` and
+   * `lastActiveMs` are null until that device's entry arrives. Listen for
+   * `linked_devices_changed` to refresh.
+   */
+  linkedDevices(): Promise<LinkedDevice[]>;
+  /**
+   * What this node calls itself in the personal space's device list, or null
+   * to clear it. At most 64 UTF-8 bytes once trimmed. Kept in the engine's
+   * sealed store, so it survives a reload.
+   */
+  setDeviceName(name: string | null): Promise<void>;
   /** `ephemeral` as for sendMessage, to every member holding a live link. */
   sendGroupMessage(groupId: string, content: string, options?: SendOptions): Promise<string[]>;
   /** Registers a service this device offers. */

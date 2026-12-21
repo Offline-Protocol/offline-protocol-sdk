@@ -618,6 +618,28 @@ private_constant :UniffiHandleMap
     end
   end
 
+  # The Record type LinkedDevice.
+
+  def self.check_lower_TypeLinkedDevice(v)
+    
+    RustBuffer.check_lower_Optionalstring(v.name)
+    RustBuffer.check_lower_Optionali64(v.last_active_ms)
+    
+  end
+
+  def self.alloc_from_TypeLinkedDevice(v)
+    RustBuffer.allocWithBuilder do |builder|
+      builder.write_TypeLinkedDevice(v)
+      return builder.finalize
+    end
+  end
+
+  def consume_into_TypeLinkedDevice
+    consumeWithStream do |stream|
+      return stream.read_TypeLinkedDevice
+    end
+  end
+
   # The Record type MediaMetadata.
 
   def self.check_lower_TypeMediaMetadata(v)
@@ -2756,6 +2778,27 @@ private_constant :UniffiHandleMap
     end
   end
 
+  # The Sequence<T> type for TypeLinkedDevice.
+
+  def self.check_lower_SequenceTypeLinkedDevice(v)
+    v.each do |item|
+      RustBuffer.check_lower_TypeLinkedDevice(item)
+    end
+  end
+
+  def self.alloc_from_SequenceTypeLinkedDevice(v)
+    RustBuffer.allocWithBuilder do |builder|
+      builder.write_SequenceTypeLinkedDevice(v)
+      return builder.finalize()
+    end
+  end
+
+  def consume_into_SequenceTypeLinkedDevice
+    consumeWithStream do |stream|
+      return stream.read_SequenceTypeLinkedDevice
+    end
+  end
+
   # The Sequence<T> type for TypeMessageStats.
 
   def self.check_lower_SequenceTypeMessageStats(v)
@@ -3235,6 +3278,17 @@ class RustBufferStream
       public_key: read_Sequenceu8,
       petname: read_Optionalstring,
       signed: read_bool
+    )
+  end
+
+  # The Record type LinkedDevice.
+
+  def read_TypeLinkedDevice
+    LinkedDevice.new(
+      address: read_string,
+      name: read_Optionalstring,
+      last_active_ms: read_Optionali64,
+      this_device: read_bool
     )
   end
 
@@ -4991,6 +5045,22 @@ class RustBufferStream
     items
   end
 
+  # The Sequence<T> type for TypeLinkedDevice.
+
+  def read_SequenceTypeLinkedDevice
+    count = unpack_from 4, 'l>'
+
+    raise InternalError, 'Unexpected negative sequence length' if count.negative?
+
+    items = []
+
+    count.times do
+      items.append read_TypeLinkedDevice
+    end
+
+    items
+  end
+
   # The Sequence<T> type for TypeMessageStats.
 
   def read_SequenceTypeMessageStats
@@ -5400,6 +5470,15 @@ class RustBufferBuilder
     self.write_Sequenceu8(v.public_key)
     self.write_Optionalstring(v.petname)
     self.write_bool(v.signed)
+  end
+
+  # The Record type LinkedDevice.
+
+  def write_TypeLinkedDevice(v)
+    self.write_string(v.address)
+    self.write_Optionalstring(v.name)
+    self.write_Optionali64(v.last_active_ms)
+    self.write_bool(v.this_device)
   end
 
   # The Record type MediaMetadata.
@@ -6753,6 +6832,16 @@ class RustBufferBuilder
     end
   end
 
+  # The Sequence<T> type for TypeLinkedDevice.
+
+  def write_SequenceTypeLinkedDevice(items)
+    pack_into(4, 'l>', items.size)
+
+    items.each do |item|
+      self.write_TypeLinkedDevice(item)
+    end
+  end
+
   # The Sequence<T> type for TypeMessageStats.
 
   def write_SequenceTypeMessageStats(items)
@@ -7850,6 +7939,10 @@ module UniFFILib
     [:uint64, RustBuffer.by_value, RustCallStatus.by_ref],
     RustBuffer.by_value
   
+  attach_function :uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_linked_devices,
+    [:uint64, RustCallStatus.by_ref],
+    RustBuffer.by_value
+  
   attach_function :uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_list_groups,
     [:uint64, RustCallStatus.by_ref],
     RustBuffer.by_value
@@ -8184,6 +8277,10 @@ module UniFFILib
   
   attach_function :uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_set_ble_transport_callback,
     [:uint64, :uint64, RustCallStatus.by_ref],
+    :void
+  
+  attach_function :uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_set_device_name,
+    [:uint64, RustBuffer.by_value, RustCallStatus.by_ref],
     :void
   
   attach_function :uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_set_event_callback,
@@ -9158,6 +9255,10 @@ module UniFFILib
     [],
     :uint16
   
+  attach_function :uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_linked_devices,
+    [],
+    :uint16
+  
   attach_function :uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_list_groups,
     [],
     :uint16
@@ -9491,6 +9592,10 @@ module UniFFILib
     :uint16
   
   attach_function :uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_set_ble_transport_callback,
+    [],
+    :uint16
+  
+  attach_function :uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_set_device_name,
     [],
     :uint16
   
@@ -10603,6 +10708,36 @@ class InviteInfo
       return false
     end
     if @signed != other.signed
+      return false
+    end
+
+    true
+  end
+  
+end
+  
+  # Record type LinkedDevice
+class LinkedDevice
+  attr_reader :address, :name, :last_active_ms, :this_device
+
+  def initialize(address:, name:, last_active_ms:, this_device:)
+    @address = address
+    @name = name
+    @last_active_ms = last_active_ms
+    @this_device = this_device
+  end
+
+  def ==(other)
+    if @address != other.address
+      return false
+    end
+    if @name != other.name
+      return false
+    end
+    if @last_active_ms != other.last_active_ms
+      return false
+    end
+    if @this_device != other.this_device
       return false
     end
 
@@ -13441,6 +13576,10 @@ end
     result = ::OfflineProtocol.rust_call_with_error(ProtocolError,:uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_link_device_with_code,uniffi_clone_handle(),RustBuffer.alloc_from_string(code))
     return result.consume_into_string
   end
+  def linked_devices()
+    result = ::OfflineProtocol.rust_call_with_error(ProtocolError,:uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_linked_devices,uniffi_clone_handle(),)
+    return result.consume_into_SequenceTypeLinkedDevice
+  end
   def list_groups()
     result = ::OfflineProtocol.rust_call_with_error(ProtocolError,:uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_list_groups,uniffi_clone_handle(),)
     return result.consume_into_Sequencestring
@@ -14021,6 +14160,12 @@ end
         callback = callback
         
       ::OfflineProtocol.rust_call(:uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_set_ble_transport_callback,uniffi_clone_handle(),(CallbackInterfaceBleTransportCallbackFfiConverter.lower callback))
+  end
+  
+  def set_device_name(name)
+        name = (name ? ::OfflineProtocol::uniffi_utf8(name) : nil)
+        RustBuffer.check_lower_Optionalstring(name)
+      ::OfflineProtocol.rust_call_with_error(ProtocolError,:uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_set_device_name,uniffi_clone_handle(),RustBuffer.alloc_from_Optionalstring(name))
   end
   
   def set_event_callback(callback)

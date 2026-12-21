@@ -256,6 +256,11 @@
     "mapProtocolErrors": true,
     "message": "Failed to link this device"
   },
+  "linkedDevices": {
+    "code": "ERROR_DEVICE_LINK",
+    "mapProtocolErrors": true,
+    "message": "Failed to list linked devices"
+  },
   "listLinkedDevices": {
     "code": "ERROR_DEVICE_LINK",
     "mapProtocolErrors": true,
@@ -443,6 +448,11 @@
   "setBatteryState": {
     "code": "ERROR_BATTERY",
     "message": "Protocol not initialized"
+  },
+  "setDeviceName": {
+    "code": "ERROR_DEVICE_LINK",
+    "mapProtocolErrors": true,
+    "message": "Failed to set the device name"
   },
   "setRelayPriority": {
     "code": "ERROR_RELAY",

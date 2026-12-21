@@ -586,6 +586,32 @@ impl Node {
         Ok(())
     }
 
+    /// Every device in the personal space with its name and last activity
+    /// (ADR 0043), as a JSON array of `{ address, name, lastActiveMs,
+    /// thisDevice }`; empty when this device has none.
+    pub fn linked_devices(&mut self) -> NodeResult<String> {
+        let devices: Vec<serde_json::Value> = self
+            .protocol
+            .linked_devices()?
+            .into_iter()
+            .map(|device| {
+                serde_json::json!({
+                    "address": device.address,
+                    "name": device.name,
+                    "lastActiveMs": device.last_active_ms,
+                    "thisDevice": device.this_device,
+                })
+            })
+            .collect();
+        serde_json::to_string(&devices).map_err(|e| NodeError(e.to_string()))
+    }
+
+    /// What this device calls itself in the personal space; `None` clears it.
+    pub fn set_device_name(&mut self, name: Option<String>) -> NodeResult<()> {
+        self.protocol.set_device_name(name)?;
+        Ok(())
+    }
+
     /// Sends to every member of `group_id`; returns the per-member ids as a
     /// JSON array. `ephemeral` as for [`Self::send_message`], to every member
     /// holding a live link.

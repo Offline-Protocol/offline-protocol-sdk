@@ -36,6 +36,10 @@ the [group protocol](group-protocol.md)'s own.
 7. **A device holds at most one personal space.** A device that has one
    refuses to consume a code, because two spaces cannot be merged and one of
    them would lose its documents.
+8. **Who is one of the user's devices is read from the MLS roster, never
+   from a document** ([below](#what-the-space-carries-for-the-engine)). Any
+   linked device can write a document; only an admitted device can be on
+   the roster.
 
 ## The personal space
 
@@ -418,6 +422,121 @@ a personal space has a handful of members, all of them the user's, so the
 sweep costs a few offers; without it a device that returns after the outbox
 gave up on its frames stays stale until somebody edits.
 
+## What the space carries for the engine
+
+[ADR 0043](../adr/0043-a-personal-space-shares-what-the-engine-knows.md).
+The invariant: **who is one of the user's devices is read from the MLS
+roster, never from a document.** The documents below describe devices the
+roster names. An entry for an address the roster lacks is not reported, and
+no peer is trusted because a document mentions it.
+
+### Engine documents
+
+Two documents in the personal space belong to the engine. Their names start
+with `_op.`, which no application document in the personal space may use:
+`with_doc`, `data_delete_doc` and `data_remove_doc` on one return
+`InvalidArgument`, reads are allowed, and `data_remove_space` leaves them.
+Each device wants them whatever its application's interest.
+
+| Document | Collection | Key | Value | Written by |
+|----------|-----------|-----|-------|-----------|
+| `_op.devices` | `names` (map) | device address | text, the device's name | that device, at start, on creating or joining the space, on `set_device_name`, and whenever a change from another device leaves its entry wrong; removed by the device that unlinks it |
+| `_op.devices` | `active` (map) | device address | integer, wall-clock ms by that device's clock | that device, with its name |
+| `_op.blocks` | `blocked` (map) | blocked address | `true` | any device that has caught up with the list (below), on a block; an unblock deletes the key |
+| `_op.blocks` | `meta` (map) | `version` | integer `1` | the device that creates the list, once, so the list exists for a joining device to catch up with |
+
+`linked_devices()` returns each roster member with its `names` and `active`
+entries (`None` until they arrive, or while the data layer is off) and
+whether it is this device; this device's name comes from its own record, so
+it is right before the first write lands. `set_device_name(name)` trims the
+name, refuses one over 64 UTF-8 bytes or holding a control character or a
+bidirectional formatting character (U+061C, U+200E, U+200F, U+202A to
+U+202E, U+2066 to U+2069), keeps it in the sealed personal-space record (so
+it survives a restart, and a device names itself before it is linked), and
+writes it to the space when there is one. A name another device wrote is
+judged by the same rule, and one that fails it is reported as `None`.
+`linked_devices_changed` fires when another device's change to
+`_op.devices` is applied here.
+
+**A device keeps its own entry right.** When a change from another device to
+`_op.devices` applies and leaves this device's name different from its
+record, or its `active` entry missing, it writes its entry again. A write
+made before a device caught up with the space is ordered before the space's
+older changes, so the removal left by the device that once unlinked it wins
+over the entry it writes on joining again; and writing a value its copy
+already holds adds nothing, so its next start would not repair it either.
+The same rule undoes another linked device renaming it.
+
+### The block list
+
+A block or an unblock on any device is merged into `_op.blocks` and flushed.
+Each device keeps, in its sealed record, `synced_blocks`: the addresses this
+device and the list last agreed were blocked. On a block or unblock here,
+when a change to `_op.blocks` applies, and at start, creation and joining,
+the device merges three ways, for every address the list and this device
+disagree on:
+
+| In the list | Blocked here | In `synced_blocks` | Meaning | Action |
+|---|---|---|---|---|
+| yes | no | no | another device blocked | block here |
+| yes | no | yes | unblocked here, not yet shared | delete from the list |
+| no | yes | yes | another device unblocked | unblock here |
+| no | yes | no | blocked here, not yet shared | add to the list |
+
+A block or unblock that came from the list is applied without being written
+back to it. Afterwards `synced_blocks` holds every address both sides agree
+is blocked; an address they still disagree on, because a write or a block
+failed, keeps its old entry, so the next merge takes the same row again
+rather than undoing what it could not share. A block on one of the user's own
+devices is never added to the list, an entry naming one, or this device, is
+never applied, and a key that is not a valid user id is ignored.
+
+**A device merges only once its copy holds the space's history.** The list
+settles a block and an unblock by last writer wins, ordered by the history
+each copy has seen, so a write made before a device caught up is ordered
+before every change the space already made: a block a device shares on
+joining would lose to an unblock another device made long ago, and the merge
+would then read the block's absence as an unblock.
+
+A copy **is the list** only when it holds the `meta` entry. Holding the
+document is not enough: a version offer naming a document a device lacks
+creates it empty before its contents arrive, and so does a device that lost
+its documents and hears the offer again. Every write to the list follows the
+marker in its history, so a copy without it holds nothing of the space's,
+and an empty copy also includes another empty copy.
+
+A device has caught up when its copy is the list and either a change to
+`_op.blocks` from another member applies, or a member's version offer names a
+copy of `_op.blocks` its own already includes. Until then it neither reads the
+list nor writes to it, and a device that had caught up waits again while its
+copy is not the list. A copy that is missing or not the list says nothing:
+read as empty, it would unblock every address in `synced_blocks`. The only
+member of a space has caught up by definition, and when its copy is not the
+list it writes the `meta` entry and clears `synced_blocks`. That is how the
+creator makes the list a joiner catches up with. The record keeps whether the
+device has caught up (`blocks_merged`); leaving the personal space clears it
+and `synced_blocks`.
+
+**A limit.** A space whose only member had not made the list by the time
+another device joined (its data layer was off, or the write failed) has no
+list for anyone to catch up with, so no device merges and blocks are not shared.
+Each device keeps its own blocks; nothing is lost or undone. Making a list
+then would need a device to know that no other member holds one, which no
+device can know while any member is out of range.
+
+### Own devices
+
+For a peer that is a member of this device's personal space:
+
+- **Key packages** are exchanged as if `auto_key_exchange` were on: pushed on
+  discovery, answered when asked for, and a session is set up from one that
+  arrives. Linked devices can then open the 1:1 session a fast link and a
+  real-time link need.
+- **A fast link** it starts (a `request`, or an `offer` this device did not
+  ask for) is taken without `accept_unrequested`
+  ([fast link](../state-machines/fast-link.md)). The roles still apply.
+- **`realtime_link_offered`** carries `linked_device: true`.
+
 ## Events
 
 | Event | Fields | Emitted by |
@@ -425,6 +544,8 @@ gave up on its frames stays stale until somebody edits.
 | `device_linked` | `space_id`, `device_address`, `linked_by` | The issuer and every other member, naming the new device; the new device, naming itself |
 | `device_unlinked` | `space_id`, `device_address`, `unlinked_by` | Every remaining member, naming the removed device; the removed device, naming itself |
 | `device_link_refused` | `peer_id`, `reason` | The issuer, with its reason; the joining device, with `refused_by_device` |
+
+| `linked_devices_changed` | `space_id` | Any device, when another device's name or activity arrives |
 
 No event carries a code, a secret, a proof or a link id.
 
