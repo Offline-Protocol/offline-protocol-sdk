@@ -1297,6 +1297,30 @@ interface OfflineProtocol {
     [Throws=ProtocolError]
     string cancel_connection_request(string recipient);
 
+    // Withdraw a message this device has not finished delivering, so that it
+    // is never sent, or never sent again. Returns whether this device was
+    // still holding it.
+    //
+    // After true, no copy remains on this device that anything would send,
+    // in memory or in storage: it is out of the outbox, the retry queue and
+    // the pending-ACK tracker, and out of the queue of messages waiting for
+    // a session, which holds plaintext. A launch after the call restores
+    // nothing for the id.
+    //
+    // It cannot recall a copy that has already left: one a relay holds in
+    // the recipient's mailbox, one another device is carrying across the
+    // mesh, or one the recipient received and has not acknowledged. Such a
+    // copy can still arrive, and message_delivered still reports it. false
+    // means this device holds nothing for the id (delivered, expired, or
+    // never its own). No event is emitted.
+    //
+    // A group send that went to each member separately returned one id per
+    // member: cancel each. One carried as a single relay broadcast is not
+    // withdrawn by this call. InvalidArgument for a string that is not a
+    // message id.
+    [Throws=ProtocolError]
+    boolean cancel_outgoing_message(string message_id);
+
     // BLE transport callback (event-driven sending, replaces timer-based polling)
     void set_ble_transport_callback(BleTransportCallback callback);
     

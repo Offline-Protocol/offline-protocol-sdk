@@ -161,6 +161,7 @@ class OfflineProtocol {
     'blockUser',
     'cancelConnectionRequest',
     'cancelFileTransfer',
+    'cancelOutgoingMessage',
     'checkInternetPresence',
     'clearServiceTopic',
     'closeFastLink',

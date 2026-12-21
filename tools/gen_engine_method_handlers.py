@@ -267,6 +267,7 @@ BRIDGE_DELEGATE = [
     "blockUser",
     "cancelConnectionRequest",
     "cancelFileTransfer",
+    "cancelOutgoingMessage",
     "checkInternetPresence",
     "closeFastLink",
     "createDeviceLinkCode",

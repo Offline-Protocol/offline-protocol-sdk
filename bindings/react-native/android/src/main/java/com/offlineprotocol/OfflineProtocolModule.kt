@@ -2392,6 +2392,16 @@ class OfflineProtocolModule(reactContext: ReactApplicationContext) :
         ProtocolEngineHostBridgeReactNative.getFileProgress(this, fileId, promise)
     }
 
+    /**
+     * Withdraws a message this device has not finished delivering. Resolves
+     * whether the device was still holding it. A copy that already left (a
+     * relay mailbox, a mesh carrier) is not recalled.
+     */
+    @ReactMethod
+    fun cancelOutgoingMessage(messageId: String, promise: Promise) {
+        ProtocolEngineHostBridgeReactNative.cancelOutgoingMessage(this, messageId, promise)
+    }
+
     @ReactMethod
     fun cancelFileTransfer(fileId: String, promise: Promise) {
         ProtocolEngineHostBridgeReactNative.cancelFileTransfer(this, fileId, promise)

@@ -74,6 +74,15 @@ internal object EngineMethodHandlers {
     }
 
     @JvmStatic
+    fun cancelOutgoingMessage(
+        host: ProtocolEngineHost,
+        env: FlutterEngineChannel.Environment,
+        arguments: Any?,
+    ): Any? {
+        return com.offlineprotocol.ProtocolEngineHostBridge.cancelOutgoingMessage(host, env.context, arguments)
+    }
+
+    @JvmStatic
     fun checkInternetPresence(
         host: ProtocolEngineHost,
         env: FlutterEngineChannel.Environment,

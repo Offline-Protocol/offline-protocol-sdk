@@ -53,6 +53,7 @@ EXPOSED: frozenset[str] = frozenset(
         "accept_connection_request",
         "reject_connection_request",
         "cancel_connection_request",
+        "cancel_outgoing_message",
         # media and files
         "send_media",
         "send_media_rich",
@@ -380,6 +381,7 @@ ID_RESULTS: frozenset[str] = frozenset(
         "accept_connection_request",
         "reject_connection_request",
         "cancel_connection_request",
+        "cancel_outgoing_message",
         "send_media",
         "send_media_rich",
         "send_file",

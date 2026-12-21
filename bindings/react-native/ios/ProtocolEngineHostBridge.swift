@@ -265,6 +265,11 @@ enum ProtocolEngineHostBridge {
         return try host.requireProtocol().isUserBlocked(userId: try A.requireString(m, "userId"))
     }
 
+    static func cancelOutgoingMessage(host: ProtocolEngineHost, env: EngineBridgeEnvironment, arguments: Any?) throws -> Any? {
+        let m = try A.map(arguments, for: "cancelOutgoingMessage")
+        return try host.requireProtocol().cancelOutgoingMessage(messageId: try A.requireString(m, "messageId"))
+    }
+
     static func cancelFileTransfer(host: ProtocolEngineHost, env: EngineBridgeEnvironment, arguments: Any?) throws -> Any? {
         let m = try A.map(arguments, for: "cancelFileTransfer")
         try host.requireProtocol().cancelFileTransfer(fileId: try A.requireString(m, "fileId"))

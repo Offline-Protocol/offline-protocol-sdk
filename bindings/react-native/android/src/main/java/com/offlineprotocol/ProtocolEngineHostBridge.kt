@@ -287,6 +287,13 @@ object ProtocolEngineHostBridge {
 
     }
 
+    fun cancelOutgoingMessage(host: ProtocolEngineHost, ctx: Context?, arguments: Any?): Any? {
+
+        val map = mapFromAny(arguments)
+        return host.requireProtocolBridge().cancelOutgoingMessage(requireString(map, "messageId"))
+
+    }
+
     fun checkInternetPresence(host: ProtocolEngineHost, ctx: Context?, arguments: Any?): Any? {
 
         val map = mapFromAny(arguments)

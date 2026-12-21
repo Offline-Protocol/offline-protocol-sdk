@@ -342,6 +342,7 @@ methods a client may call before `hello`.
 | `accept_connection_request` | `recipient`, `accepter_name`, `key_package b64?` | string (message id) |
 | `reject_connection_request` | `recipient` | string (message id) |
 | `cancel_connection_request` | `recipient` | string (message id) |
+| `cancel_outgoing_message` | `message_id` | boolean (whether this device still held it) |
 
 ### Engine: media and files
 

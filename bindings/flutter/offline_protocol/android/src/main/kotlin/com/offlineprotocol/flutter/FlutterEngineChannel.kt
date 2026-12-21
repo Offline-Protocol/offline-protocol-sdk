@@ -39,6 +39,7 @@ object FlutterEngineChannel {
         "blockUser" -> EngineMethodHandlers.blockUser(host, env, arguments)
         "cancelConnectionRequest" -> EngineMethodHandlers.cancelConnectionRequest(host, env, arguments)
         "cancelFileTransfer" -> EngineMethodHandlers.cancelFileTransfer(host, env, arguments)
+        "cancelOutgoingMessage" -> EngineMethodHandlers.cancelOutgoingMessage(host, env, arguments)
         "checkInternetPresence" -> EngineMethodHandlers.checkInternetPresence(host, env, arguments)
         "clearServiceTopic" -> EngineMethodHandlers.clearServiceTopic(host, env, arguments)
         "closeFastLink" -> EngineMethodHandlers.closeFastLink(host, env, arguments)

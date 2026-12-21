@@ -3817,6 +3817,64 @@ impl OfflineProtocol {
         self.remove_outbox_entry(message_id)
     }
 
+    /// Withdraws a message this device has not finished delivering, so that
+    /// it is never sent, or never sent again. Returns whether this device
+    /// was still holding it.
+    ///
+    /// Invariant: after `true`, no copy of the message remains on this
+    /// device that anything would send, in memory or in storage. It is taken
+    /// out of the outbox, the retry queue and the pending-ACK tracker
+    /// together (one without the others resurrects it), and out of the queue
+    /// of messages waiting for a session, which holds plaintext.
+    ///
+    /// What it cannot do is recall a copy that has already left: one a relay
+    /// holds in the recipient's mailbox, one another device is carrying
+    /// across the mesh, or one the recipient has received and not yet
+    /// acknowledged. Such a copy can still be delivered, and its
+    /// acknowledgement still reports the delivery, because that is what
+    /// happened. `false` means this device holds nothing for the id: it was
+    /// delivered, it already expired, or it was never this device's.
+    ///
+    /// No event is emitted: the application asked, and has its answer. A
+    /// group send that went to each member separately returned one id per
+    /// member; cancel each. A group send carried as one relay broadcast is
+    /// not withdrawn by this call.
+    pub fn cancel_outgoing_message(&mut self, message_id: &str) -> Result<bool> {
+        let id = MessageId::from_str(message_id)
+            .map_err(|_| Error::InvalidArgument(format!("not a message id: {message_id}")))?;
+        let mut held = self.forget_outbound_message(&id).is_some();
+        if self.cancel_pending_session_message(&id) {
+            held = true;
+        }
+        if held {
+            info!(message_id = %message_id, "Outgoing message cancelled");
+        }
+        Ok(held)
+    }
+
+    /// Takes `message_id` out of the queue of messages waiting for a
+    /// session, and out of storage, where its plaintext sits.
+    fn cancel_pending_session_message(&mut self, message_id: &MessageId) -> bool {
+        let found = self
+            .pending_encrypted_messages
+            .iter()
+            .find_map(|(recipient, messages)| {
+                messages
+                    .iter()
+                    .position(|pending| &pending.message_id == message_id)
+                    .map(|index| (recipient.clone(), index))
+            });
+        let Some((recipient, index)) = found else {
+            return false;
+        };
+        if self.evict_pending_message_at(&recipient, index).is_none() {
+            return false;
+        }
+        self.delete_pending_messages_from_storage(std::iter::once(message_id));
+        self.recompute_next_pending_message_expiry();
+        true
+    }
+
     /// Takes a message this device has given up on out of everything that
     /// could send it again, returning its outbox entry if it still had one.
     ///

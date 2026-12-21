@@ -27166,6 +27166,136 @@ fn test_outbox_persisted_and_restored_after_restart() {
     assert_eq!(restored.content, "durable");
 }
 
+/// A cancelled message is gone from everything that could send it again, in
+/// memory and in storage: a launch after the cancel restores nothing. Before
+/// this call an undelivered message stayed in the outbox for its whole
+/// lifetime and the application had no way to take it back.
+#[test]
+fn a_cancelled_message_is_never_sent_again_and_does_not_come_back_after_a_restart() {
+    let storage = Arc::new(InMemoryStorage::new());
+    let msg_id;
+    {
+        let mut protocol = OfflineProtocol::new(outbox_persistence_config()).unwrap();
+        protocol
+            .enable_message_persistence_for_test(storage.clone())
+            .unwrap();
+        let flaky = FlakyTransport::fail_first(TransportType::BLE, u32::MAX);
+        protocol
+            .transport_manager_mut()
+            .add_transport(TransportType::BLE, Box::new(flaky));
+        protocol.start().unwrap();
+
+        msg_id = protocol
+            .send_message(
+                "bob",
+                "take this back",
+                None::<MessagePriority>,
+                None::<String>,
+            )
+            .unwrap();
+        let kept = protocol
+            .send_message("bob", "keep this", None::<MessagePriority>, None::<String>)
+            .unwrap();
+        assert_eq!(storage.list_keys(storage_keys::OUTBOX).unwrap().len(), 2);
+
+        assert!(protocol.cancel_outgoing_message(&msg_id.as_str()).unwrap());
+
+        assert!(!protocol.retry_queue.contains(&msg_id.as_str()));
+        assert!(protocol
+            .outbox_messages()
+            .all(|message| message.id != msg_id));
+        assert_eq!(
+            storage.list_keys(storage_keys::OUTBOX).unwrap(),
+            vec![kept.as_str()],
+            "only the cancelled message's record goes"
+        );
+        assert!(
+            !protocol.cancel_outgoing_message(&msg_id.as_str()).unwrap(),
+            "nothing is held for it any more"
+        );
+    }
+
+    let mut protocol = OfflineProtocol::new(create_test_config()).unwrap();
+    protocol
+        .enable_message_persistence_for_test(storage.clone())
+        .unwrap();
+    let restored: Vec<String> = protocol
+        .outbox_messages()
+        .map(|message| message.content.clone())
+        .collect();
+    assert_eq!(restored, vec!["keep this".to_string()]);
+}
+
+/// A message waiting for a session is held as plaintext, in memory and in
+/// storage. Cancelling it removes both, and leaves its neighbour queued.
+#[test]
+fn cancelling_a_message_waiting_for_a_session_removes_its_plaintext() {
+    let mut config = create_test_config();
+    config.encryption.enabled = true;
+    config.encryption.require_encryption = true;
+    config.encryption.store_pending = true;
+    let mut protocol = OfflineProtocol::new(config).unwrap();
+    let storage = Arc::new(crate::mls::InMemoryStorage::new());
+    protocol.initialize_mls_for_test(storage).unwrap();
+    let mock_transport = MockTransport::new(TransportType::BLE);
+    mock_transport.start().unwrap();
+    protocol
+        .transport_manager_mut()
+        .add_transport(TransportType::BLE, Box::new(mock_transport));
+    protocol.start().unwrap();
+
+    let cancelled = protocol
+        .send_message(
+            &id("bob"),
+            "take this back",
+            None::<MessagePriority>,
+            None::<String>,
+        )
+        .unwrap();
+    let kept = protocol
+        .send_message(
+            &id("bob"),
+            "keep this",
+            None::<MessagePriority>,
+            None::<String>,
+        )
+        .unwrap();
+    assert_eq!(protocol.pending_encrypted_messages[&id("bob")].len(), 2);
+
+    assert!(protocol
+        .cancel_outgoing_message(&cancelled.as_str())
+        .unwrap());
+
+    let pending = &protocol.pending_encrypted_messages[&id("bob")];
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].message_id, kept);
+    let persisted = protocol
+        .load_pending_messages_from_storage(&id("bob"))
+        .expect("the neighbour stays persisted");
+    assert_eq!(persisted.len(), 1);
+    assert_eq!(persisted[0].message_id, kept);
+
+    // The last one out takes the recipient's queue with it.
+    assert!(protocol.cancel_outgoing_message(&kept.as_str()).unwrap());
+    assert!(!protocol.pending_encrypted_messages.contains_key(&id("bob")));
+}
+
+/// `false` is an answer, not an error: the id is well formed and this device
+/// holds nothing for it. Something that is not an id at all is the caller's
+/// mistake and says so.
+#[test]
+fn cancelling_an_unknown_message_holds_nothing() {
+    let mut protocol = OfflineProtocol::new(create_test_config()).unwrap();
+    let never_sent = MessageId::new();
+    assert!(!protocol
+        .cancel_outgoing_message(&never_sent.as_str())
+        .unwrap());
+    assert!(matches!(
+        protocol.cancel_outgoing_message("not a message id"),
+        Err(Error::InvalidArgument(_))
+    ));
+}
+
 /// `OutboxEntry::app_send` is on the entry from its first write to storage,
 /// on both creation paths: a deferred send (`ensure_outbox_entry`) and an
 /// accepted one (`mark_message_sent`). Entries are not re-persisted on later

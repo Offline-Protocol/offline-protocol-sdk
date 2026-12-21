@@ -33,6 +33,8 @@ enum FlutterEngineChannel {
             return try ProtocolEngineHostBridge.cancelConnectionRequest(host: host, env: env, arguments: arguments)
         case "cancelFileTransfer":
             return try ProtocolEngineHostBridge.cancelFileTransfer(host: host, env: env, arguments: arguments)
+        case "cancelOutgoingMessage":
+            return try ProtocolEngineHostBridge.cancelOutgoingMessage(host: host, env: env, arguments: arguments)
         case "checkInternetPresence":
             return try ProtocolEngineHostBridge.checkInternetPresence(host: host, env: env, arguments: arguments)
         case "clearServiceTopic":

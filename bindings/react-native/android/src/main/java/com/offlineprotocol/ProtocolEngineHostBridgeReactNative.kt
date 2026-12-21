@@ -86,6 +86,12 @@ fun cancelFileTransfer(module: OfflineProtocolModule, fileId: String, promise: P
     }
 }
 
+fun cancelOutgoingMessage(module: OfflineProtocolModule, messageId: String, promise: Promise) {
+    run(module, promise, "ERROR_CANCEL_MESSAGE", "Protocol not initialized") { host, context ->
+        ProtocolEngineHostBridge.cancelOutgoingMessage(host, context, mapOf("messageId" to messageId))
+    }
+}
+
 fun checkInternetPresence(module: OfflineProtocolModule, userId: String, options: ReadableMap, promise: Promise) {
     run(module, promise, "ERROR_INTERNET", "Failed to query presence: Internet transport not initialized", mapProtocolErrors = true) { host, context ->
         ProtocolEngineHostBridge.checkInternetPresence(host, context, mapOf("userId" to userId, "options" to BridgeResults.readableMapToArgumentMap(options)))
