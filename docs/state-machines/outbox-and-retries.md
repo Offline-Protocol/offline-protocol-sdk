@@ -6,13 +6,15 @@ application hands it over until it reaches a terminal state.
 ## Invariants
 
 **S1. Every message with acknowledgement enabled reaches exactly one terminal
-state**: delivered, or failed. There is no third outcome and no indefinite
-pending state. Settling a message retires it from everything that could send
+state**: delivered, failed, or cancelled by the application. There is no other
+outcome and no indefinite pending state. Settling a message retires it from everything that could send
 it again, so no retry, flush or acknowledgement timeout reports it a second
 time. See [Giving a message up](#giving-a-message-up). One exception: a direct
 message the relay has pushed settles with no event when its redelivery window
 closes, because the push may have delivered it. Its last event is the
-`MessageSent` the push produced. See [Parking](#parking).
+`MessageSent` the push produced. See [Parking](#parking). A cancel emits no
+event either: the call's result is the answer. It is the one state a delivery
+can still follow. See [Cancelling a message](#cancelling-a-message).
 
 **S2. Expiry is terminal, including across restarts.** A restart may refresh a
 relative delivery window, but an absolute cap bounds the total lifetime, or an
@@ -67,8 +69,14 @@ stateDiagram-v2
     Queued --> Failed: evicted for a lighter recipient
     Parked --> Failed: evicted for a lighter recipient
 
+    Queued --> Cancelled: application cancels
+    Pending --> Cancelled: application cancels
+    Parked --> Cancelled: application cancels
+    Cancelled --> Delivered: ACK for a copy that had already left
+
     Delivered --> [*]
     Failed --> [*]
+    Cancelled --> [*]
 ```
 
 **Lifetime expiry cannot settle an entry that has a live pending
@@ -144,6 +152,27 @@ reported a terminal failure on every retry, indefinitely, for ids it had already
 settled. An id left in the acknowledgement tracker fails differently: its
 timeout reports it failed a second time, and an acknowledgement arriving first
 reports it delivered after it was reported failed.
+
+### Cancelling a message
+
+**After `cancel_outgoing_message` returns true, nothing on this device sends
+the message again.** It takes the same three-way teardown, and two more places
+are cleared with it: the queue of messages waiting for a session, whose record
+is plaintext, and every transport's own send queue (`Transport::withdraw`). The
+transport queue counts because an accepted frame can wait there for minutes on
+a busy link, and one left behind was sent after the application had been told
+it was taken back. A frame the platform has already taken is past recall.
+
+**A cancelled message that arrives anyway is still reported.** A copy may have
+left before the cancel, and the teardown removes both records an
+acknowledgement is matched to, so the engine keeps a short one (recipient,
+first send time, last carrier, never content) and emits `message_delivered`
+from it, once. The acknowledgement must come from the recipient, the same rule
+as any other. The record is in memory and holds the last 256 cancels, so a
+delivery acknowledged later than that, or after a restart, is not reported.
+
+A connection request or answer and a file chunk are refused: each has state
+that this teardown would leave behind, and a call of its own that settles it.
 
 ## Timing
 

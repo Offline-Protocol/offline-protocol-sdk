@@ -9,7 +9,7 @@ and a classification in ``dispatch.py``.
 
 from __future__ import annotations
 
-UDL_SHA256 = "718b46d19286e9a422d699a4013fbd07838c274d63d065cb23fcc91cff4f3b98"
+UDL_SHA256 = "6c46896e64b8fe24a87f4b80bba6d121962e98143b09840367c2394dc9f6c3d5"
 
 TABLE = {'callbacks': ('MlsStorageProvider',
                'ProtocolStateStorageProvider',

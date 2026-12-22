@@ -68,6 +68,15 @@ def test_session_methods_are_not_declarations():
         assert group <= EXPOSED
 
 
+def test_id_results_are_identifiers():
+    # The router records what these return as the caller's. A method that
+    # returns anything else is ignored by it, and does not belong here.
+    for name in ID_RESULTS:
+        obj, declaration = dispatch.resolve(name)
+        _, result = TABLE["methods"][obj][declaration]
+        assert result in ("string", "sequence<string>"), (name, result)
+
+
 def test_run_loop_and_drain_are_never_on_the_wire():
     for name in ("process", "receive_message", "start", "stop", "pause", "resume", "constructor"):
         assert name in PLATFORM

@@ -27296,6 +27296,142 @@ fn cancelling_an_unknown_message_holds_nothing() {
     ));
 }
 
+/// Alice with an accepting internet carrier and every event she emits.
+fn protocol_sending_over_internet() -> (OfflineProtocol, Arc<Mutex<Vec<Event>>>) {
+    let mut protocol = OfflineProtocol::new(create_test_config()).unwrap();
+    let transport = MockTransport::new(TransportType::Internet);
+    transport.start().unwrap();
+    protocol
+        .transport_manager_mut()
+        .add_transport(TransportType::Internet, Box::new(transport));
+    protocol.start().unwrap();
+    let events: Arc<Mutex<Vec<Event>>> = Arc::new(Mutex::new(Vec::new()));
+    let handle = Arc::clone(&events);
+    protocol.on_event(move |event| handle.lock().unwrap().push(event));
+    (protocol, events)
+}
+
+fn send_to_bob(protocol: &mut OfflineProtocol, content: &str) -> MessageId {
+    protocol
+        .send_message("bob", content, None::<MessagePriority>, None::<String>)
+        .unwrap()
+}
+
+/// A copy that left before the cancel can still be delivered, and the
+/// application is told, once. Before, the cancel had removed both records the
+/// acknowledgement is matched to, so it was dropped and the sender showed a
+/// message as taken back that its recipient had read.
+#[test]
+fn a_cancelled_message_that_was_already_on_its_way_still_reports_its_delivery() {
+    let (mut protocol, events) = protocol_sending_over_internet();
+    let sent = send_to_bob(&mut protocol, "take this back");
+    assert!(protocol.ack_manager.is_waiting_for_ack(&sent));
+
+    assert!(protocol.cancel_outgoing_message(&sent.as_str()).unwrap());
+    assert!(!protocol.ack_manager.is_waiting_for_ack(&sent));
+    assert!(delivered_ids(&events.lock().unwrap()).is_empty());
+
+    protocol.handle_ack_message(&delivery_ack_frame("mallory", "user123", &sent));
+    assert!(
+        delivered_ids(&events.lock().unwrap()).is_empty(),
+        "only the recipient can say it arrived"
+    );
+
+    protocol.handle_ack_message(&ack_from_bob(&sent));
+    protocol.handle_ack_message(&ack_from_bob(&sent));
+    assert_eq!(delivered_ids(&events.lock().unwrap()), vec![sent.as_str()]);
+}
+
+/// The record a late acknowledgement needs is bounded: the oldest cancel is
+/// forgotten first, and the newest is always reported.
+#[test]
+fn only_the_most_recent_cancels_are_remembered() {
+    let (mut protocol, events) = protocol_sending_over_internet();
+    let ids: Vec<MessageId> = (0..=crate::constants::MAX_CANCELLED_MESSAGES)
+        .map(|n| {
+            let sent = send_to_bob(&mut protocol, &format!("message {n}"));
+            assert!(protocol.cancel_outgoing_message(&sent.as_str()).unwrap());
+            sent
+        })
+        .collect();
+    assert_eq!(
+        protocol.cancelled_messages.len(),
+        crate::constants::MAX_CANCELLED_MESSAGES
+    );
+
+    let (oldest, newest) = (&ids[0], &ids[ids.len() - 1]);
+    protocol.handle_ack_message(&ack_from_bob(oldest));
+    protocol.handle_ack_message(&ack_from_bob(newest));
+    assert_eq!(
+        delivered_ids(&events.lock().unwrap()),
+        vec![newest.as_str()]
+    );
+}
+
+/// A transport holds an accepted frame in its own queue until the platform
+/// takes it, for minutes on a busy link. A cancel that left it there was
+/// followed by the send it had just ruled out.
+#[test]
+fn a_cancelled_message_leaves_the_transport_queue_and_its_neighbour_stays() {
+    use offline_protocol_transport::ble::{BleTransport, PeerDevice};
+    let mut protocol = OfflineProtocol::new(create_test_config()).unwrap();
+    let ble = BleTransport::new("user123");
+    ble.start().unwrap();
+    ble.on_peer_discovered(PeerDevice {
+        device_id: "bob".to_string(),
+        address: "aa".to_string(),
+        rssi: -50,
+        last_seen: offline_protocol_core::time::SystemTime::now(),
+        connected: true,
+    });
+    protocol
+        .transport_manager_mut()
+        .add_transport(TransportType::BLE, Box::new(ble));
+    protocol.start().unwrap();
+    let cancelled = send_to_bob(&mut protocol, "take this back");
+    let kept = send_to_bob(&mut protocol, "keep this");
+    let queued = protocol.transport_manager.queued_message_ids();
+    assert!(queued.contains(&cancelled.as_str()) && queued.contains(&kept.as_str()));
+
+    assert!(protocol
+        .cancel_outgoing_message(&cancelled.as_str())
+        .unwrap());
+
+    let queued = protocol.transport_manager.queued_message_ids();
+    assert!(!queued.contains(&cancelled.as_str()));
+    assert!(queued.contains(&kept.as_str()));
+}
+
+/// A connection request and a file chunk have state of their own and a call
+/// that settles it. Taking only the frame out would strand that state, so
+/// both are refused and left as they were.
+#[test]
+fn a_connection_request_and_a_file_chunk_are_refused_and_left_alone() {
+    let (mut protocol, _events) = protocol_sending_over_internet();
+    let request = protocol
+        .send_connection_request("bob", "Alice", None, None)
+        .unwrap();
+    assert!(matches!(
+        protocol.cancel_outgoing_message(&request.as_str()),
+        Err(Error::InvalidArgument(_))
+    ));
+    assert!(protocol.outbox.contains_key(&request));
+    assert!(protocol
+        .pending_connection_requests
+        .contains_key(&request.as_str()));
+
+    let mut chunk = ack_from_bob(&request);
+    chunk.content_type = ContentType::FileChunk;
+    chunk.requires_ack = true;
+    protocol.ensure_outbox_entry(&chunk);
+    assert!(protocol.media_outbox.contains_key(&chunk.id));
+    assert!(matches!(
+        protocol.cancel_outgoing_message(&chunk.id.as_str()),
+        Err(Error::InvalidArgument(_))
+    ));
+    assert!(protocol.media_outbox.contains_key(&chunk.id));
+}
+
 /// `OutboxEntry::app_send` is on the entry from its first write to storage,
 /// on both creation paths: a deferred send (`ensure_outbox_entry`) and an
 /// accepted one (`mark_message_sent`). Entries are not re-persisted on later

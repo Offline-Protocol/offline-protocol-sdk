@@ -2,12 +2,12 @@
 
 use super::custody::CUSTODY_META_KEY;
 use super::{
-    base64_encode, internal_prefixes, lifetime_expired, lock_shared_state, CoalescedAcks,
-    ConnectionAcceptedPayload, ConnectionRequestPayload, KeyPackagePayload, MediaSendOptions,
-    MediaTransferDescriptor, OfflineProtocol, OutboundMediaTransfer, OutboundSendPreparation,
-    OutboxEntry, OutboxReseal, PendingConnectionRequest, PendingMessage, PendingProvenance,
-    PresencePayload, ProtocolState, ReadReceiptPayload, RichPayloadV1, RichSendExtras,
-    SendMessageOptions, TypingIndicatorPayload, WelcomeDeliveryState,
+    base64_encode, internal_prefixes, lifetime_expired, lock_shared_state, CancelledMessage,
+    CoalescedAcks, ConnectionAcceptedPayload, ConnectionRequestPayload, KeyPackagePayload,
+    MediaSendOptions, MediaTransferDescriptor, OfflineProtocol, OutboundMediaTransfer,
+    OutboundSendPreparation, OutboxEntry, OutboxReseal, PendingConnectionRequest, PendingMessage,
+    PendingProvenance, PresencePayload, ProtocolState, ReadReceiptPayload, RichPayloadV1,
+    RichSendExtras, SendMessageOptions, TypingIndicatorPayload, WelcomeDeliveryState,
     MAX_CONNECTION_REQUEST_METADATA_BYTES, MAX_INITIAL_MESSAGE_BYTES, MAX_KEY_PACKAGE_SENT_TO,
     MAX_MESSAGE_CONTENT_BYTES, MAX_PENDING_CONNECTION_REQUESTS, MAX_PENDING_EXPIRIES_PER_PASS,
     MAX_PENDING_MESSAGES_GLOBAL, MAX_PENDING_MESSAGES_PER_PEER, MAX_PENDING_MESSAGE_BYTES_GLOBAL,
@@ -22,8 +22,8 @@ use super::{
 use super::{classify_transport_send_error, send_failure_token};
 use crate::constants::{
     ACK_COALESCE_MAX, ACK_COALESCE_WINDOW, ACK_FOR_KEY, ACK_HOP_COUNT_KEY, ACK_MORE_KEY,
-    ACK_STATUS_KEY, ACK_STATUS_UNDECRYPTABLE, ACK_TRANSPORT_KEY, MAX_FORWARD_COUNT,
-    MAX_OUTBOX_ENTRIES, MESH_COPY_ANSWER_WINDOW,
+    ACK_STATUS_KEY, ACK_STATUS_UNDECRYPTABLE, ACK_TRANSPORT_KEY, MAX_CANCELLED_MESSAGES,
+    MAX_FORWARD_COUNT, MAX_OUTBOX_ENTRIES, MESH_COPY_ANSWER_WINDOW,
 };
 use crate::events::{DecryptionFailureCode, Event, PresenceStatus};
 use crate::file_transfer::{FileChunk, OutboundTransferState};
@@ -3822,18 +3822,26 @@ impl OfflineProtocol {
     /// was still holding it.
     ///
     /// Invariant: after `true`, no copy of the message remains on this
-    /// device that anything would send, in memory or in storage. It is taken
-    /// out of the outbox, the retry queue and the pending-ACK tracker
-    /// together (one without the others resurrects it), and out of the queue
-    /// of messages waiting for a session, which holds plaintext.
+    /// device that the engine or a transport would send, in memory or in
+    /// storage. It is taken out of the outbox, the retry queue and the
+    /// pending-ACK tracker together (one without the others resurrects it),
+    /// out of the queue of messages waiting for a session, which holds
+    /// plaintext, and out of the queue of every transport, where an accepted
+    /// frame can wait for minutes on a busy link.
     ///
-    /// What it cannot do is recall a copy that has already left: one a relay
-    /// holds in the recipient's mailbox, one another device is carrying
-    /// across the mesh, or one the recipient has received and not yet
-    /// acknowledged. Such a copy can still be delivered, and its
-    /// acknowledgement still reports the delivery, because that is what
-    /// happened. `false` means this device holds nothing for the id: it was
-    /// delivered, it already expired, or it was never this device's.
+    /// What it cannot do is recall a copy that has already left: one the
+    /// platform has taken to write, one a relay holds in the recipient's
+    /// mailbox, one another device is carrying across the mesh, or one the
+    /// recipient has received and not yet acknowledged. Such a copy can still
+    /// be delivered, and its acknowledgement still reports the delivery,
+    /// because that is what happened. That holds for the most recent
+    /// [`MAX_CANCELLED_MESSAGES`] cancels, and not across a restart. `false`
+    /// means this device holds nothing for the id: it was delivered, it
+    /// already expired, or it was never this device's.
+    ///
+    /// Refused for a connection request or answer and for a file chunk: each
+    /// has state of its own that this would leave behind, and a call of its
+    /// own that settles it.
     ///
     /// No event is emitted: the application asked, and has its answer. A
     /// group send that went to each member separately returned one id per
@@ -3842,14 +3850,60 @@ impl OfflineProtocol {
     pub fn cancel_outgoing_message(&mut self, message_id: &str) -> Result<bool> {
         let id = MessageId::from_str(message_id)
             .map_err(|_| Error::InvalidArgument(format!("not a message id: {message_id}")))?;
-        let mut held = self.forget_outbound_message(&id).is_some();
+        if self.media_outbox.contains_key(&id) {
+            return Err(Error::InvalidArgument(
+                "a file transfer is cancelled with cancel_file_transfer".to_string(),
+            ));
+        }
+        if self
+            .outbox
+            .get(&id)
+            .is_some_and(|entry| Self::is_connection_frame(&entry.message))
+        {
+            return Err(Error::InvalidArgument(
+                "a connection request is withdrawn with cancel_connection_request".to_string(),
+            ));
+        }
+        let mut held = false;
+        if let Some(entry) = self.forget_outbound_message(&id) {
+            self.mesh_resend_generations.remove(&id);
+            self.remember_cancelled_message(entry);
+            held = true;
+        }
         if self.cancel_pending_session_message(&id) {
             held = true;
         }
         if held {
-            info!(message_id = %message_id, "Outgoing message cancelled");
+            self.transport_manager.withdraw(&id.as_str());
+            info!(message_id = %id, "Outgoing message cancelled");
         }
         Ok(held)
+    }
+
+    /// A connection request, or an answer to or withdrawal of one.
+    fn is_connection_frame(message: &Message) -> bool {
+        [
+            internal_prefixes::CONN_REQUEST,
+            internal_prefixes::CONN_ACCEPT,
+            internal_prefixes::CONN_REJECT,
+            internal_prefixes::CONN_CANCEL,
+        ]
+        .iter()
+        .any(|prefix| message.content.starts_with(prefix))
+    }
+
+    /// Keeps what a late acknowledgement needs to be reported.
+    fn remember_cancelled_message(&mut self, entry: OutboxEntry) {
+        if self.cancelled_messages.len() >= MAX_CANCELLED_MESSAGES {
+            self.cancelled_messages.pop_front();
+        }
+        self.cancelled_messages.push_back(CancelledMessage {
+            recipient: entry.message.recipient.as_str().to_string(),
+            message_id: entry.message.id,
+            first_sent_at: entry.first_sent_at,
+            last_transport: entry.last_transport,
+            app_send: entry.app_send,
+        });
     }
 
     /// Takes `message_id` out of the queue of messages waiting for a
@@ -6661,7 +6715,7 @@ impl OfflineProtocol {
                             self.flush_outbox_for_peer_via(&recipient, redrive_via);
                         }
                     }
-                } else {
+                } else if !self.settle_cancelled_message(&message_id, message) {
                     // No pending ACK. Ordinarily that means a duplicate answer
                     // or one arriving after the message already settled, but a
                     // parked DM has none either, nor does one the mesh carried
@@ -6719,23 +6773,29 @@ impl OfflineProtocol {
     /// and does not buy.
     ///
     /// Both outboxes are consulted because both hold ack-bearing sends: plain
-    /// DMs and control frames in `outbox`, media chunks in `media_outbox`.
+    /// DMs and control frames in `outbox`, media chunks in `media_outbox`. A
+    /// cancelled message is in neither and still reports a late delivery, so
+    /// its record is judged by the same rule.
     ///
-    /// Answers `true` when neither holds the id, which is the ordinary shape of
+    /// Answers `true` when none of them holds the id, which is the ordinary shape of
     /// a duplicate answer arriving after the message already settled — there is
     /// no record left to judge against, and inventing a verdict would start
     /// dropping the answers this device has always accepted. The fail-open is
     /// not reachable by an attacker: it needs our own outbox entry to be gone,
     /// which nothing a peer sends can arrange.
     fn ack_is_from_the_message_recipient(&self, message_id: &MessageId, ack: &Message) -> bool {
-        let Some(entry) = self
+        let recipient = self
             .outbox
             .get(message_id)
             .or_else(|| self.media_outbox.get(message_id))
-        else {
-            return true;
-        };
-        ack.sender.as_str() == entry.message.recipient.as_str()
+            .map(|entry| entry.message.recipient.as_str())
+            .or_else(|| {
+                self.cancelled_messages
+                    .iter()
+                    .find(|cancelled| cancelled.message_id == *message_id)
+                    .map(|cancelled| cancelled.recipient.as_str())
+            });
+        recipient.is_none_or(|recipient| ack.sender.as_str() == recipient)
     }
 
     /// Settles a DM whose acknowledgement arrived with no pending ACK to match
@@ -6794,10 +6854,80 @@ impl OfflineProtocol {
             return;
         };
         let recipient = entry.message.recipient.as_str().to_string();
-        let app_send = entry.app_send;
+        let (app_send, first_sent_at) = (entry.app_send, entry.first_sent_at);
 
+        debug!(
+            message_id = %message_id,
+            recipient = %recipient,
+            "DM with no pending acknowledgement was delivered; settling from its acknowledgement"
+        );
+
+        self.retry_queue.remove(&message_id.as_str());
+        let last_transport = self
+            .remove_outbox_entry(message_id)
+            .and_then(|entry| entry.last_transport);
+        self.report_late_delivery(
+            message_id,
+            ack,
+            &recipient,
+            first_sent_at,
+            last_transport,
+            app_send,
+        );
+    }
+
+    /// Reports the delivery of a message the application cancelled, when a
+    /// copy had already left and its recipient acknowledges it. Returns
+    /// whether `message_id` was one.
+    ///
+    /// Invariant: an application told its message was cancelled is told if the
+    /// recipient got it anyway. Without this the acknowledgement found neither
+    /// a pending ACK nor an outbox entry and was dropped, so the sender showed
+    /// a message as taken back that the recipient had read.
+    ///
+    /// Reported once: the record goes with the report. Two limits, both in
+    /// memory: the last [`MAX_CANCELLED_MESSAGES`] cancels are remembered, and
+    /// none across a restart.
+    fn settle_cancelled_message(&mut self, message_id: &MessageId, ack: &Message) -> bool {
+        let Some(index) = self
+            .cancelled_messages
+            .iter()
+            .position(|cancelled| cancelled.message_id == *message_id)
+        else {
+            return false;
+        };
+        let Some(cancelled) = self.cancelled_messages.remove(index) else {
+            return false;
+        };
+        debug!(
+            message_id = %message_id,
+            "A copy that left before the cancel was delivered; reporting it"
+        );
+        self.report_late_delivery(
+            message_id,
+            ack,
+            &cancelled.recipient,
+            cancelled.first_sent_at,
+            cancelled.last_transport,
+            cancelled.app_send,
+        );
+        true
+    }
+
+    /// Emits `message_delivered` for a message with no pending ACK, then lets
+    /// the recipient's other waiting messages go. The caller has already taken
+    /// the message out of wherever it was held.
+    fn report_late_delivery(
+        &mut self,
+        message_id: &MessageId,
+        ack: &Message,
+        recipient: &str,
+        first_sent_at: DateTime<Utc>,
+        last_transport: Option<TransportType>,
+        app_send: bool,
+    ) {
         let latency = Utc::now()
-            .signed_duration_since(entry.first_sent_at)
+            .signed_duration_since(first_sent_at)
             .num_milliseconds()
             .max(0) as u64;
         let hop_count = ack
@@ -6810,25 +6940,14 @@ impl OfflineProtocol {
             .get(ACK_TRANSPORT_KEY)
             .map(|label| Self::transport_from_label(label))
             .unwrap_or(TransportType::BLE);
-
-        debug!(
-            message_id = %message_id,
-            recipient = %recipient,
-            latency_ms = latency,
-            "DM with no pending acknowledgement was delivered; settling from its acknowledgement"
-        );
-
-        self.retry_queue.remove(&message_id.as_str());
-        let redrive_via = self.remove_outbox_entry(message_id).and_then(|entry| {
-            // Same reasoning as the pending-ACK path: our own record of where
-            // the delivered send went, never the peer-supplied label, and only
-            // while that carrier is still up. The park counter stays for the
-            // flush to reset, so a re-drive that fails everywhere restores it.
-            entry.last_transport.filter(|t| {
-                self.transport_manager
-                    .get_available_transports()
-                    .contains_key(t)
-            })
+        // Same reasoning as the pending-ACK path: our own record of where the
+        // delivered send went, never the peer-supplied label, and only while
+        // that carrier is still up. The park counter stays for the flush to
+        // reset, so a re-drive that fails everywhere restores it.
+        let redrive_via = last_transport.filter(|t| {
+            self.transport_manager
+                .get_available_transports()
+                .contains_key(t)
         });
         if let Ok(state) = lock_shared_state(&self.shared_state) {
             // Reported to telemetry only for the app's own messages, as on
@@ -6853,11 +6972,11 @@ impl OfflineProtocol {
         //
         // Noted before scheduling: the siblings it brings forward must not fall back
         // to the age floor on their first failed attempt.
-        self.note_receipt_from(&recipient);
-        if self.dm_unreachable_parks.contains_key(&recipient) {
-            self.flush_outbox_for_peer_via(&recipient, redrive_via);
+        self.note_receipt_from(recipient);
+        if self.dm_unreachable_parks.contains_key(recipient) {
+            self.flush_outbox_for_peer_via(recipient, redrive_via);
         } else {
-            self.schedule_waiting_after_receipt(&recipient);
+            self.schedule_waiting_after_receipt(recipient);
         }
     }
 

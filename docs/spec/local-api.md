@@ -342,7 +342,7 @@ methods a client may call before `hello`.
 | `accept_connection_request` | `recipient`, `accepter_name`, `key_package b64?` | string (message id) |
 | `reject_connection_request` | `recipient` | string (message id) |
 | `cancel_connection_request` | `recipient` | string (message id) |
-| `cancel_outgoing_message` | `message_id` | boolean (whether this device still held it) |
+| `cancel_outgoing_message` | `message_id` | boolean (whether this device still held it). Refused for a message the server handed to another application |
 
 ### Engine: media and files
 
@@ -982,7 +982,9 @@ its subscribers only to the owner. A subscription id is a capability in the
 same way: `services.unsubscribe_service` and
 `services.resync_service_subscription` for a subscription the server handed
 to another application are refused, and `services.service_subscriptions`
-lists only the caller's own. The engine has no owner on a registration and no way to enumerate
+lists only the caller's own. So is a message id: `cancel_outgoing_message`
+for one the server handed to another application is refused, and one it has
+no record of is left to the engine. The engine has no owner on a registration and no way to enumerate
 them, so the server's registry is a shadow of the engine's, rebuilt from
 the clients' calls, and empty after a restart until they register again. An
 application that registers a service id another application already holds is

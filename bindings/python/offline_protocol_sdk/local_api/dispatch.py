@@ -381,7 +381,6 @@ ID_RESULTS: frozenset[str] = frozenset(
         "accept_connection_request",
         "reject_connection_request",
         "cancel_connection_request",
-        "cancel_outgoing_message",
         "send_media",
         "send_media_rich",
         "send_file",
@@ -588,8 +587,15 @@ class Dispatcher:
             if isinstance(space_id, str):
                 self._policy.check_space(app_id, space_id)
             return self._data, declaration, args, result_type
-        # OfflineProtocol: the two stamped methods and their rich twins.
+        # OfflineProtocol: a message id is its sender's, then the two stamped
+        # methods and their rich twins.
         assert app_id is not None
+        if method == "cancel_outgoing_message":
+            holder = self._router.identifier_owner(args["message_id"])
+            if holder is not None and holder != app_id:
+                raise taxonomy_error(
+                    "PermissionDenied", "the message belongs to another application"
+                )
         if method == "send_message":
             options = generated.SendMessageOptions(
                 priority=args["priority"], reply_to_msg=args["reply_to_msg"], app_label=app_id

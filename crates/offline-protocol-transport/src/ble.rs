@@ -1136,6 +1136,16 @@ impl Transport for BleTransport {
             .collect()
     }
 
+    /// Fragments already cut from a frame are not dropped: the peer holds the
+    /// start of it, and it finishes.
+    fn withdraw(&self, message_id: &str) -> bool {
+        let withdrawn = self.send_queue.lock_or_recover().withdraw(message_id);
+        if withdrawn {
+            self.update_queue_metric();
+        }
+        withdrawn
+    }
+
     /// Queues `message` for a specific connected peer.
     ///
     /// Identical to [`Transport::send`] except that the queue key — which is
