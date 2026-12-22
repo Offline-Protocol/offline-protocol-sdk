@@ -27,7 +27,10 @@ Questions about a release, or about upgrading to one? Ask in the
   key never crosses the API in the clear. The blob is the identity and
   nothing else: each 1:1 session is rebuilt when either side next writes,
   and a group is rejoined by an admin removing the address and adding it
-  again. An import only fills an empty store and never replaces a key. One
+  again. A personal space is rejoined the same way: unlink the address on
+  another linked device, then link with a code. An import only fills an empty
+  store and never replaces a key, and an iPhone that ran the application
+  before is not empty until it is wiped, because iOS keeps the Keychain. One
   identity runs on one device, so erase the old one once the new one has
   started. The wrapping key is key material, not a passphrase
   ([ADR 0044](docs/adr/0044-an-identity-moves-it-is-never-copied.md),

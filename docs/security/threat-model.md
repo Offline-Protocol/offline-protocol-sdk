@@ -1730,7 +1730,10 @@ falls to an offline search of the blob. Where the blob is kept decides who
 can try: a blob in a cloud backup is available to the backup provider and to
 anyone who compromises the account. An import never replaces an identity
 that a store already holds, so a blob cannot be used to swap the key under a
-running install.
+running install. The engine scrubs the copy of the wrapping key it works
+from. It cannot scrub the caller's copy, nor the base64 string that carries
+the key across the React Native and Flutter bridges, so a reader of the
+application's memory during a move may find it there.
 
 **Seeing it happen:** not yet. A second device answering as an address tears
 down sessions the first builds, which a user experiences as unreliable

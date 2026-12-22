@@ -3583,12 +3583,15 @@ export class OfflineProtocol {
    * An import only fills an empty store. If this device already holds a
    * different identity, `initializeMlsWithSecureStorage()` rejects and nothing
    * is written: it never replaces a key and never falls back to a new one.
-   * Erase first with `wipeAllPersistedState()`; a fresh install is already
-   * empty.
+   * Erase first with `wipeAllPersistedState()`. A fresh install is empty on
+   * Android, but iOS keeps the Keychain when an application is deleted, so a
+   * phone that ran this application before still holds its old identity.
    *
    * The device starts with the address and nothing else. Each 1:1 session is
    * rebuilt when either side next writes, and a group is rejoined by an admin
-   * removing the address and adding it again.
+   * removing the address and adding it again. The personal space is a group
+   * too: unlink this address on another linked device (`unlinkDevice`), then
+   * link this one with a new code.
    *
    * @param blob - The sealed identity from `exportIdentity`
    * @param wrappingKey - The 32 bytes it was sealed under

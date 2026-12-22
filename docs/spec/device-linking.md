@@ -323,7 +323,10 @@ Every other sender in the roster is refused as `already_linked`:
   the member would remove a device that works and readmit it on a key
   package it has already deleted. A dead member admitted elsewhere is
   replaced by a newer code from the device that admitted it, or removed with
-  `unlink_device` from any device.
+  `unlink_device` from any device. The device that created the space was
+  admitted by nobody, so its member is only ever replaced by that removal,
+  which is what a creator whose identity moved to another install needs
+  ([ADR 0044](../adr/0044-an-identity-moves-it-is-never-copied.md)).
 - **Admitted here on a request no earlier than this one.** That is a request
   delivered late, after a later one linked the device, with the same
   consequence.
