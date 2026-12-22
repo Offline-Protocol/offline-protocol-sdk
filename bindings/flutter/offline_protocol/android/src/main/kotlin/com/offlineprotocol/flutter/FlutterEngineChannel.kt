@@ -198,6 +198,7 @@ object FlutterEngineChannel {
         "serviceSubscriptions" -> EngineMethodHandlers.serviceSubscriptions(host, env, arguments)
         "setBatteryLevel" -> EngineMethodHandlers.setBatteryLevel(host, env, arguments)
         "setBatteryState" -> EngineMethodHandlers.setBatteryState(host, env, arguments)
+        "setBleVisibility" -> EngineMethodHandlers.setBleVisibility(host, env, arguments)
         "setDeviceName" -> EngineMethodHandlers.setDeviceName(host, env, arguments)
         "setRelayPriority" -> EngineMethodHandlers.setRelayPriority(host, env, arguments)
         "setServiceSubscriptionPolicy" -> EngineMethodHandlers.setServiceSubscriptionPolicy(host, env, arguments)

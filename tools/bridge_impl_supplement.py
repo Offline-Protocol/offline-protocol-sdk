@@ -127,6 +127,12 @@ _m("finalizeFile", """
         return null
 """)
 
+_m("setBleVisibility", """
+        val map = mapFromAny(arguments)
+        host.setBleVisibility(requireString(map, "visibility"))
+        return null
+""")
+
 _m("setBatteryLevel", """
         val map = mapFromAny(arguments)
         val level = requireInt(map, "level").coerceIn(Limits.MIN_BATTERY, Limits.MAX_BATTERY).toUByte()

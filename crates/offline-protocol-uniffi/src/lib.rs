@@ -25817,6 +25817,74 @@ mod tests {
         );
     }
 
+    /// A hidden iPhone stops advertising and still publishes its identity.
+    ///
+    /// The hello a central writes is that identity, and it is computed only
+    /// on the way to publishing the GATT service. A hidden device cannot be
+    /// dialled back, so a gate that returned before `setupGattServer` left
+    /// every link a hidden phone opened without a name, and messages to it
+    /// waiting for a dial that never completes. Nothing on a build machine
+    /// has a radio to show that, so this holds the shape.
+    #[test]
+    fn react_native_a_hidden_device_still_publishes_its_identity() {
+        let swift = rn_source_code_only("ios/BleManager.swift");
+        assert_eq!(
+            swift.matches("peripheral.startAdvertising(").count(),
+            1,
+            "BleManager.swift must start advertising in one place, behind the visibility gate"
+        );
+        let body = rn_swift_body(&swift, "private func startAdvertising(reason: String");
+        let gate = body
+            .find("if advertisingHidden {")
+            .expect("startAdvertising must check the visibility mode");
+        let end = body
+            .find("if isAdvertising {")
+            .expect("startAdvertising must keep its already-running guard");
+        let advertise = body
+            .find("peripheral.startAdvertising(")
+            .expect("startAdvertising must reach the platform");
+        assert!(gate < end && end < advertise, "the gate must come first");
+        let hidden = &body[gate..end];
+        assert!(
+            hidden.contains("if !setupGattServer() { scheduleAdvertisingRestart("),
+            "a hidden device must still publish its service and identity, and retry until \
+             the identity exists"
+        );
+        assert!(
+            hidden.ends_with("return } "),
+            "the hidden branch must return before anything advertises"
+        );
+
+        // Every manager is built in the current mode, never told afterwards.
+        for (file, constructions) in [
+            ("ios/OfflineProtocolModule.swift", 2),
+            ("ios/ProtocolEngineHost.swift", 1),
+        ] {
+            let source = rn_source_code_only(file);
+            assert_eq!(
+                source.matches("BleManager( protocol:").count()
+                    + source.matches("BleManager(protocol:").count(),
+                constructions,
+                "{file} builds BleManager in a new place: pass it the visibility mode"
+            );
+            assert_eq!(
+                source
+                    .matches("hidden: ProtocolEngineHost.bleHidden")
+                    .count()
+                    + source.matches("hidden: Self.bleHidden").count(),
+                constructions,
+                "{file} must build every BleManager in the current visibility mode"
+            );
+        }
+        let kotlin =
+            rn_source_code_only("android/src/main/java/com/offlineprotocol/ProtocolEngineHost.kt");
+        assert_eq!(
+            kotlin.matches("hidden = bleHidden,").count(),
+            2,
+            "both BleTransportFacade constructions must take the visibility mode"
+        );
+    }
+
     /// Every `DataValue` kind reaches the three places that enumerate them
     /// by hand.
     ///

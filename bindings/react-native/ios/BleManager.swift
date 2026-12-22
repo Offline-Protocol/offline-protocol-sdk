@@ -380,6 +380,22 @@ public class BleManager: NSObject, TransportManager {
     private var peripheralReady = false
     private var isGattServiceReady = false
     private var pendingAdvertiseAfterServiceReady = false
+    /// Whether the application has asked this device not to be discoverable
+    /// (`setHidden`). Main queue only, like the advertising state above.
+    ///
+    /// Invariant: while this is set, nothing reaches
+    /// `CBPeripheralManager.startAdvertising`. The check is the first thing
+    /// `startAdvertising(reason:)` does, and every path that revives
+    /// advertising ends there (power-on, the deferred start after the GATT
+    /// service registers, a scheduled restart), so no caller has to know the
+    /// mode exists.
+    ///
+    /// Hidden stops the advertisement and nothing else: the GATT service and
+    /// the signed identity are still published. The hello this device writes
+    /// on every link it opens is that identity, and a hidden device cannot be
+    /// dialled back, so without it no peer could name the link and every
+    /// message written to one would wait for a dial that never completes.
+    private var advertisingHidden: Bool
     // Peripheral-role NOTIFY egress (the iOS mirror of Android's
     // PeripheralGattServer.notifyFragment path, PR #120/#121). Lets iOS reply to a
     // peer that connected to US as central — so we hold no `CBPeripheral` for it —
@@ -666,8 +682,12 @@ public class BleManager: NSObject, TransportManager {
     
     // MARK: - Initialization
     
-    public init(protocol protocolInstance: OfflineProtocol, deviceId: String, appId: String) {
+    /// - Parameter hidden: whether this device starts out not discoverable
+    ///   (`setHidden`). Taken here rather than by a call after construction,
+    ///   which would hop to the main queue and could land behind a `start()`.
+    public init(protocol protocolInstance: OfflineProtocol, deviceId: String, appId: String, hidden: Bool = false) {
         self.protocolInstance = protocolInstance
+        self.advertisingHidden = hidden
         self.deviceId = deviceId
         self.appTag = BleAppTag.compute(appId: appId)
         self.meshController = MeshController(selfId: deviceId)
@@ -1583,8 +1603,54 @@ public class BleManager: NSObject, TransportManager {
         }
     }
     
+    /// Hide this device from nearby scanners, or show it again.
+    ///
+    /// Hidden, it does not advertise, so a device that has never met it
+    /// cannot find it or connect to it. It still scans and still dials the
+    /// devices it finds, so it reaches visible peers and relays for the ones
+    /// it is linked to. Links that already exist stay up, and two hidden
+    /// devices never find each other.
+    public func setHidden(_ hidden: Bool) {
+        let apply = { [weak self] in
+            guard let self = self, self.advertisingHidden != hidden else { return }
+            self.advertisingHidden = hidden
+            if hidden {
+                self.pendingAdvertiseRestart?.cancel()
+                self.pendingAdvertiseRestart = nil
+                self.pendingAdvertiseAfterServiceReady = false
+                self.stopAdvertising()
+                self.emitDiagnostic("info", "BLE advertising hidden by the application")
+            } else {
+                self.emitDiagnostic("info", "BLE advertising shown by the application")
+            }
+            // In both directions: hidden, this publishes the service and the
+            // identity if the restart cancelled above was still waiting to.
+            self.startAdvertising(reason: "visibility")
+        }
+        if Thread.isMainThread {
+            apply()
+        } else {
+            DispatchQueue.main.async(execute: apply)
+        }
+    }
+
     private func startAdvertising(reason: String = "manual") {
         guard let peripheral = peripheralManager, peripheral.state == .poweredOn else {
+            return
+        }
+        if advertisingHidden {
+            // State restoration can hand back a peripheral manager that is
+            // already advertising from the previous launch, which
+            // `isAdvertising` knows nothing about. Ask the manager itself.
+            if peripheral.isAdvertising {
+                peripheral.stopAdvertising()
+            }
+            isAdvertising = false
+            // Everything but the advertisement (see `advertisingHidden`). The
+            // retry covers the one refusal, no identity yet, as below.
+            if !setupGattServer() {
+                scheduleAdvertisingRestart(reason: "awaiting_local_address")
+            }
             return
         }
         if isAdvertising {

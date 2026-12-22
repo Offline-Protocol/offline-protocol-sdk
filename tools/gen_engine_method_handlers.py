@@ -360,6 +360,7 @@ BRIDGE_DELEGATE = [
     "sendServiceRequest",
     "sendTypingIndicator",
     "setBatteryLevel",
+    "setBleVisibility",
     "setBatteryState",
     "setDeviceName",
     "setRelayPriority",

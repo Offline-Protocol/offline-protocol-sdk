@@ -73,6 +73,7 @@ import type {
   SubscriptionMode,
   SubscriptionPolicy,
   WebrtcDirectCode,
+  BleVisibility,
 } from './types';
 import { ContentType, MessagePriority } from './types';
 import {
@@ -2560,6 +2561,28 @@ export class OfflineProtocol {
    */
   async getState(): Promise<ProtocolState> {
     return await OfflineProtocolNativeModule.getState();
+  }
+
+  /**
+   * Hides this device from nearby Bluetooth scanners, or shows it again.
+   *
+   * `'hidden'` stops advertising at once, so a device that has never met this
+   * one cannot find it or open a link to it. This device still scans and
+   * still dials the devices it finds, so it reaches every visible peer and
+   * relays for the peers it is linked to. Links that already exist stay up,
+   * and two hidden devices never find each other over Bluetooth.
+   *
+   * It hides the radio, not the account: the peers this device dials still
+   * learn its address, a message it sends through the mesh still names it to
+   * the recipient, and presence on a relay is unaffected.
+   *
+   * May be called before `start()`. The mode holds for the life of the
+   * process, across `stop()`, `start()` and a new instance, until it is set
+   * again or the configuration's `transports.ble.visibility` says otherwise.
+   * Rejects with `ERROR_BLE_VISIBILITY` for any other value.
+   */
+  async setBleVisibility(visibility: BleVisibility): Promise<void> {
+    return await OfflineProtocolNativeModule.setBleVisibility(visibility);
   }
 
   /**

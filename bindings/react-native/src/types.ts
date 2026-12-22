@@ -410,7 +410,29 @@ export interface BleTransportConfig {
    * identify it without connecting. iOS cannot advertise it.
    */
   advertiseNodeHash?: boolean;
+  /**
+   * Whether nearby devices can discover this one over Bluetooth. Default
+   * `'everyone'`. Change it while running with `setBleVisibility`.
+   *
+   * `'hidden'` stops advertising, so a device that has never met this one
+   * cannot find it or open a link to it. This device still scans and still
+   * dials the devices it finds, so it reaches every visible peer, and it
+   * still relays for the peers it is linked to. Links that already exist
+   * stay up. Two hidden devices never find each other over Bluetooth.
+   *
+   * It hides the radio, not the account: the peers this device dials still
+   * learn its address, a message it sends through the mesh still names it
+   * to the recipient, and presence on a relay is unaffected.
+   *
+   * When the key is absent the mode is left as it is, so a device hidden
+   * with `setBleVisibility` stays hidden across `destroy()` and a new
+   * instance in the same process.
+   */
+  visibility?: BleVisibility;
 }
+
+/** Whether nearby devices can discover this one. See `BleTransportConfig.visibility`. */
+export type BleVisibility = 'everyone' | 'hidden';
 
 /**
  * Internet transport configuration

@@ -190,8 +190,32 @@ class BleTransportFacade(
     // changes, so any scanner in range can follow the phone across address
     // rotation, and anyone who knows its address can identify it (R29).
     private val advertiseNodeHash: Boolean = false,
-    private val diagnosticEmitter: ((String, String, Map<String, Any?>) -> Unit)? = null
+    private val diagnosticEmitter: ((String, String, Map<String, Any?>) -> Unit)? = null,
+    // Whether this device starts out not discoverable (`setHidden`).
+    hidden: Boolean = false,
 ) : TransportManager {
+
+    /**
+     * What the application last asked for. The advertiser holds its own copy,
+     * which every advertising call in this file brings into line first, so a
+     * request made while the BLE thread was not running is not lost.
+     */
+    @Volatile
+    private var hidden: Boolean = hidden
+
+    /**
+     * Hide this device from nearby scanners, or show it again.
+     *
+     * Hidden, it does not advertise, so a device that has never met it cannot
+     * find it or connect to it. It still scans and still dials the devices it
+     * finds, so it reaches visible peers and relays for the ones it is linked
+     * to. Links that already exist stay up, and two hidden devices never
+     * find each other.
+     */
+    fun setHidden(hidden: Boolean) {
+        this.hidden = hidden
+        bleHandler.post { leAdvertiser.setHidden(hidden) }
+    }
 
     /**
      * This app's [BleAppTag]: served in our own `APP_TAG` characteristic, and
@@ -1445,7 +1469,7 @@ class BleTransportFacade(
                 "BLE manager running",
                 mapOf(
                     "scanning" to true,
-                    "advertising" to true,
+                    "advertising" to !hidden,
                     "mtu" to MAX_FRAGMENT_SIZE
                 )
             )
@@ -2477,6 +2501,7 @@ class BleTransportFacade(
     // through every caller.
 
     private fun startAdvertising(reason: String = "manual") {
+        leAdvertiser.setHidden(hidden)
         leAdvertiser.start(reason)
     }
 
@@ -2485,6 +2510,7 @@ class BleTransportFacade(
     }
 
     private fun refreshAdvertising(reason: String) {
+        leAdvertiser.setHidden(hidden)
         leAdvertiser.refresh(reason)
     }
 

@@ -48,6 +48,34 @@ class ProtocolEngineHost(
     @Volatile
     var bleAdvertiseNodeHash = false
 
+    companion object {
+        /**
+         * Whether the application has hidden this device from nearby scanners
+         * ([setBleVisibility]). Kept here, not only on the facade, so a facade
+         * built later (`enableTransport`, a restart) starts in the same mode:
+         * a phone that was told to hide must not come back on air because its
+         * Bluetooth manager was rebuilt.
+         *
+         * Process-wide because a React Native reload builds a new module, and
+         * with it a new host, in the same process: held per host, a reload
+         * would silently put a hidden phone back on air.
+         */
+        @Volatile
+        internal var bleHidden = false
+    }
+
+    /**
+     * `everyone` (the default) advertises; `hidden` does not, while still
+     * scanning and dialling. Anything else is refused, so a typo is an error
+     * and not a phone left visible.
+     */
+    fun setBleVisibility(visibility: String) {
+        val hidden = bleVisibilityIsHidden(visibility)
+        bleHidden = hidden
+        bleTransport?.setHidden(hidden)
+        onDiagnostic("info", "BLE visibility set", mapOf("visibility" to visibility))
+    }
+
     // `androidNotification`: the app's wording for the keep-alive
     // notification, or null for the SDK's. Kept from create because the host
     // starts the keep-alive at start(), which takes no config of its own.
@@ -99,6 +127,15 @@ class ProtocolEngineHost(
     ): ProtocolConfig {
         val parsed = ProtocolConfigParser.parse(configJson)
         val config = parsed.coreConfig
+        // Read before anything is built, so a bad value fails the create and a
+        // device configured hidden is never on air first. An absent key
+        // leaves the mode as it is: a device hidden by `setBleVisibility`
+        // stays hidden when the engine is created again, because staying
+        // hidden is the safe way to be wrong.
+        val bleJson = parsed.rawJson.optJSONObject("transports")?.optJSONObject("ble")
+        if (bleJson != null && bleJson.has("visibility")) {
+            bleHidden = bleVisibilityIsHidden(bleJson.optString("visibility"))
+        }
         val proto = OfflineProtocol(config)
         currentConfig = config
         bleAdvertiseNodeHash = parsed.rawJson.optJSONObject("transports")
@@ -131,6 +168,7 @@ class ProtocolEngineHost(
                 config.appLabel,
                 advertiseNodeHash = bleAdvertiseNodeHash,
                 onDiagnostic,
+                hidden = bleHidden,
             ).also { manager ->
                 manager.listener = transportListener(manager)
             }
@@ -370,6 +408,7 @@ class ProtocolEngineHost(
                         currentConfig?.appLabel ?: "",
                         advertiseNodeHash = bleAdvertiseNodeHash,
                         onDiagnostic,
+                        hidden = bleHidden,
                     )
                     onDiagnostic("info", "BLE manager created on demand", emptyMap())
                 }
@@ -850,3 +889,21 @@ class ProtocolEngineHost(
  */
 internal fun stopsBeforeEnable(state: TransportState): Boolean =
     state == TransportState.RUNNING || state == TransportState.STARTING
+
+/** `setBleVisibility`: advertise to every scanner in range. The default. */
+internal const val BLE_VISIBILITY_EVERYONE = "everyone"
+
+/** `setBleVisibility`: do not advertise; keep scanning and dialling. */
+internal const val BLE_VISIBILITY_HIDDEN = "hidden"
+
+/**
+ * Whether a `visibility` value means hidden. Anything but the two known
+ * values is refused, so a typo is an error and not a phone left visible.
+ */
+internal fun bleVisibilityIsHidden(visibility: String): Boolean = when (visibility) {
+    BLE_VISIBILITY_EVERYONE -> false
+    BLE_VISIBILITY_HIDDEN -> true
+    else -> throw IllegalArgumentException(
+        "visibility must be \"$BLE_VISIBILITY_EVERYONE\" or \"$BLE_VISIBILITY_HIDDEN\", got \"$visibility\"",
+    )
+}

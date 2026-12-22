@@ -680,6 +680,12 @@ fun setBatteryLevel(module: OfflineProtocolModule, level: Int, promise: Promise)
     }
 }
 
+fun setBleVisibility(module: OfflineProtocolModule, visibility: String, promise: Promise) {
+    run(module, promise, "ERROR_BLE_VISIBILITY", "Protocol not initialized") { host, context ->
+        ProtocolEngineHostBridge.setBleVisibility(host, context, mapOf("visibility" to visibility))
+    }
+}
+
 fun setBatteryState(module: OfflineProtocolModule, level: Int, isCharging: Boolean, promise: Promise) {
     run(module, promise, "ERROR_BATTERY", "Protocol not initialized") { host, context ->
         ProtocolEngineHostBridge.setBatteryState(host, context, mapOf("level" to level, "isCharging" to isCharging))

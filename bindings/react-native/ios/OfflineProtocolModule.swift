@@ -613,6 +613,9 @@ class OfflineProtocolModule: RCTEventEmitter {
             let parsed = try ProtocolConfigParser.parse(configJson)
             let config = parsed.config
             print("[OfflineProtocolModule] Config parsed successfully: \(config)")
+            // Before the engine is built, so a bad value fails the create with
+            // nothing half-made behind it.
+            try engineHost.applyConfiguredBleVisibility(rawConfig: parsed.raw)
             print("[OfflineProtocolModule] Creating OfflineProtocol instance...")
             let proto = try OfflineProtocol(config: config)
             print("[OfflineProtocolModule] OfflineProtocol instance created successfully")
@@ -656,7 +659,12 @@ class OfflineProtocolModule: RCTEventEmitter {
 
             // Initialize BLE manager if BLE is enabled
             if config.bleEnabled {
-                let manager = BleManager(protocol: proto, deviceId: config.profile, appId: config.appLabel)
+                let manager = BleManager(
+                    protocol: proto,
+                    deviceId: config.profile,
+                    appId: config.appLabel,
+                    hidden: ProtocolEngineHost.bleHidden
+                )
                 manager.delegate = self
                 bleManager = manager
                 
@@ -2507,7 +2515,8 @@ class OfflineProtocolModule: RCTEventEmitter {
                     let newManager = BleManager(
                         protocol: proto,
                         deviceId: currentConfig?.profile ?? "unknown",
-                        appId: currentConfig?.appLabel ?? ""
+                        appId: currentConfig?.appLabel ?? "",
+                        hidden: ProtocolEngineHost.bleHidden
                     )
                     newManager.delegate = self
                     bleManager = newManager
@@ -2897,6 +2906,14 @@ class OfflineProtocolModule: RCTEventEmitter {
     
     // MARK: - Battery Management
     
+    /// `everyone` advertises this device to nearby scanners; `hidden` stops
+    /// advertising while it keeps scanning and dialling.
+    @objc func setBleVisibility(_ visibility: String,
+                                resolver: @escaping RCTPromiseResolveBlock,
+                                rejecter: @escaping RCTPromiseRejectBlock) {
+        ProtocolEngineHostBridgeReactNative.setBleVisibility(self, visibility, resolver: resolver, rejecter: rejecter)
+    }
+
     @objc func setBatteryLevel(_ level: Int,
                                resolver: @escaping RCTPromiseResolveBlock,
                                rejecter: @escaping RCTPromiseRejectBlock) {

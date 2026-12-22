@@ -445,6 +445,10 @@
     "mapProtocolErrors": true,
     "message": "Failed to list service subscriptions"
   },
+  "setBleVisibility": {
+    "code": "ERROR_BLE_VISIBILITY",
+    "message": "Protocol not initialized"
+  },
   "setBatteryLevel": {
     "code": "ERROR_BATTERY",
     "message": "Protocol not initialized"
