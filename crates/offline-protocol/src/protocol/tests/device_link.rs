@@ -24,6 +24,8 @@ use crate::protocol::{OfflineProtocol, TestProtocolStateStorage};
 use crate::test_identity::id;
 use crate::{Error, Event, ProtocolConfig};
 
+const WRAPPING_KEY: [u8; 32] = [9; 32];
+
 struct Device {
     label: String,
     protocol: OfflineProtocol,
@@ -49,7 +51,7 @@ impl Device {
     fn new(label: &str) -> Self {
         let secure = crate::test_identity::seeded_storage(label);
         let state = Arc::new(InMemoryStorage::new());
-        let (protocol, transport, events) = Self::boot(label, &secure, &state, None);
+        let (protocol, transport, events) = Self::boot(label, &secure, &state, None, None);
         Self {
             label: label.to_string(),
             protocol,
@@ -67,6 +69,7 @@ impl Device {
         secure: &Arc<InMemoryStorage>,
         state: &Arc<InMemoryStorage>,
         data: Option<&Arc<InMemoryStorage>>,
+        import: Option<&[u8]>,
     ) -> (OfflineProtocol, MockTransport, Arc<Mutex<Vec<Event>>>) {
         let mut config = config(label);
         if let Some(data) = data {
@@ -75,6 +78,11 @@ impl Device {
             }));
         }
         let mut protocol = OfflineProtocol::new(config).expect("protocol");
+        if let Some(blob) = import {
+            protocol
+                .import_identity(blob, &WRAPPING_KEY)
+                .expect("import");
+        }
         protocol
             .initialize_mls(
                 secure.clone(),
@@ -99,11 +107,49 @@ impl Device {
     /// The same install relaunched: same identity, same MLS and protocol
     /// state, fresh process.
     fn restart(&mut self) {
-        let (protocol, transport, events) =
-            Self::boot(&self.label, &self.secure, &self.state, self.data.as_ref());
+        self.boot_again(None);
+    }
+
+    fn boot_again(&mut self, import: Option<&[u8]>) {
+        let (protocol, transport, events) = Self::boot(
+            &self.label,
+            &self.secure,
+            &self.state,
+            self.data.as_ref(),
+            import,
+        );
         self.protocol = protocol;
         self.transport = transport;
         self.events = events;
+    }
+
+    /// The identity moved to a new phone (ADR 0044): both stores start
+    /// empty, and the export is all that comes across.
+    fn move_to_a_new_phone(&mut self) {
+        let blob = self
+            .protocol
+            .export_identity(&WRAPPING_KEY)
+            .expect("export");
+        self.secure = Arc::new(InMemoryStorage::new());
+        self.state = Arc::new(InMemoryStorage::new());
+        self.boot_again(Some(&blob));
+        assert_eq!(self.protocol.local_address(), Some(self.address.as_str()));
+    }
+
+    fn received(&self) -> Vec<String> {
+        self.events()
+            .into_iter()
+            .filter_map(|event| match event {
+                Event::MessageReceived { content, .. } => Some(content),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn send(&mut self, to: &str, content: &str) {
+        self.protocol
+            .send_message(to, content, None, None::<String>)
+            .expect("send");
     }
 
     /// Relaunched with the protocol state kept and every document gone, as
@@ -3329,5 +3375,90 @@ fn a_device_linked_again_at_once_catches_up_with_what_changed_while_it_was_out()
         room.devices[LAPTOP].read(&space, "while-out"),
         Some(DataValue::text("2")),
         "the relinked laptop caught up with the edit made while it was out"
+    );
+}
+
+#[test]
+fn a_creator_that_moved_is_linked_again_after_being_unlinked() {
+    // The phone created the space, so nobody admitted it, and the laptop
+    // cannot tell the member it left behind from one that works: a code
+    // alone is refused. Removing that member first is the documented way
+    // back in.
+    let mut room = Room::new(&["phone", "laptop"]);
+    room.run(10);
+    room.link(PHONE, LAPTOP);
+    let space = space_of(&room.devices[LAPTOP]);
+    let phone = room.devices[PHONE].address.clone();
+    room.devices[LAPTOP].write(&space, "kept", "1");
+    room.run(30);
+
+    room.devices[PHONE].move_to_a_new_phone();
+    room.reunite(PHONE, LAPTOP);
+    room.run(30);
+    assert_eq!(room.devices[PHONE].protocol.personal_space_id(), None);
+
+    room.link(LAPTOP, PHONE);
+    assert_eq!(
+        room.devices[LAPTOP].refusals(),
+        vec![(phone.clone(), "already_linked".to_string())]
+    );
+    assert_eq!(room.devices[PHONE].protocol.personal_space_id(), None);
+
+    room.devices[LAPTOP]
+        .protocol
+        .unlink_device(&phone)
+        .expect("unlink the member the old phone left");
+    room.run(30);
+    room.link(LAPTOP, PHONE);
+    room.run(40);
+
+    assert_eq!(
+        room.devices[PHONE].protocol.personal_space_id(),
+        Some(space.clone())
+    );
+    assert_eq!(roster(&mut room.devices[LAPTOP]).len(), 2);
+    assert_eq!(
+        room.devices[PHONE].read(&space, "kept"),
+        Some(DataValue::text("1"))
+    );
+    assert_documents_flow(&mut room, "after");
+}
+
+#[test]
+fn a_contact_reaches_a_moved_identity_without_connecting_again() {
+    // The contact still holds the session it had with the old phone and
+    // whatever it cached about it. Nobody reconnects: the contact writes,
+    // the new phone answers, and both are read.
+    let mut room = Room::new(&["phone", "laptop"]);
+    let phone = room.devices[PHONE].address.clone();
+    let contact = room.devices[LAPTOP].address.clone();
+    room.run(10);
+    room.devices[PHONE].send(&contact, "from the old phone");
+    room.devices[LAPTOP].send(&phone, "to the old phone");
+    room.run(20);
+    assert_eq!(room.devices[LAPTOP].received(), ["from the old phone"]);
+    assert_eq!(room.devices[PHONE].received(), ["to the old phone"]);
+
+    room.devices[PHONE].move_to_a_new_phone();
+    room.reunite(PHONE, LAPTOP);
+    room.devices[LAPTOP].send(&phone, "first after the move");
+    room.run(40);
+    room.devices[LAPTOP].send(&phone, "second after the move");
+    room.devices[PHONE].send(&contact, "from the new phone");
+    room.run(40);
+
+    assert!(
+        room.devices[PHONE]
+            .received()
+            .contains(&"second after the move".to_string()),
+        "{:?}",
+        room.devices[PHONE].received()
+    );
+    assert!(
+        room.devices[LAPTOP]
+            .received()
+            .contains(&"from the new phone".to_string()),
+        "{:?}",
+        room.devices[LAPTOP].received()
     );
 }

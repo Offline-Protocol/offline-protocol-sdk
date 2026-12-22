@@ -27296,9 +27296,12 @@ fn an_engine_that_imports_an_identity_starts_as_that_address() {
     let address = old.local_address().unwrap().to_string();
     let blob = old.export_identity(&key).unwrap();
 
+    // The derived initialisation, because the usual fixture seeds the store
+    // with its label's key first: the store would not be empty, and the
+    // address would match without the import having done anything.
     let mut new = OfflineProtocol::new(create_test_config()).unwrap();
     assert_eq!(new.import_identity(&blob, &key).unwrap(), address);
-    new.initialize_mls_for_test(Arc::new(crate::mls::InMemoryStorage::new()))
+    new.initialize_mls_for_test_derived(Arc::new(crate::mls::InMemoryStorage::new()))
         .unwrap();
     assert_eq!(new.local_address(), Some(address.as_str()));
 
@@ -27329,7 +27332,7 @@ fn an_import_refuses_a_store_that_holds_another_identity() {
     new.import_identity(&blob, &key).unwrap();
     for _ in 0..2 {
         assert!(matches!(
-            new.initialize_mls_for_test(occupied.clone()),
+            new.initialize_mls_for_test_derived(occupied.clone()),
             Err(Error::InvalidState(_))
         ));
         assert_eq!(new.local_address(), None);
@@ -27338,7 +27341,7 @@ fn an_import_refuses_a_store_that_holds_another_identity() {
     assert_eq!(still, own);
 
     // The same instance over an empty store is the imported identity.
-    new.initialize_mls_for_test(Arc::new(crate::mls::InMemoryStorage::new()))
+    new.initialize_mls_for_test_derived(Arc::new(crate::mls::InMemoryStorage::new()))
         .unwrap();
     assert_eq!(new.local_address(), Some(imported.as_str()));
 }
