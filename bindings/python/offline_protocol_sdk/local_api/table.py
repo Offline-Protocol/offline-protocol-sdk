@@ -9,7 +9,7 @@ and a classification in ``dispatch.py``.
 
 from __future__ import annotations
 
-UDL_SHA256 = "adb17c6900a38ba861a042dec4e6423e43e71b4806fb558eee726a0cf0bf2c8e"
+UDL_SHA256 = "a7e2baee84035dc9497221a716c8eaab8938a8dca2c459f9cdac7a58d4e3bdbd"
 
 TABLE = {'callbacks': ('MlsStorageProvider',
                'ProtocolStateStorageProvider',
@@ -504,6 +504,16 @@ TABLE = {'callbacks': ('MlsStorageProvider',
                                                               ('key_package', 'sequence<u8>?'),
                                                               ('initial_message', 'string?')),
                                                              'string'),
+                                 'send_connection_request_with_metadata': ((('recipient', 'string'),
+                                                                            ('sender_name',
+                                                                             'string'),
+                                                                            ('key_package',
+                                                                             'sequence<u8>?'),
+                                                                            ('initial_message',
+                                                                             'string?'),
+                                                                            ('metadata',
+                                                                             'string?')),
+                                                                           'string'),
                                  'send_file': ((('recipient', 'string'),
                                                 ('file_data', 'sequence<u8>'),
                                                 ('file_name', 'string')),

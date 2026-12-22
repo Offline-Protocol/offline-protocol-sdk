@@ -1351,6 +1351,17 @@ export interface SendConnectionRequestParams {
    * travels in plaintext (connection requests precede the MLS session).
    */
   initialMessage?: string;
+  /**
+   * Optional application-defined hints, handed to the recipient's application
+   * untouched as `metadata` on its connection_request_received event. The SDK
+   * never reads it. At most 1024 UTF-8 bytes; a longer value rejects the call.
+   *
+   * It travels in plaintext like `initialMessage`: every relay and forwarder
+   * that carries the request can read it, so do not put in it anything the
+   * two users would not show a stranger. A recipient on an SDK older than this
+   * field receives the request without it.
+   */
+  metadata?: string;
 }
 
 /**
@@ -2090,6 +2101,12 @@ export interface ConnectionRequestReceivedEvent extends BaseEvent {
   key_package?: number[];
   /** First message sent along with the request, if any. */
   initial_message?: string;
+  /**
+   * Hints the sender's application attached, exactly as sent. The SDK never
+   * reads them, and they are whatever the sender chose to write: validate
+   * before acting on them.
+   */
+  metadata?: string;
 }
 
 /**

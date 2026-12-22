@@ -781,6 +781,7 @@ impl OfflineProtocol {
                 proof: URL_SAFE_NO_PAD.encode(proof),
                 data_versions: self.self_attested_data_versions().unwrap_or_default(),
             }),
+            metadata: None,
         };
         let serialized =
             serde_json::to_string(&payload).map_err(|e| Error::Serialization(e.to_string()))?;

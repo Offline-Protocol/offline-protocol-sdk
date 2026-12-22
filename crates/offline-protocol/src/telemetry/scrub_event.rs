@@ -95,7 +95,8 @@
 //!   session). It follows the content-fields-stay-raw rule above, so a
 //!   sink that ships events off-device must treat it exactly like
 //!   `content` on a decrypted message — as message payload, never as
-//!   loggable metadata.
+//!   loggable metadata. The request's `metadata` field is application
+//!   payload under the same rule.
 //!
 //! - **Free-form strings that may interpolate identifiers**: `reason` /
 //!   `reason_detail` fields are produced by upstream error paths. If an
@@ -521,6 +522,9 @@ fn scrub_in_place(event: &mut Event, scrubber: &Scrubber) {
             timestamp: _,
             key_package: _,
             initial_message: _,
+            // Application payload, raw for the same reason as the message
+            // beside it: a sink that ships events treats it as content.
+            metadata: _,
         } => {
             hash_string(sender, scrubber);
             hash_string(sender_name, scrubber);
@@ -1507,6 +1511,7 @@ mod tests {
             timestamp: 0,
             key_package: None,
             initial_message: None,
+            metadata: None,
         };
         let accept = Event::ConnectionAccepted {
             accepted_by: "bob".into(),
@@ -1577,6 +1582,7 @@ mod tests {
             timestamp: 0,
             key_package: None,
             initial_message: None,
+            metadata: None,
         };
         let scrubbed = scrub_event(&req, &scrubber_disabled()).into_owned();
         match scrubbed {

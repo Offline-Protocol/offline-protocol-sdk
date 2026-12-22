@@ -1497,9 +1497,10 @@ class OfflineProtocolModule: RCTEventEmitter {
                                      senderName: String,
                                      keyPackage: [NSNumber]?,
                                      initialMessage: String?,
+                                     metadata: String?,
                                      resolver: @escaping RCTPromiseResolveBlock,
                                      rejecter: @escaping RCTPromiseRejectBlock) {
-        ProtocolEngineHostBridgeReactNative.sendConnectionRequest(self, recipient, senderName: senderName, keyPackage: keyPackage, initialMessage: initialMessage, resolver: resolver, rejecter: rejecter)
+        ProtocolEngineHostBridgeReactNative.sendConnectionRequest(self, recipient, senderName: senderName, keyPackage: keyPackage, initialMessage: initialMessage, metadata: metadata, resolver: resolver, rejecter: rejecter)
     }
 
     @objc func acceptConnectionRequest(_ recipient: String,

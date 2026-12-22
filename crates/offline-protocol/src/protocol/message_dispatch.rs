@@ -2044,6 +2044,7 @@ impl OfflineProtocol {
                     payload.timestamp_ms,
                     payload.key_package,
                     payload.initial_message,
+                    payload.metadata,
                 ));
             }
         } else {

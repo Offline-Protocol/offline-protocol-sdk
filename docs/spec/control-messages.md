@@ -124,7 +124,7 @@ are listed in the registry so application content can never impersonate them.
 
 | Prefix | Meaning |
 |--------|---------|
-| `__CONN_REQ__` | Connection request. With the optional `device_link` field it is a request to join the recipient's personal space ([Device linking](device-linking.md#the-request)), and is never surfaced as a connection request |
+| `__CONN_REQ__` | Connection request. With the optional `device_link` field it is a request to join the recipient's personal space ([Device linking](device-linking.md#the-request)), and is never surfaced as a connection request. The optional `metadata` field (a string of at most 1024 UTF-8 bytes) is the sending application's and is handed to the receiving application untouched: an implementation MUST NOT interpret it, and one that predates it ignores the key and surfaces the request without it |
 | `__CONN_ACC__` | Connection accepted |
 | `__CONN_REJ__` | Connection rejected. With an optional JSON payload `{"device_link": "<refusal tag>"}` it refuses one device link request and is never surfaced as `connection_rejected` ([Device linking](device-linking.md#judging-a-request)) |
 | `__CONN_CAN__` | Connection cancelled |

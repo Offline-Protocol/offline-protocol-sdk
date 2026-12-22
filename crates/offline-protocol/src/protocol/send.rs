@@ -7,16 +7,17 @@ use super::{
     MediaTransferDescriptor, OfflineProtocol, OutboundMediaTransfer, OutboundSendPreparation,
     OutboxEntry, OutboxReseal, PendingConnectionRequest, PendingMessage, PendingProvenance,
     PresencePayload, ProtocolState, ReadReceiptPayload, RichPayloadV1, RichSendExtras,
-    SendMessageOptions, TypingIndicatorPayload, WelcomeDeliveryState, MAX_INITIAL_MESSAGE_BYTES,
-    MAX_KEY_PACKAGE_SENT_TO, MAX_MESSAGE_CONTENT_BYTES, MAX_PENDING_CONNECTION_REQUESTS,
-    MAX_PENDING_EXPIRIES_PER_PASS, MAX_PENDING_MESSAGES_GLOBAL, MAX_PENDING_MESSAGES_PER_PEER,
-    MAX_PENDING_MESSAGE_BYTES_GLOBAL, MAX_PENDING_MESSAGE_BYTES_PER_PEER, MAX_READ_RECEIPT_IDS,
-    MAX_RICH_EXTRAS_BYTES, MLS_ENVELOPE_COMPACT_V1, PEER_SEND_WINDOW,
-    PENDING_CONNECTION_REQUEST_TTL, RESEAL_GAP_BUDGET, RESEAL_HARD_LIMIT, RICH_PAYLOAD_V1,
-    SEND_DEFER_REASON_ACK_CAPACITY, SEND_DEFER_REASON_PEER_WINDOW,
-    SEND_FAIL_REASON_RECIPIENT_UNREACHABLE, SEND_FAIL_REASON_RELAY_PUSHED,
-    SEND_FAIL_REASON_RELAY_PUSHED_STORED, SEND_FAIL_REASON_RELAY_STORED,
-    SEND_FAIL_REASON_TRANSPORT, WELCOME_NO_CARRIER_RETRY_SECS, WELCOME_UNREACHABLE_RETRY_CAP_SECS,
+    SendMessageOptions, TypingIndicatorPayload, WelcomeDeliveryState,
+    MAX_CONNECTION_REQUEST_METADATA_BYTES, MAX_INITIAL_MESSAGE_BYTES, MAX_KEY_PACKAGE_SENT_TO,
+    MAX_MESSAGE_CONTENT_BYTES, MAX_PENDING_CONNECTION_REQUESTS, MAX_PENDING_EXPIRIES_PER_PASS,
+    MAX_PENDING_MESSAGES_GLOBAL, MAX_PENDING_MESSAGES_PER_PEER, MAX_PENDING_MESSAGE_BYTES_GLOBAL,
+    MAX_PENDING_MESSAGE_BYTES_PER_PEER, MAX_READ_RECEIPT_IDS, MAX_RICH_EXTRAS_BYTES,
+    MLS_ENVELOPE_COMPACT_V1, PEER_SEND_WINDOW, PENDING_CONNECTION_REQUEST_TTL, RESEAL_GAP_BUDGET,
+    RESEAL_HARD_LIMIT, RICH_PAYLOAD_V1, SEND_DEFER_REASON_ACK_CAPACITY,
+    SEND_DEFER_REASON_PEER_WINDOW, SEND_FAIL_REASON_RECIPIENT_UNREACHABLE,
+    SEND_FAIL_REASON_RELAY_PUSHED, SEND_FAIL_REASON_RELAY_PUSHED_STORED,
+    SEND_FAIL_REASON_RELAY_STORED, SEND_FAIL_REASON_TRANSPORT, WELCOME_NO_CARRIER_RETRY_SECS,
+    WELCOME_UNREACHABLE_RETRY_CAP_SECS,
 };
 use super::{classify_transport_send_error, send_failure_token};
 use crate::constants::{
@@ -6960,7 +6961,44 @@ impl OfflineProtocol {
         key_package: Option<Vec<u8>>,
         initial_message: Option<String>,
     ) -> Result<MessageId> {
+        self.send_connection_request_with_metadata(
+            recipient,
+            sender_name,
+            key_package,
+            initial_message,
+            None,
+        )
+    }
+
+    /// [`Self::send_connection_request`] with application-defined hints.
+    ///
+    /// `metadata` is handed to the recipient's application untouched in its
+    /// `ConnectionRequestReceived` event; the engine never reads it. At most
+    /// 1024 UTF-8 bytes, or the call fails with `Error::InvalidArgument`.
+    ///
+    /// It travels in the same plaintext control frame as `initial_message`:
+    /// every relay and forwarder that carries the request can read it. Do
+    /// not put in it anything the two users would not show a stranger, such
+    /// as a link between this identity and another one. A recipient on a
+    /// build that predates the field receives the request without it.
+    pub fn send_connection_request_with_metadata(
+        &mut self,
+        recipient: &str,
+        sender_name: &str,
+        key_package: Option<Vec<u8>>,
+        initial_message: Option<String>,
+        metadata: Option<String>,
+    ) -> Result<MessageId> {
         Self::validate_outbound_recipient(recipient)?;
+        if let Some(metadata) = metadata.as_deref() {
+            if metadata.len() > MAX_CONNECTION_REQUEST_METADATA_BYTES {
+                return Err(Error::InvalidArgument(format!(
+                    "metadata exceeds {} bytes (got {})",
+                    MAX_CONNECTION_REQUEST_METADATA_BYTES,
+                    metadata.len()
+                )));
+            }
+        }
         if let Some(msg) = initial_message.as_deref() {
             if msg.len() > MAX_INITIAL_MESSAGE_BYTES {
                 return Err(Error::InvalidArgument(format!(
@@ -6983,6 +7021,7 @@ impl OfflineProtocol {
             key_package,
             initial_message,
             device_link: None,
+            metadata,
         };
 
         let serialized =

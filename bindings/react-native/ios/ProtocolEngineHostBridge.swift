@@ -50,11 +50,22 @@ enum ProtocolEngineHostBridge {
     static func sendConnectionRequest(host: ProtocolEngineHost, env: EngineBridgeEnvironment, arguments: Any?) throws -> Any? {
         let m = try A.map(arguments, for: "sendConnectionRequest")
         let keyPackage = try A.byteList(m, "keyPackage")
-        return try host.requireProtocol().sendConnectionRequest(
+        // One bridge method, two engine calls: a request without hints goes
+        // out exactly as it did before the field existed.
+        guard let metadata = A.optionalString(m, "metadata") else {
+            return try host.requireProtocol().sendConnectionRequest(
+                recipient: try A.requireString(m, "recipient"),
+                senderName: try A.requireString(m, "senderName"),
+                keyPackage: keyPackage.isEmpty ? nil : keyPackage,
+                initialMessage: A.optionalString(m, "initialMessage")
+            )
+        }
+        return try host.requireProtocol().sendConnectionRequestWithMetadata(
             recipient: try A.requireString(m, "recipient"),
             senderName: try A.requireString(m, "senderName"),
             keyPackage: keyPackage.isEmpty ? nil : keyPackage,
-            initialMessage: A.optionalString(m, "initialMessage")
+            initialMessage: A.optionalString(m, "initialMessage"),
+            metadata: metadata
         )
     }
 

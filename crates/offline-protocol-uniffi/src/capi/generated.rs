@@ -2751,6 +2751,16 @@ pub fn call_engine(target: &crate::OfflineProtocol, method: &str, mut args: Fiel
             let result = target.send_connection_request(arg_recipient, arg_sender_name, arg_key_package, arg_initial_message)?;
             Ok(result.encode())
         }
+        "send_connection_request_with_metadata" => {
+            let arg_recipient = args.take("recipient")?;
+            let arg_sender_name = args.take("sender_name")?;
+            let arg_key_package = args.take("key_package")?;
+            let arg_initial_message = args.take("initial_message")?;
+            let arg_metadata = args.take("metadata")?;
+            args.finish()?;
+            let result = target.send_connection_request_with_metadata(arg_recipient, arg_sender_name, arg_key_package, arg_initial_message, arg_metadata)?;
+            Ok(result.encode())
+        }
         "accept_connection_request" => {
             let arg_recipient = args.take("recipient")?;
             let arg_accepter_name = args.take("accepter_name")?;

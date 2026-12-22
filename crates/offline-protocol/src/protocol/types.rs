@@ -1347,6 +1347,12 @@ pub(crate) const MAX_PENDING_CONNECTION_REQUESTS: usize = 64;
 /// fails loudly at the API instead.
 pub(crate) const MAX_INITIAL_MESSAGE_BYTES: usize = 4096;
 
+/// Upper bound (UTF-8 bytes) for `metadata` on a connection request. Small
+/// on purpose: it is for a few typed hints the application reads before it
+/// shows the request, and it rides the same plaintext control frame as the
+/// first message, whose fragmentation and relay limits it adds to.
+pub(crate) const MAX_CONNECTION_REQUEST_METADATA_BYTES: usize = 1024;
+
 /// Payload for a connection request message.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct ConnectionRequestPayload {
@@ -1367,6 +1373,13 @@ pub(crate) struct ConnectionRequestPayload {
     /// ordinary connection request and admits nobody.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) device_link: Option<super::device_link::DeviceLinkRequest>,
+    /// Application-defined hints sent with the request and handed to the
+    /// recipient's application untouched: the engine never reads them.
+    /// Additive like `device_link`: a build that predates the field ignores
+    /// the key and surfaces the request without it, so a sender must not
+    /// depend on the recipient having seen it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) metadata: Option<String>,
 }
 
 /// Payload a connection rejection may carry after its prefix. An ordinary

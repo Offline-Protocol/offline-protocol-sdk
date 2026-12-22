@@ -1276,6 +1276,18 @@ interface OfflineProtocol {
     [Throws=ProtocolError]
     string send_connection_request(string recipient, string sender_name, sequence<u8>? key_package, string? initial_message);
 
+    // send_connection_request with application-defined hints. `metadata` is
+    // handed to the recipient's application untouched, as the `metadata`
+    // field of its connection_request_received event; the engine never reads
+    // it. At most 1024 UTF-8 bytes: InvalidArgument beyond that.
+    //
+    // It travels in the same plaintext control frame as initial_message, so
+    // every relay and forwarder that carries the request can read it. A
+    // recipient on a build that predates the field receives the request
+    // without it, so do not depend on it having been seen.
+    [Throws=ProtocolError]
+    string send_connection_request_with_metadata(string recipient, string sender_name, sequence<u8>? key_package, string? initial_message, string? metadata);
+
     [Throws=ProtocolError]
     string accept_connection_request(string recipient, string accepter_name, sequence<u8>? key_package);
 

@@ -338,6 +338,7 @@ methods a client may call before `hello`.
 | Method | Params | Result |
 |---|---|---|
 | `send_connection_request` | `recipient`, `sender_name`, `key_package b64?`, `initial_message?` | string (message id) |
+| `send_connection_request_with_metadata` | `recipient`, `sender_name`, `key_package b64?`, `initial_message?`, `metadata?` | string (message id) |
 | `accept_connection_request` | `recipient`, `accepter_name`, `key_package b64?` | string (message id) |
 | `reject_connection_request` | `recipient` | string (message id) |
 | `cancel_connection_request` | `recipient` | string (message id) |

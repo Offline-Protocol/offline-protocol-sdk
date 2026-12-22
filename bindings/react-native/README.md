@@ -1054,6 +1054,7 @@ interface ConnectionRequestReceivedEvent {
   timestamp: number;
   key_package?: number[];
   initial_message?: string;
+  metadata?: string;
 }
 ```
 

@@ -1579,8 +1579,8 @@ class OfflineProtocolModule(reactContext: ReactApplicationContext) :
     }
 
     @ReactMethod
-    fun sendConnectionRequest(recipient: String, senderName: String, keyPackage: ReadableArray?, initialMessage: String?, promise: Promise) {
-        ProtocolEngineHostBridgeReactNative.sendConnectionRequest(this, recipient, senderName, keyPackage, initialMessage, promise)
+    fun sendConnectionRequest(recipient: String, senderName: String, keyPackage: ReadableArray?, initialMessage: String?, metadata: String?, promise: Promise) {
+        ProtocolEngineHostBridgeReactNative.sendConnectionRequest(this, recipient, senderName, keyPackage, initialMessage, metadata, promise)
     }
 
     @ReactMethod

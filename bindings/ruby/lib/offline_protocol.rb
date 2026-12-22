@@ -8227,6 +8227,10 @@ module UniFFILib
     [:uint64, RustBuffer.by_value, RustBuffer.by_value, RustBuffer.by_value, RustBuffer.by_value, RustCallStatus.by_ref],
     RustBuffer.by_value
   
+  attach_function :uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_send_connection_request_with_metadata,
+    [:uint64, RustBuffer.by_value, RustBuffer.by_value, RustBuffer.by_value, RustBuffer.by_value, RustBuffer.by_value, RustCallStatus.by_ref],
+    RustBuffer.by_value
+  
   attach_function :uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_send_file,
     [:uint64, RustBuffer.by_value, RustBuffer.by_value, RustBuffer.by_value, RustCallStatus.by_ref],
     RustBuffer.by_value
@@ -9544,6 +9548,10 @@ module UniFFILib
     :uint16
   
   attach_function :uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_send_connection_request,
+    [],
+    :uint16
+  
+  attach_function :uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_send_connection_request_with_metadata,
     [],
     :uint16
   
@@ -14034,6 +14042,20 @@ end
         initial_message = (initial_message ? ::OfflineProtocol::uniffi_utf8(initial_message) : nil)
         RustBuffer.check_lower_Optionalstring(initial_message)
     result = ::OfflineProtocol.rust_call_with_error(ProtocolError,:uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_send_connection_request,uniffi_clone_handle(),RustBuffer.alloc_from_string(recipient),RustBuffer.alloc_from_string(sender_name),RustBuffer.alloc_from_OptionalSequenceu8(key_package),RustBuffer.alloc_from_Optionalstring(initial_message))
+    return result.consume_into_string
+  end
+  def send_connection_request_with_metadata(recipient, sender_name, key_package, initial_message, metadata)
+        recipient = ::OfflineProtocol::uniffi_utf8(recipient)
+        
+        sender_name = ::OfflineProtocol::uniffi_utf8(sender_name)
+        
+        key_package = (key_package ? key_package.map { |v| ::OfflineProtocol::uniffi_in_range(v, "u8", 0, 2**8) } : nil)
+        RustBuffer.check_lower_OptionalSequenceu8(key_package)
+        initial_message = (initial_message ? ::OfflineProtocol::uniffi_utf8(initial_message) : nil)
+        RustBuffer.check_lower_Optionalstring(initial_message)
+        metadata = (metadata ? ::OfflineProtocol::uniffi_utf8(metadata) : nil)
+        RustBuffer.check_lower_Optionalstring(metadata)
+    result = ::OfflineProtocol.rust_call_with_error(ProtocolError,:uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_send_connection_request_with_metadata,uniffi_clone_handle(),RustBuffer.alloc_from_string(recipient),RustBuffer.alloc_from_string(sender_name),RustBuffer.alloc_from_OptionalSequenceu8(key_package),RustBuffer.alloc_from_Optionalstring(initial_message),RustBuffer.alloc_from_Optionalstring(metadata))
     return result.consume_into_string
   end
   def send_file(recipient, file_data, file_name)

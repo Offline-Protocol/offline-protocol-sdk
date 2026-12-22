@@ -5259,6 +5259,40 @@ public class OfflineProtocol implements AutoCloseable, OfflineProtocolInterface 
 
   
     @Override
+    public java.lang.String sendConnectionRequestWithMetadata(java.lang.String recipient, java.lang.String senderName, java.util.List<java.lang.Byte> keyPackage, java.lang.String initialMessage, java.lang.String metadata) throws ProtocolException {
+            try {
+                return FfiConverterString.INSTANCE.lift(
+    callWithHandle(_uniffiHandle -> {
+        try {
+    
+            return
+    UniffiHelpers.uniffiRustCallWithError(new ProtocolExceptionErrorHandler(), (_allocator, _status) -> {
+        return UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_send_connection_request_with_metadata(_allocator, _uniffiHandle,
+            FfiConverterString.INSTANCE.lower(recipient), FfiConverterString.INSTANCE.lower(senderName), FfiConverterOptionalSequenceByte.INSTANCE.lower(keyPackage), FfiConverterOptionalString.INSTANCE.lower(initialMessage), FfiConverterOptionalString.INSTANCE.lower(metadata), _status);
+    });
+    } catch (java.lang.RuntimeException _uniffi_ex) {
+            throw _uniffi_ex;
+        } catch (java.lang.Exception _uniffi_ex) {
+            throw new java.lang.RuntimeException(_uniffi_ex);
+        }
+    })
+    );
+            } catch (java.lang.RuntimeException _uniffi_ex) {
+                
+                if (ProtocolException.class.isInstance(_uniffi_ex.getCause())) {
+                    throw (ProtocolException)_uniffi_ex.getCause();
+                }
+                
+                if (InternalException.class.isInstance(_uniffi_ex.getCause())) {
+                    throw (InternalException)_uniffi_ex.getCause();
+                }
+                throw _uniffi_ex;
+            }
+    }
+    
+
+  
+    @Override
     public java.lang.String sendFile(java.lang.String recipient, java.util.List<java.lang.Byte> fileData, java.lang.String fileName) throws ProtocolException {
             try {
                 return FfiConverterString.INSTANCE.lift(
