@@ -431,7 +431,7 @@ export interface BleTransportConfig {
   visibility?: BleVisibility;
 }
 
-/** Whether nearby devices can discover this one. See `BleConfig.visibility`. */
+/** Whether nearby devices can discover this one. See `BleTransportConfig.visibility`. */
 export type BleVisibility = 'everyone' | 'hidden';
 
 /**

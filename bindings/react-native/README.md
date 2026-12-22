@@ -813,6 +813,12 @@ Available from 0.33.0.
 | `getMedianLatency()` | `Promise<number \| null>` | Get median latency in ms |
 | `getMedianHops()` | `Promise<number \| null>` | Get median hop count |
 
+### Bluetooth visibility
+
+| Method | Returns | Description |
+|--------|---------|-------------|
+| `setBleVisibility(visibility)` | `Promise<void>` | `'hidden'` stops Bluetooth advertising while still scanning and dialling; `'everyone'` advertises again. `transports.ble.visibility` sets the same mode at creation |
+
 ### Battery
 
 | Method | Returns | Description |
