@@ -494,21 +494,26 @@ _m("signData", """
 _m("exportIdentity", """
         val map = mapFromAny(arguments)
         val key = Base64.decode(requireString(map, "wrappingKeyBase64"), Base64.DEFAULT)
-        val blob = host.requireProtocolBridge().exportIdentity(key.map { it.toUByte() })
-        key.fill(0)
-        return Base64.encodeToString(blob.map { it.toByte() }.toByteArray(), Base64.NO_WRAP)
+        try {
+            val blob = host.requireProtocolBridge().exportIdentity(key.map { it.toUByte() })
+            return Base64.encodeToString(blob.map { it.toByte() }.toByteArray(), Base64.NO_WRAP)
+        } finally {
+            key.fill(0)
+        }
 """)
 
 _m("importIdentity", """
         val map = mapFromAny(arguments)
         val blob = Base64.decode(requireString(map, "blobBase64"), Base64.DEFAULT)
         val key = Base64.decode(requireString(map, "wrappingKeyBase64"), Base64.DEFAULT)
-        val address = host.requireProtocolBridge().importIdentity(
-            blob.map { it.toUByte() },
-            key.map { it.toUByte() },
-        )
-        key.fill(0)
-        return address
+        try {
+            return host.requireProtocolBridge().importIdentity(
+                blob.map { it.toUByte() },
+                key.map { it.toUByte() },
+            )
+        } finally {
+            key.fill(0)
+        }
 """)
 
 _m("signDataBase64", """
