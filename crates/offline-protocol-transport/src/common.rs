@@ -126,6 +126,20 @@ impl SendQueue {
         Some(next)
     }
 
+    /// Drops every queued copy of the frame `message_id`, for whichever peer
+    /// it waits, direct or carried. Returns whether one was waiting.
+    pub(crate) fn withdraw(&mut self, message_id: &str) -> bool {
+        let before = self.len();
+        self.direct
+            .retain(|(_, message)| message.id.as_str() != message_id);
+        self.carried
+            .retain(|(_, message)| message.id.as_str() != message_id);
+        // With its queue entry gone, an id left here would make the next copy
+        // for that peer search for a waiting frame that is not there.
+        self.carried_ids.retain(|(_, id)| id != message_id);
+        self.len() != before
+    }
+
     /// The queued frames in the order they will be written if nothing more
     /// is queued.
     pub(crate) fn iter(&self) -> impl Iterator<Item = (&String, &Message)> {
@@ -168,6 +182,14 @@ impl SendQueue {
         self.carried_ids.clear();
         self.directs_since_carried = 0;
     }
+}
+
+/// Drops every copy of `message_id` from a plain send queue, for the carriers
+/// that do not use [`SendQueue`]. Returns whether one was waiting.
+pub(crate) fn withdraw_from(queue: &mut VecDeque<Message>, message_id: &str) -> bool {
+    let before = queue.len();
+    queue.retain(|message| message.id.as_str() != message_id);
+    queue.len() != before
 }
 
 /// Queues a received message.
@@ -634,5 +656,74 @@ mod tests {
             .map(|(_, message)| message.id.as_str())
             .collect();
         assert_eq!(listed, sent);
+    }
+
+    /// Every copy goes, direct and carried, and nothing else does. The id
+    /// index goes with them, so the same frame can be queued again.
+    #[test]
+    fn withdrawing_a_frame_drops_every_copy_and_no_other_frame() {
+        let (gone, kept) = (sample(), sample());
+        let mut queue = SendQueue::default();
+        for message in [&gone, &kept] {
+            queue.push("bob".to_string(), message.clone());
+            queue.push("carol".to_string(), message.clone());
+        }
+
+        assert!(queue.withdraw(&gone.id.as_str()));
+        assert!(!queue.withdraw(&gone.id.as_str()), "nothing is left of it");
+        assert_eq!(queue.len(), 2);
+        assert!(queue.iter().all(|(_, message)| message.id == kept.id));
+
+        queue.push("carol".to_string(), gone.clone());
+        assert_eq!(queue.len(), 3);
+    }
+
+    /// Every carrier that queues must drop a withdrawn frame: one that kept
+    /// the trait's default would still send a message the application was told
+    /// is cancelled.
+    #[test]
+    fn every_queueing_transport_withdraws() {
+        use crate::ble::{BleTransport, PeerDevice};
+        use crate::{Transport, TransportStatus};
+
+        // A derived address, which Nostr requires of a recipient.
+        let bob = offline_protocol_sealed::derive_address(&[7u8; 32])
+            .unwrap()
+            .to_string();
+        let message = || {
+            Message::new(
+                UserId::new("alice").unwrap(),
+                UserId::new(bob.clone()).unwrap(),
+                AppId::new("app").unwrap(),
+                "hello",
+            )
+        };
+        let ble = BleTransport::new("alice");
+        ble.on_status_changed(TransportStatus::Available);
+        ble.on_peer_discovered(PeerDevice {
+            device_id: bob.clone(),
+            address: "aa".to_string(),
+            rssi: -50,
+            last_seen: offline_protocol_core::time::SystemTime::now(),
+            connected: true,
+        });
+        let wifi = crate::wifi_direct::WifiDirectTransport::new("alice");
+        wifi.on_status_changed(TransportStatus::Available);
+        wifi.on_peer_connected(bob.clone());
+        let internet = crate::internet::InternetTransport::new("alice");
+        let reticulum = crate::reticulum::ReticulumTransport::new("alice");
+        let nostr = crate::nostr::NostrTransport::new(bob.clone()).unwrap();
+        let transports: [&dyn Transport; 5] = [&ble, &wifi, &internet, &reticulum, &nostr];
+        for transport in transports {
+            let name = transport.transport_type();
+            transport.on_status_changed(TransportStatus::Available);
+            let (gone, kept) = (message(), message());
+            transport.send(&gone).unwrap();
+            transport.send(&kept).unwrap();
+            assert!(transport.withdraw(&gone.id.as_str()), "{name}");
+            assert!(!transport.withdraw(&gone.id.as_str()), "{name}");
+            assert_eq!(transport.metrics().queue_depth, 1, "{name}");
+            assert!(transport.withdraw(&kept.id.as_str()), "{name}");
+        }
     }
 }

@@ -3996,7 +3996,7 @@ impl OfflineProtocol {
     /// Withdraws a message this device has not finished delivering. Returns
     /// whether the device was still holding it; a copy that already left
     /// (a relay mailbox, a mesh carrier, an unacknowledged delivery) is not
-    /// recalled.
+    /// recalled, and is reported as delivered if it arrives.
     pub fn cancel_outgoing_message(&self, message_id: String) -> Result<bool, ProtocolError> {
         let mut protocol = self.lock_inner()?;
         protocol

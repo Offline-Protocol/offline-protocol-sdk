@@ -956,6 +956,13 @@ pub struct OfflineProtocol {
     /// Outbound welcome lifecycle records keyed by peer id.
     welcome_lifecycles: HashMap<String, WelcomeLifecycleRecord>,
 
+    /// Messages the application cancelled, oldest first, at most
+    /// [`crate::constants::MAX_CANCELLED_MESSAGES`]. A copy that left before
+    /// the cancel can still be delivered, and with the outbox entry gone this
+    /// is the only record its acknowledgement can be matched to. In memory
+    /// only: a delivery acknowledged after a restart is not reported.
+    cancelled_messages: VecDeque<CancelledMessage>,
+
     /// Outbound connection requests still awaiting a transport outcome,
     /// keyed by message id → recipient. Lets `on_transport_send_failed`
     /// turn the relay's authoritative "recipient offline" DeliveryError
@@ -1462,6 +1469,7 @@ impl OfflineProtocol {
             session_build_stamps: HashMap::new(),
             corroboration_reask_at: HashMap::new(),
             welcome_lifecycles: HashMap::new(),
+            cancelled_messages: VecDeque::new(),
             pending_connection_requests: HashMap::new(),
             welcome_presence_rescue: HashMap::new(),
             both_create_awaiting_decrypt: std::collections::HashSet::new(),

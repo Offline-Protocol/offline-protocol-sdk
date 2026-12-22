@@ -299,3 +299,26 @@ async def test_a_publish_report_crosses_as_an_object(world):
     )
     assert report == {"subscribers": 3, "sent_live": 1, "queued": 1, "coalesced": 0, "failed": 1}
     assert services.calls[0][1]["key"] == "k"
+
+
+# -- a message id is its sender's ---------------------------------------------
+
+
+async def test_only_the_application_that_sent_a_message_cancels_it(world):
+    _, router, ownership, _ = world
+    engine = FakeServices()
+    dispatcher = Dispatcher(engine, None, None, router, Policy(), ownership, asyncio.Lock())
+    a = attached(router, "app-a")
+    b = attached(router, "app-b")
+    router.note_ids("app-a", ["m1", "m2"])
+    # m2 has settled: its owner is still known.
+    router.route({"type": "message_failed", "message_id": "m2"})
+    for message_id in ("m1", "m2"):
+        with pytest.raises(RpcError) as err:
+            await dispatcher.call(b, "cancel_outgoing_message", {"message_id": message_id})
+        assert variant(err) == "PermissionDenied"
+    assert engine.calls == []
+    await dispatcher.call(a, "cancel_outgoing_message", {"message_id": "m1"})
+    # An id this server has no record of is the engine's to answer.
+    await dispatcher.call(b, "cancel_outgoing_message", {"message_id": "elsewhere"})
+    assert [c[1]["message_id"] for c in engine.calls] == ["m1", "elsewhere"]

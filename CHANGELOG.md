@@ -36,12 +36,16 @@ Questions about a release, or about upgrading to one? Ask in the
   `cancel_outgoing_message(message_id)` (`cancelOutgoingMessage` on React
   Native and Flutter) removes a message from everything on this device that
   would send it again, in memory and in storage: the outbox, the retry
-  queue, the pending-ACK tracker, and the queue of messages waiting for a
-  session, which holds plaintext. It returns whether the device was still
+  queue, the pending-ACK tracker, the queue of messages waiting for a
+  session, which holds plaintext, and each transport's own send queue. It
+  returns whether the device was still
   holding it. Until now an undelivered message stayed queued for up to seven
   days with no way to withdraw it. A copy that has already left is not
   recalled: a relay's mailbox, a device carrying it across the mesh, or a
-  delivery the recipient has not acknowledged yet.
+  delivery the recipient has not acknowledged yet. If such a copy arrives,
+  `message_delivered` still reports it, for the last 256 messages cancelled
+  since the engine was created. A connection request and a file transfer keep
+  their own cancel calls, and this one refuses them.
 - **A connection request can carry application hints.**
   `send_connection_request_with_metadata` takes a `metadata` string of at
   most 1024 bytes and the recipient's `connection_request_received` event

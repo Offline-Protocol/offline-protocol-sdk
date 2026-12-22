@@ -77,6 +77,11 @@ pub const NO_ALERT_KEY: &str = "no_alert";
 /// This prevents unbounded memory growth when messages cannot be delivered.
 pub const MAX_OUTBOX_ENTRIES: usize = 500;
 
+/// How many cancelled messages are remembered so that a late acknowledgement
+/// still reports the delivery. Past it the oldest is forgotten, and a copy of
+/// it that arrives is not reported.
+pub const MAX_CANCELLED_MESSAGES: usize = 256;
+
 /// Absolute cap on a restored outbox entry's total lifetime, as a multiple
 /// of `outbox_max_lifetime_ms`, measured from `first_sent_at`.
 ///

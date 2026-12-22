@@ -1307,6 +1307,19 @@ impl RichPayloadV1 {
     }
 }
 
+/// What is kept of a cancelled message, so that a copy which had already left
+/// is still reported when its recipient acknowledges it (see
+/// `OfflineProtocol::cancelled_messages`). No content.
+#[derive(Debug, Clone)]
+pub(crate) struct CancelledMessage {
+    pub(crate) message_id: MessageId,
+    pub(crate) recipient: String,
+    pub(crate) first_sent_at: DateTime<Utc>,
+    pub(crate) last_transport: Option<TransportType>,
+    /// As on [`OutboxEntry::app_send`].
+    pub(crate) app_send: bool,
+}
+
 /// An outbound connection request awaiting a transport outcome (see
 /// `OfflineProtocol::pending_connection_requests`).
 #[derive(Debug, Clone)]

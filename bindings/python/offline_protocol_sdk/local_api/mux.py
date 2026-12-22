@@ -141,6 +141,11 @@ class EventRouter:
             if isinstance(value, str) and value:
                 self._remember(value, app_id)
 
+    def identifier_owner(self, identifier: str) -> str | None:
+        """The application an identifier was handed to, while it is live or
+        recently settled; ``None`` for one this server has no record of."""
+        return self._issued.get(identifier) or self._settled.get(identifier)
+
     def note_subscription(self, app_id: str, sub_id: Any) -> None:
         """Records a subscription id ``services.subscribe_service`` handed
         to ``app_id``."""

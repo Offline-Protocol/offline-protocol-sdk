@@ -1264,6 +1264,14 @@ impl TransportManager {
         })
     }
 
+    /// Drops every copy of `message_id` still queued in any carrier (see
+    /// [`Transport::withdraw`]).
+    pub fn withdraw(&self, message_id: &str) {
+        for transport in self.transports.values() {
+            transport.withdraw(message_id);
+        }
+    }
+
     /// Ids of messages some carrier has accepted but not yet started writing
     /// (see [`Transport::queued_message_ids`]).
     pub fn queued_message_ids(&self) -> std::collections::HashSet<String> {
