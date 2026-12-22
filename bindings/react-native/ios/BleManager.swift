@@ -389,6 +389,12 @@ public class BleManager: NSObject, TransportManager {
     /// advertising ends there (power-on, the deferred start after the GATT
     /// service registers, a scheduled restart), so no caller has to know the
     /// mode exists.
+    ///
+    /// Hidden stops the advertisement and nothing else: the GATT service and
+    /// the signed identity are still published. The hello this device writes
+    /// on every link it opens is that identity, and a hidden device cannot be
+    /// dialled back, so without it no peer could name the link and every
+    /// message written to one would wait for a dial that never completes.
     private var advertisingHidden = false
     // Peripheral-role NOTIFY egress (the iOS mirror of Android's
     // PeripheralGattServer.notifyFragment path, PR #120/#121). Lets iOS reply to a
@@ -1612,8 +1618,10 @@ public class BleManager: NSObject, TransportManager {
                 self.emitDiagnostic("info", "BLE advertising hidden by the application")
             } else {
                 self.emitDiagnostic("info", "BLE advertising shown by the application")
-                self.startAdvertising(reason: "visibility")
             }
+            // In both directions: hidden, this publishes the service and the
+            // identity if the restart cancelled above was still waiting to.
+            self.startAdvertising(reason: "visibility")
         }
         if Thread.isMainThread {
             apply()
@@ -1634,6 +1642,11 @@ public class BleManager: NSObject, TransportManager {
                 peripheral.stopAdvertising()
             }
             isAdvertising = false
+            // Everything but the advertisement (see `advertisingHidden`). The
+            // retry covers the one refusal, no identity yet, as below.
+            if !setupGattServer() {
+                scheduleAdvertisingRestart(reason: "awaiting_local_address")
+            }
             return
         }
         if isAdvertising {

@@ -1808,6 +1808,12 @@ Two hidden devices never find each other over Bluetooth, because neither
 advertises. The mode is process state on the bridge, not a protocol rule:
 a host other than the two mobile bridges advertises as its own code decides.
 
+A hidden device cannot be dialled back, so its hello
+([BLE framing](../spec/ble-framing.md)) is the only thing that names a link
+it opened. A bridge therefore keeps publishing its GATT service and its
+signed identity while hidden, and a peer that serves no Hello characteristic
+cannot attribute what a hidden device writes to it.
+
 ## Network egress
 
 Until 0.26 the Rust crates opened no socket: every byte that left a device
