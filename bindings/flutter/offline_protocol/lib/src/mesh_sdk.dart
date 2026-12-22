@@ -228,6 +228,10 @@ static Future<dynamic> eraseCustody([Map<String, dynamic>? args]) =>
 static Future<dynamic> establishSecureSession([Map<String, dynamic>? args]) =>
     _invoke<dynamic>('establishSecureSession', args);
 
+/// Native `exportIdentity` (see React Native `OfflineProtocolNativeModule.exportIdentity`).
+static Future<dynamic> exportIdentity([Map<String, dynamic>? args]) =>
+    _invoke<dynamic>('exportIdentity', args);
+
 /// Native `finalizeFile` (see React Native `OfflineProtocolNativeModule.finalizeFile`).
 static Future<dynamic> finalizeFile([Map<String, dynamic>? args]) =>
     _invoke<dynamic>('finalizeFile', args);
@@ -339,6 +343,10 @@ static Future<dynamic> getTransportMetrics([Map<String, dynamic>? args]) =>
 /// Native `hasPendingKeyPackage` (see React Native `OfflineProtocolNativeModule.hasPendingKeyPackage`).
 static Future<dynamic> hasPendingKeyPackage([Map<String, dynamic>? args]) =>
     _invoke<dynamic>('hasPendingKeyPackage', args);
+
+/// Native `importIdentity` (see React Native `OfflineProtocolNativeModule.importIdentity`).
+static Future<dynamic> importIdentity([Map<String, dynamic>? args]) =>
+    _invoke<dynamic>('importIdentity', args);
 
 /// Native `internetConfirmSent` (see React Native `OfflineProtocolNativeModule.internetConfirmSent`).
 static Future<dynamic> internetConfirmSent([Map<String, dynamic>? args]) =>

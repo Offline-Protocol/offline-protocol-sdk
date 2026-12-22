@@ -3306,6 +3306,25 @@ class OfflineProtocolModule: RCTEventEmitter {
         ProtocolEngineHostBridgeReactNative.signData(self, data, resolver: resolver, rejecter: rejecter)
     }
 
+    /// Seals this device's identity key under a 32-byte wrapping key so it can
+    /// be moved to another device. Resolves the sealed blob as base64; the
+    /// private key never crosses the bridge in the clear.
+    @objc func exportIdentity(_ wrappingKeyBase64: String,
+                              resolver: @escaping RCTPromiseResolveBlock,
+                              rejecter: @escaping RCTPromiseRejectBlock) {
+        ProtocolEngineHostBridgeReactNative.exportIdentity(self, wrappingKeyBase64, resolver: resolver, rejecter: rejecter)
+    }
+
+    /// Stages an identity export for the next `initializeMlsWithSecureStorage`,
+    /// which installs it into a store that holds no identity. Resolves the
+    /// address this device will take.
+    @objc func importIdentity(_ blobBase64: String,
+                              wrappingKeyBase64: String,
+                              resolver: @escaping RCTPromiseResolveBlock,
+                              rejecter: @escaping RCTPromiseRejectBlock) {
+        ProtocolEngineHostBridgeReactNative.importIdentity(self, blobBase64, wrappingKeyBase64: wrappingKeyBase64, resolver: resolver, rejecter: rejecter)
+    }
+
     /// Byte-oriented variant of `signData`: the input crosses the bridge as
     /// one base64 string and the signature comes back as one. The decoded
     /// `Data` goes to `signDataBytes` (UDL `bytes`) without a `[UInt8]` copy.

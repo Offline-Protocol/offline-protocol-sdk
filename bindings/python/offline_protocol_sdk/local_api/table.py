@@ -9,7 +9,7 @@ and a classification in ``dispatch.py``.
 
 from __future__ import annotations
 
-UDL_SHA256 = "6c46896e64b8fe24a87f4b80bba6d121962e98143b09840367c2394dc9f6c3d5"
+UDL_SHA256 = "6fdd980c23dd7913fffe04bf37cf4c8be2be713b89d8a1c9b3c8eb5aa1f49ec7"
 
 TABLE = {'callbacks': ('MlsStorageProvider',
                'ProtocolStateStorageProvider',
@@ -274,6 +274,8 @@ TABLE = {'callbacks': ('MlsStorageProvider',
                                  'erase_custody': ((), 'void'),
                                  'establish_secure_session': ((('peer_id', 'string'),),
                                                               'MlsWelcomeMessage?'),
+                                 'export_identity': ((('wrapping_key', 'sequence<u8>'),),
+                                                     'sequence<u8>'),
                                  'finalize_file': ((('file_id', 'string'),), 'void'),
                                  'flush_telemetry': ((), 'void'),
                                  'flush_telemetry_blocking': ((('deadline_ms', 'u64'),), 'boolean'),
@@ -327,6 +329,9 @@ TABLE = {'callbacks': ('MlsStorageProvider',
                                  'has_pending_key_package': ((('peer_id', 'string'),), 'boolean'),
                                  'identity_assertion': ((('signed_data', 'sequence<u8>'),),
                                                         'sequence<u8>'),
+                                 'import_identity': ((('blob', 'sequence<u8>'),
+                                                      ('wrapping_key', 'sequence<u8>')),
+                                                     'string'),
                                  'initialize_mls': ((('secure_storage', 'MlsStorageProvider'),
                                                      ('protocol_state_storage',
                                                       'ProtocolStateStorageProvider')),

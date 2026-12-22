@@ -1589,6 +1589,8 @@ public protocol OfflineProtocolProtocol: AnyObject, Sendable {
     
     func establishSecureSession(peerId: String) throws  -> MlsWelcomeMessage?
     
+    func exportIdentity(wrappingKey: [UInt8]) throws  -> [UInt8]
+    
     func finalizeFile(fileId: String) throws 
     
     func flushTelemetry() 
@@ -1662,6 +1664,8 @@ public protocol OfflineProtocolProtocol: AnyObject, Sendable {
     func hasPendingKeyPackage(peerId: String)  -> Bool
     
     func identityAssertion(signedData: [UInt8]) throws  -> [UInt8]
+    
+    func importIdentity(blob: [UInt8], wrappingKey: [UInt8]) throws  -> String
     
     func initializeMls(secureStorage: MlsStorageProvider, protocolStateStorage: ProtocolStateStorageProvider) throws 
     
@@ -2332,6 +2336,16 @@ open func establishSecureSession(peerId: String)throws  -> MlsWelcomeMessage?  {
 })
 }
     
+open func exportIdentity(wrappingKey: [UInt8])throws  -> [UInt8]  {
+    return try  FfiConverterSequenceUInt8.lift(try rustCallWithError(FfiConverterTypeProtocolError_lift) {
+        uniffiCallStatus in
+    uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_export_identity(
+            self.uniffiCloneHandle(),
+        FfiConverterSequenceUInt8.lower(wrappingKey),uniffiCallStatus
+    )
+})
+}
+    
 open func finalizeFile(fileId: String)throws   {try rustCallWithError(FfiConverterTypeProtocolError_lift) {
         uniffiCallStatus in
     uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_finalize_file(
@@ -2679,6 +2693,17 @@ open func identityAssertion(signedData: [UInt8])throws  -> [UInt8]  {
     uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_identity_assertion(
             self.uniffiCloneHandle(),
         FfiConverterSequenceUInt8.lower(signedData),uniffiCallStatus
+    )
+})
+}
+    
+open func importIdentity(blob: [UInt8], wrappingKey: [UInt8])throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeProtocolError_lift) {
+        uniffiCallStatus in
+    uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_import_identity(
+            self.uniffiCloneHandle(),
+        FfiConverterSequenceUInt8.lower(blob),
+        FfiConverterSequenceUInt8.lower(wrappingKey),uniffiCallStatus
     )
 })
 }
@@ -12594,6 +12619,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_establish_secure_session() != 52793) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_export_identity() != 56597) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_finalize_file() != 48884) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -12703,6 +12731,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_identity_assertion() != 12802) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_import_identity() != 45034) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_initialize_mls() != 28255) {

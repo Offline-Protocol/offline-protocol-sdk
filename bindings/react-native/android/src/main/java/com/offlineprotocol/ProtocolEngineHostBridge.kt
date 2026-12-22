@@ -436,6 +436,19 @@ object ProtocolEngineHostBridge {
 
     }
 
+    fun exportIdentity(host: ProtocolEngineHost, ctx: Context?, arguments: Any?): Any? {
+
+        val map = mapFromAny(arguments)
+        val key = Base64.decode(requireString(map, "wrappingKeyBase64"), Base64.DEFAULT)
+        try {
+            val blob = host.requireProtocolBridge().exportIdentity(key.map { it.toUByte() })
+            return Base64.encodeToString(blob.map { it.toByte() }.toByteArray(), Base64.NO_WRAP)
+        } finally {
+            key.fill(0)
+        }
+
+    }
+
     fun finalizeFile(host: ProtocolEngineHost, ctx: Context?, arguments: Any?): Any? {
 
         val map = mapFromAny(arguments)
@@ -706,6 +719,22 @@ object ProtocolEngineHostBridge {
 
         val map = mapFromAny(arguments)
         return host.protocol?.hasPendingKeyPackage(requireString(map, "peerId")) ?: false
+
+    }
+
+    fun importIdentity(host: ProtocolEngineHost, ctx: Context?, arguments: Any?): Any? {
+
+        val map = mapFromAny(arguments)
+        val blob = Base64.decode(requireString(map, "blobBase64"), Base64.DEFAULT)
+        val key = Base64.decode(requireString(map, "wrappingKeyBase64"), Base64.DEFAULT)
+        try {
+            return host.requireProtocolBridge().importIdentity(
+                blob.map { it.toUByte() },
+                key.map { it.toUByte() },
+            )
+        } finally {
+            key.fill(0)
+        }
 
     }
 

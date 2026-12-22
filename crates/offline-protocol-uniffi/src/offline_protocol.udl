@@ -2228,6 +2228,50 @@ interface OfflineProtocol {
     // This is the public key used for MLS operations and can be shared with others.
     [Throws=ProtocolError]
     sequence<u8> get_identity_public_key();
+
+    // Seal this device's identity key so it can be moved to another device
+    // (ADR 0044). Returns "OPID" || version || nonce || ciphertext,
+    // XChaCha20-Poly1305 under a key derived from wrapping_key. The private
+    // key never crosses this boundary in the clear.
+    //
+    // wrapping_key is exactly 32 bytes of key material, NOT a passphrase:
+    // nothing here stretches it, so derive it with a password KDF if it
+    // starts as something a person types. Whoever holds the blob and that
+    // key is this user, permanently: an address cannot be rotated.
+    //
+    // The blob is the identity and nothing else. No session, group or
+    // message is in it. One identity runs on one device: once the other
+    // device has started, stop this one and erase it. Two devices answering
+    // as one address tear down each other's sessions.
+    //
+    // MlsNotInitialized before initialize_mls; InvalidArgument for a
+    // wrapping key that is not 32 bytes.
+    [Throws=ProtocolError]
+    sequence<u8> export_identity(sequence<u8> wrapping_key);
+
+    // Open an identity export and stage it, so that the next initialize_mls
+    // (or initialize_mls_with_file_stores) installs it and this device takes
+    // the exported address, which is returned. Call it after constructing
+    // the instance and before initializing MLS.
+    //
+    // An import only ever fills an empty store. Initialization fails with
+    // InvalidState over a store that already holds a different identity,
+    // with nothing written, and keeps failing on this instance: it never
+    // replaces a key and never falls back to minting one. Erase the store
+    // first. A fresh install is empty, except where the platform keeps the
+    // store across an uninstall, as the iOS Keychain does. A store that
+    // already holds this same identity is left as it is.
+    //
+    // The device starts with the address and nothing else: each 1:1 session
+    // is rebuilt when either side next writes, and groups are rejoined by
+    // being removed and added again.
+    //
+    // InvalidArgument for a blob that is not an export, is a layout this
+    // build does not know, or does not open under wrapping_key (a wrong key
+    // and a damaged blob are one answer). InvalidState after MLS is
+    // initialized.
+    [Throws=ProtocolError]
+    string import_identity(sequence<u8> blob, sequence<u8> wrapping_key);
     
     // DEPRECATED: use the namespace-level derive_address instead.
     // Returns the same "off1..." address, but accepts any input length rather

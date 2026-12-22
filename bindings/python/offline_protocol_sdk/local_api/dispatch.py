@@ -222,6 +222,8 @@ PLATFORM: frozenset[str] = frozenset(
         "initialize_mls_with_file_stores",
         "close_file_stores",
         "close_stores",
+        "export_identity",
+        "import_identity",
         # telemetry (C12)
         "enable_telemetry",
         "disable_telemetry",

@@ -18,6 +18,23 @@ Questions about a release, or about upgrading to one? Ask in the
 
 ### Added
 
+- **An identity can move to a new device.** `export_identity(wrapping_key)`
+  seals the identity key under 32 bytes the application supplies, and
+  `import_identity(blob, wrapping_key)`, called before MLS is initialized,
+  makes a fresh install start as that address (`exportIdentity` and
+  `importIdentity` on React Native and Flutter). A person who replaces their
+  phone keeps their address, and contacts do not connect again. The private
+  key never crosses the API in the clear. The blob is the identity and
+  nothing else: each 1:1 session is rebuilt when either side next writes,
+  and a group is rejoined by an admin removing the address and adding it
+  again. A personal space is rejoined the same way: unlink the address on
+  another linked device, then link with a code. An import only fills an empty
+  store and never replaces a key, and an iPhone that ran the application
+  before is not empty until it is wiped, because iOS keeps the Keychain. One
+  identity runs on one device, so erase the old one once the new one has
+  started. The wrapping key is key material, not a passphrase
+  ([ADR 0044](docs/adr/0044-an-identity-moves-it-is-never-copied.md),
+  threat model R38). The local API refuses both calls.
 - **An undelivered message can be taken back.**
   `cancel_outgoing_message(message_id)` (`cancelOutgoingMessage` on React
   Native and Flutter) removes a message from everything on this device that

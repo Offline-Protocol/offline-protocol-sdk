@@ -590,6 +590,15 @@ internal object EngineMethodHandlers {
     }
 
     @JvmStatic
+    fun exportIdentity(
+        host: ProtocolEngineHost,
+        env: FlutterEngineChannel.Environment,
+        arguments: Any?,
+    ): Any? {
+        return com.offlineprotocol.ProtocolEngineHostBridge.exportIdentity(host, env.context, arguments)
+    }
+
+    @JvmStatic
     fun finalizeFile(
         host: ProtocolEngineHost,
         env: FlutterEngineChannel.Environment,
@@ -840,6 +849,15 @@ internal object EngineMethodHandlers {
         arguments: Any?,
     ): Any? {
         return com.offlineprotocol.ProtocolEngineHostBridge.hasPendingKeyPackage(host, env.context, arguments)
+    }
+
+    @JvmStatic
+    fun importIdentity(
+        host: ProtocolEngineHost,
+        env: FlutterEngineChannel.Environment,
+        arguments: Any?,
+    ): Any? {
+        return com.offlineprotocol.ProtocolEngineHostBridge.importIdentity(host, env.context, arguments)
     }
 
     @JvmStatic

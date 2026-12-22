@@ -7719,6 +7719,10 @@ module UniFFILib
     [:uint64, RustBuffer.by_value, RustCallStatus.by_ref],
     RustBuffer.by_value
   
+  attach_function :uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_export_identity,
+    [:uint64, RustBuffer.by_value, RustCallStatus.by_ref],
+    RustBuffer.by_value
+  
   attach_function :uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_finalize_file,
     [:uint64, RustBuffer.by_value, RustCallStatus.by_ref],
     :void
@@ -7865,6 +7869,10 @@ module UniFFILib
   
   attach_function :uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_identity_assertion,
     [:uint64, RustBuffer.by_value, RustCallStatus.by_ref],
+    RustBuffer.by_value
+  
+  attach_function :uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_import_identity,
+    [:uint64, RustBuffer.by_value, RustBuffer.by_value, RustCallStatus.by_ref],
     RustBuffer.by_value
   
   attach_function :uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_initialize_mls,
@@ -9047,6 +9055,10 @@ module UniFFILib
     [],
     :uint16
   
+  attach_function :uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_export_identity,
+    [],
+    :uint16
+  
   attach_function :uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_finalize_file,
     [],
     :uint16
@@ -9192,6 +9204,10 @@ module UniFFILib
     :uint16
   
   attach_function :uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_identity_assertion,
+    [],
+    :uint16
+  
+  attach_function :uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_import_identity,
     [],
     :uint16
   
@@ -13292,6 +13308,12 @@ end
     result = ::OfflineProtocol.rust_call_with_error(ProtocolError,:uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_establish_secure_session,uniffi_clone_handle(),RustBuffer.alloc_from_string(peer_id))
     return result.consume_into_OptionalTypeMlsWelcomeMessage
   end
+  def export_identity(wrapping_key)
+        wrapping_key = wrapping_key.map { |v| ::OfflineProtocol::uniffi_in_range(v, "u8", 0, 2**8) }
+        RustBuffer.check_lower_Sequenceu8(wrapping_key)
+    result = ::OfflineProtocol.rust_call_with_error(ProtocolError,:uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_export_identity,uniffi_clone_handle(),RustBuffer.alloc_from_Sequenceu8(wrapping_key))
+    return result.consume_into_Sequenceu8
+  end
   def finalize_file(file_id)
         file_id = ::OfflineProtocol::uniffi_utf8(file_id)
         
@@ -13481,6 +13503,14 @@ end
         RustBuffer.check_lower_Sequenceu8(signed_data)
     result = ::OfflineProtocol.rust_call_with_error(ProtocolError,:uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_identity_assertion,uniffi_clone_handle(),RustBuffer.alloc_from_Sequenceu8(signed_data))
     return result.consume_into_Sequenceu8
+  end
+  def import_identity(blob, wrapping_key)
+        blob = blob.map { |v| ::OfflineProtocol::uniffi_in_range(v, "u8", 0, 2**8) }
+        RustBuffer.check_lower_Sequenceu8(blob)
+        wrapping_key = wrapping_key.map { |v| ::OfflineProtocol::uniffi_in_range(v, "u8", 0, 2**8) }
+        RustBuffer.check_lower_Sequenceu8(wrapping_key)
+    result = ::OfflineProtocol.rust_call_with_error(ProtocolError,:uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_import_identity,uniffi_clone_handle(),RustBuffer.alloc_from_Sequenceu8(blob),RustBuffer.alloc_from_Sequenceu8(wrapping_key))
+    return result.consume_into_string
   end
   def initialize_mls(secure_storage, protocol_state_storage)
         secure_storage = secure_storage

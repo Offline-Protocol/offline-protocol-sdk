@@ -137,6 +137,8 @@ enum FlutterEngineChannel {
             return try ProtocolEngineHostBridge.eraseCustody(host: host, env: env, arguments: arguments)
         case "establishSecureSession":
             return try ProtocolEngineHostBridge.establishSecureSession(host: host, env: env, arguments: arguments)
+        case "exportIdentity":
+            return try ProtocolEngineHostBridge.exportIdentity(host: host, env: env, arguments: arguments)
         case "finalizeFile":
             return try ProtocolEngineHostBridge.finalizeFile(host: host, env: env, arguments: arguments)
         case "flushTelemetry":
@@ -193,6 +195,8 @@ enum FlutterEngineChannel {
             return try ProtocolEngineHostBridge.getTransportMetrics(host: host, env: env, arguments: arguments)
         case "hasPendingKeyPackage":
             return try ProtocolEngineHostBridge.hasPendingKeyPackage(host: host, env: env, arguments: arguments)
+        case "importIdentity":
+            return try ProtocolEngineHostBridge.importIdentity(host: host, env: env, arguments: arguments)
         case "initializeMlsWithSecureStorage":
             return try ProtocolEngineHostBridge.initializeMlsWithSecureStorage(host: host, env: env, arguments: arguments)
         case "internetConfirmSent":

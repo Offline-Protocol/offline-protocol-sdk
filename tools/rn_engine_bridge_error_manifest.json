@@ -480,6 +480,14 @@
     "code": "ERROR_NOT_INITIALIZED",
     "message": "Protocol not initialized"
   },
+  "exportIdentity": {
+    "code": "ERROR_IDENTITY_EXPORT",
+    "message": "Protocol not initialized"
+  },
+  "importIdentity": {
+    "code": "ERROR_IDENTITY_IMPORT",
+    "message": "Protocol not initialized"
+  },
   "signDataBase64": {
     "code": "ERROR_NOT_INITIALIZED",
     "message": "Protocol not initialized"

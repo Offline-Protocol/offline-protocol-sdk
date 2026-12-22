@@ -34,6 +34,7 @@ public interface OfflineProtocolInterface {
     public void endTelemetrySession();
     public void eraseCustody() throws ProtocolException;
     public MlsWelcomeMessage establishSecureSession(java.lang.String peerId) throws ProtocolException;
+    public java.util.List<java.lang.Byte> exportIdentity(java.util.List<java.lang.Byte> wrappingKey) throws ProtocolException;
     public void finalizeFile(java.lang.String fileId) throws ProtocolException;
     public void flushTelemetry();
     public boolean flushTelemetryBlocking(long deadlineMs);
@@ -71,6 +72,7 @@ public interface OfflineProtocolInterface {
     public GroupRichReadiness groupRichReadiness(java.lang.String groupId) throws ProtocolException;
     public boolean hasPendingKeyPackage(java.lang.String peerId);
     public java.util.List<java.lang.Byte> identityAssertion(java.util.List<java.lang.Byte> signedData) throws ProtocolException;
+    public java.lang.String importIdentity(java.util.List<java.lang.Byte> blob, java.util.List<java.lang.Byte> wrappingKey) throws ProtocolException;
     public void initializeMls(MlsStorageProvider secureStorage, ProtocolStateStorageProvider protocolStateStorage) throws ProtocolException;
     public void initializeMlsWithFileStores(java.lang.String mlsRoot, java.lang.String stateRoot, byte[] storeKey) throws ProtocolException;
     public void internetAddressDeclarationRefused(java.lang.String reason);

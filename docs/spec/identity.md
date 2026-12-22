@@ -14,6 +14,26 @@ independently of the identity key. An implementation that adds such a rotation
 breaks the leaf identity binding described in
 [Group protocol](group-protocol.md) and MUST re-derive the binding rules first.
 
+### Moving the key to another install
+
+One key is held by one running install. It can be moved, sealed, to an
+install that holds none
+([ADR 0044](../adr/0044-an-identity-moves-it-is-never-copied.md)):
+
+```
+export = "OPID" || version(1 byte, 0x01) || nonce(24) || ciphertext
+key    = HMAC-SHA256(wrapping_key, "offline-protocol/identity-export/v1")
+ciphertext = XChaCha20-Poly1305(key, nonce, private(32) || public(32),
+                                aad = "OPID" || version)
+```
+
+`wrapping_key` is 32 bytes the application supplies and is not stretched. A
+reader MUST refuse any other version, and MUST refuse a pair whose private
+half does not sign for its public half. An import MUST NOT replace a key an
+install already holds. No session, group or key package state is part of an
+export: the importing install has the address and rebuilds the rest, and the
+exporting install MUST stop using the key.
+
 ## Address derivation
 
 An address is a self-certifying name: it is a function of the identity public

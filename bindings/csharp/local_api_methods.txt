@@ -58,6 +58,7 @@ derive_user_id_from_public_key
 emit_test_event
 erase_custody
 establish_secure_session
+export_identity
 finalize_file
 force_transport
 forward_message
@@ -93,6 +94,7 @@ group_relay_sync_state
 group_rich_readiness
 has_pending_key_package
 identity_assertion
+import_identity
 internet_address_declaration_refused
 internet_address_declared
 internet_confirm_sent

@@ -17,6 +17,7 @@ pub mod fast_link;
 pub mod file_store;
 pub mod file_transfer;
 mod group_mesh;
+pub mod identity_transfer;
 mod media_envelope;
 pub mod mls;
 pub mod mls_observability;

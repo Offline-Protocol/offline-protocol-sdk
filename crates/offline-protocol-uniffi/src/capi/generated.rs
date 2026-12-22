@@ -3669,6 +3669,19 @@ pub fn call_engine(target: &crate::OfflineProtocol, method: &str, mut args: Fiel
             let result = target.get_identity_public_key()?;
             Ok(result.encode())
         }
+        "export_identity" => {
+            let arg_wrapping_key = args.take("wrapping_key")?;
+            args.finish()?;
+            let result = target.export_identity(arg_wrapping_key)?;
+            Ok(result.encode())
+        }
+        "import_identity" => {
+            let arg_blob = args.take("blob")?;
+            let arg_wrapping_key = args.take("wrapping_key")?;
+            args.finish()?;
+            let result = target.import_identity(arg_blob, arg_wrapping_key)?;
+            Ok(result.encode())
+        }
         "derive_user_id_from_public_key" => {
             let arg_public_key = args.take("public_key")?;
             args.finish()?;
