@@ -27635,6 +27635,161 @@ fn a_frame_that_arrives_after_its_expiry_is_not_shown_and_not_acknowledged() {
     assert_eq!(protocol.receive_message().unwrap().id, unreadable.id);
 }
 
+/// A device that was off when the time passed does not send the message at
+/// launch. The start flush runs before the first tick, and a host may start
+/// and tick the engine before it attaches storage, so the sweep has to run
+/// ahead of each flush and has to look again at whatever a restore brings
+/// in. With the sweep at the end of the tick alone, both orders sent it.
+#[test]
+fn a_message_that_expired_while_the_device_was_off_is_not_sent_at_launch() {
+    let storage = Arc::new(InMemoryStorage::new());
+    let expires_at_ms;
+    {
+        let mut protocol = OfflineProtocol::new(outbox_persistence_config()).unwrap();
+        protocol
+            .enable_message_persistence_for_test(storage.clone())
+            .unwrap();
+        let flaky = FlakyTransport::fail_first(TransportType::BLE, u32::MAX);
+        protocol
+            .transport_manager_mut()
+            .add_transport(TransportType::BLE, Box::new(flaky));
+        protocol.start().unwrap();
+        let options = expiring(1_000);
+        expires_at_ms = options.expires_at_ms.unwrap();
+        protocol
+            .send_message_with("bob", "soon stale", options)
+            .unwrap();
+    }
+    let records = storage.list_keys(storage_keys::OUTBOX).unwrap();
+    assert_eq!(records.len(), 1);
+    let record = storage
+        .load(storage_keys::OUTBOX, &records[0])
+        .unwrap()
+        .unwrap();
+    while Utc::now().timestamp_millis() <= expires_at_ms {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    for storage_first in [true, false] {
+        storage
+            .store(storage_keys::OUTBOX, &records[0], &record)
+            .unwrap();
+        let mut protocol = OfflineProtocol::new(create_test_config()).unwrap();
+        let transport = FlakyTransport::fail_first(TransportType::BLE, 0);
+        let sent = transport.sent_messages.clone();
+        protocol
+            .transport_manager_mut()
+            .add_transport(TransportType::BLE, Box::new(transport));
+        let events: Arc<Mutex<Vec<Event>>> = Arc::new(Mutex::new(Vec::new()));
+        let seen = events.clone();
+        protocol.on_event(move |event| seen.lock().unwrap().push(event));
+
+        if storage_first {
+            protocol
+                .enable_message_persistence_for_test(storage.clone())
+                .unwrap();
+            assert_eq!(protocol.outbox_entry_count(), 1);
+            protocol.start().unwrap();
+        } else {
+            protocol.start().unwrap();
+            protocol.process().unwrap();
+            protocol
+                .enable_message_persistence_for_test(storage.clone())
+                .unwrap();
+            assert_eq!(protocol.outbox_entry_count(), 1);
+            protocol.flush_outbox_all();
+        }
+        protocol.process().unwrap();
+
+        let sent: Vec<String> = sent.lock().unwrap().iter().map(|m| m.id.as_str()).collect();
+        assert!(
+            !sent.contains(&records[0]),
+            "storage_first={storage_first}: an expired message was sent"
+        );
+        assert_eq!(expired_failures(&events), vec![records[0].clone()]);
+        assert_eq!(protocol.outbox_entry_count(), 0);
+    }
+}
+
+/// A transport holds an accepted frame in its own queue until the platform
+/// takes it, for minutes on a busy link, so an expiry has to take it out of
+/// there too, as a cancel does.
+#[test]
+fn an_expired_message_leaves_the_transport_queue_and_its_neighbour_stays() {
+    use offline_protocol_transport::ble::{BleTransport, PeerDevice};
+    let mut protocol = OfflineProtocol::new(create_test_config()).unwrap();
+    let ble = BleTransport::new("user123");
+    ble.start().unwrap();
+    ble.on_peer_discovered(PeerDevice {
+        device_id: "bob".to_string(),
+        address: "aa".to_string(),
+        rssi: -50,
+        last_seen: offline_protocol_core::time::SystemTime::now(),
+        connected: true,
+    });
+    protocol
+        .transport_manager_mut()
+        .add_transport(TransportType::BLE, Box::new(ble));
+    protocol.start().unwrap();
+    let expiring_id = protocol
+        .send_message_with("bob", "for a minute", expiring(60_000))
+        .unwrap();
+    let kept = send_to_bob(&mut protocol, "whenever");
+    let queued = protocol.transport_manager.queued_message_ids();
+    assert!(queued.contains(&expiring_id.as_str()) && queued.contains(&kept.as_str()));
+
+    protocol.expire_due_messages_at(Utc::now().timestamp_millis() + 120_000);
+
+    let queued = protocol.transport_manager.queued_message_ids();
+    assert!(!queued.contains(&expiring_id.as_str()));
+    assert!(queued.contains(&kept.as_str()));
+}
+
+/// A flush that finds the session still not ready queues the message again
+/// as a new record. That record has to carry the expiry, in memory and in
+/// storage, or one early flush makes the message permanent. And a flush that
+/// comes after the time drops the message instead of sending it.
+#[test]
+fn a_flush_keeps_the_expiry_of_what_it_requeues_and_drops_what_has_expired() {
+    let mut config = create_test_config();
+    config.encryption.enabled = true;
+    config.encryption.require_encryption = true;
+    config.encryption.store_pending = true;
+    let mut protocol = OfflineProtocol::new(config).unwrap();
+    protocol
+        .initialize_mls_for_test(Arc::new(crate::mls::InMemoryStorage::new()))
+        .unwrap();
+    let events = started_protocol_events(&mut protocol);
+
+    let options = expiring(60_000);
+    let expires_at_ms = options.expires_at_ms;
+    let message_id = protocol
+        .send_message_with(id("bob"), "for a minute", options)
+        .unwrap();
+
+    protocol.flush_pending_messages(&id("bob")).unwrap();
+
+    let pending = &protocol.pending_encrypted_messages[&id("bob")];
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].message_id, message_id);
+    assert_eq!(pending[0].expires_at_ms, expires_at_ms);
+    let persisted = protocol
+        .load_pending_messages_from_storage(&id("bob"))
+        .unwrap();
+    assert_eq!(persisted[0].expires_at_ms, expires_at_ms);
+
+    // The time passes with no tick in between: the app was suspended.
+    protocol
+        .pending_encrypted_messages
+        .get_mut(&id("bob"))
+        .unwrap()[0]
+        .expires_at_ms = Some(1);
+    protocol.next_message_expiry_ms = Some(1);
+    protocol.flush_pending_messages(&id("bob")).unwrap();
+    assert!(!protocol.pending_encrypted_messages.contains_key(&id("bob")));
+    assert_eq!(expired_failures(&events), vec![message_id.as_str()]);
+}
+
 /// `false` is an answer, not an error: the id is well formed and this device
 /// holds nothing for it. Something that is not an id at all is the caller's
 /// mistake and says so.

@@ -136,6 +136,24 @@ it, so a Deferred outcome that unmarks its identifier waits for nothing, and
 a frame a receiver could not process is simply not seen; the sender's next
 update replaces it.
 
+## A message with an expiry
+
+**The engine never hands a carrier a message past the expiry its sender gave
+it.** The sweep that drops expired messages therefore runs ahead of everything
+that sends one again: first in the tick, and first in every outbox and
+pending-queue flush. Running it at the end of the tick alone sent expired
+messages at launch, because `start()` flushes before the first tick. Every
+restore makes the next sweep look at what it brought in, and a flush that puts
+a message back in the queue puts its expiry back too. The message also leaves
+the transports' own queues, as a cancelled one does. It settles as
+`message_failed` with reason `"Message expired"`.
+
+**The recipient of an expired frame does nothing with it**: it is not shown,
+not acknowledged, and its identifier is not remembered. This check runs before
+the duplicate check. The two clocks are independent, so either side may judge
+the message expired first. An acknowledgement lost near the expiry can leave
+the sender reporting a failure for a message the recipient showed.
+
 ## Acknowledgements on a mesh link
 
 **An acknowledgement is queued ahead of data, and one frame may answer up to

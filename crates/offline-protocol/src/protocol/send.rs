@@ -2356,6 +2356,7 @@ impl OfflineProtocol {
     /// `MessageSent`/`MessageDelivered`/`MessageFailed`. A re-queue (session
     /// flapped back to not-ready) keeps the id too.
     pub(super) fn flush_pending_messages(&mut self, recipient: &str) -> Result<()> {
+        self.expire_due_messages();
         if let Some(pending) = self.pending_encrypted_messages.remove(recipient) {
             // Blocking is bidirectional (we neither receive from nor send
             // to): a recipient blocked after messages were queued drops the
@@ -2472,7 +2473,11 @@ impl OfflineProtocol {
                     Ok(OutboundSendPreparation::Ready(c)) => c,
                     Ok(OutboundSendPreparation::Queued(message_id)) => {
                         // Re-queued for later (session still not ready),
-                        // keeping the original id.
+                        // keeping the original id. It is a new record, so
+                        // the expiry is put on it again.
+                        if let Some(at) = msg.expires_at_ms {
+                            self.set_pending_message_expiry(recipient, &message_id, at);
+                        }
                         debug!(message_id = %message_id, "Pending message re-queued");
                         continue;
                     }
@@ -3893,6 +3898,7 @@ impl OfflineProtocol {
             return;
         };
         pending.expires_at_ms = Some(expires_at_ms);
+        pending.measure();
         let pending = pending.clone();
         self.persist_pending_message(recipient, &pending);
         self.note_message_expiry(expires_at_ms);
@@ -3901,10 +3907,16 @@ impl OfflineProtocol {
     /// Drops every message whose sender-chosen expiry has passed from
     /// everything that could send it again, and tells the application.
     ///
-    /// Invariant: a message is never sent after its expiry. The sweep runs
-    /// on the engine's tick, so a message can be sent up to one tick late,
-    /// and every send path that could beat the sweep to it goes through the
-    /// outbox or the pending queue this empties.
+    /// Invariant: the engine never hands a carrier a message past its
+    /// expiry. Every path that sends a message again starts from the outbox
+    /// or the pending queue, so this runs ahead of each of them: first in
+    /// the tick, and first in every flush. A flush cannot rely on the tick,
+    /// because `start()` flushes before the first one and a peer can appear
+    /// after the application was suspended for hours. The gate makes the
+    /// call free when nothing is due.
+    ///
+    /// A frame a transport accepted in time can still wait in its queue, so
+    /// it is withdrawn from there too, at the next of these calls.
     pub(super) fn expire_due_messages(&mut self) {
         self.expire_due_messages_at(Utc::now().timestamp_millis());
     }
@@ -3944,11 +3956,16 @@ impl OfflineProtocol {
             let attempts = self
                 .forget_outbound_message(&message_id)
                 .map_or(0, |entry| entry.attempt_count);
+            self.mesh_resend_generations.remove(&message_id);
+            // A resend that found the session gone leaves a plaintext copy
+            // here under the same id (see `reseal_resend_content`).
+            self.cancel_pending_session_message(&message_id);
+            self.transport_manager.withdraw(&message_id.as_str());
             info!(message_id = %message_id, "Message reached its expiry; dropping it");
-            self.emit_settlement(
+            self.settle_restored_outbox_failures([(
                 Event::message_failed(message_id, Self::MESSAGE_EXPIRED_REASON, attempts),
                 app_send,
-            );
+            )]);
         }
         for message_id in expired_pending {
             if self.cancel_pending_session_message(&message_id) {

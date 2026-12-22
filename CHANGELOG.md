@@ -31,7 +31,8 @@ Questions about a release, or about upgrading to one? Ask in the
   relays can read when a message expires; a recipient on an older release
   shows the message whenever it arrives; and a copy a relay already holds
   is not recalled. 1:1 text sends only for now: group and media sends take
-  no expiry.
+  no expiry. **Java:** the positional `new SendMessageOptions(…)` takes a
+  trailing `Long expiresAtMs`; pass `null`.
 - **An identity can move to a new device.** `export_identity(wrapping_key)`
   seals the identity key under 32 bytes the application supplies, and
   `import_identity(blob, wrapping_key)`, called before MLS is initialized,

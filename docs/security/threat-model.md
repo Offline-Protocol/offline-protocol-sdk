@@ -953,7 +953,8 @@ custodian to be trusted about provenance, which it is not.
 
 A sealed payload is opaque at every hop, but the outer frame is not: sender,
 recipient, identifier, application id, priority, hop fields, timestamp and
-size are readable by whoever holds it. A forwarder learns them for five
+size are readable by whoever holds it, and so is the expiry of a message its
+sender gave one (`__expires`). A forwarder learns them for five
 seconds in memory. A custodian keeps them for hours, on disk, for traffic
 between two other parties, and an A1 or A2 adversary who volunteers as a
 custodian collects them by design.
