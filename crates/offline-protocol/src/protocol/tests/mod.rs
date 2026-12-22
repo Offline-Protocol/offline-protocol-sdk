@@ -27860,6 +27860,46 @@ fn an_undecryptable_answer_after_the_expiry_resends_nothing() {
     assert_eq!(expired_failures(&events), vec![msg_id.as_str()]);
 }
 
+/// A frame that arrives in time and expires while it waits to be decrypted is
+/// dropped by the drain like one that arrives late: not shown, not answered
+/// and not remembered, so a second copy is not answered as a duplicate. The
+/// same frame still inside its expiry is delivered and acknowledged, which
+/// shows that the drain could have answered.
+#[test]
+fn a_frame_that_expires_while_it_waits_to_be_decrypted_is_dropped() {
+    let now = Utc::now().timestamp_millis();
+    for (at, delivered) in [(now + 60_000, true), (now - 1, false)] {
+        let (mut bob, bob_handle, alice_manager) = hard_failure_pair(true);
+        let encrypted = alice_manager
+            .encrypt_for_user(&id("bob"), b"for a minute")
+            .unwrap();
+        let mut wire = encrypted_wire(&encrypted, None);
+        wire.metadata
+            .insert("__expires".to_string(), at.to_string());
+        let msg_id = wire.id.as_str().to_string();
+
+        bob.enqueue_pending_decryption_via(&id("alice"), &wire, Some(TransportType::Internet));
+        bob_handle.clear_sent_messages();
+        bob.process_pending_decryption(&id("alice"));
+
+        let shown = std::iter::from_fn(|| bob.receive_message())
+            .filter(|m| m.id == wire.id)
+            .count();
+        assert_eq!(shown, usize::from(delivered));
+        assert_eq!(
+            acks_for(&bob_handle.sent_messages(), &msg_id),
+            (usize::from(delivered), 0)
+        );
+        assert_eq!(bob.deduplicator.is_duplicate(&wire.id), delivered);
+
+        if !delivered {
+            bob_handle.queue_message(wire);
+            assert!(bob.receive_message().is_none());
+            assert_eq!(acks_for(&bob_handle.sent_messages(), &msg_id), (0, 0));
+        }
+    }
+}
+
 /// `false` is an answer, not an error: the id is well formed and this device
 /// holds nothing for it. Something that is not an id at all is the caller's
 /// mistake and says so.
