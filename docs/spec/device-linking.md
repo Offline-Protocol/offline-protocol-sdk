@@ -227,7 +227,7 @@ contact.
 
 ## Judging a request
 
-The issuing device answers in this order, and every exit before step 9 is a
+The issuing device answers in this order, and every exit before step 10 is a
 refusal that admits nobody:
 
 | Step | Check | Refusal reason |
@@ -240,7 +240,8 @@ refusal that admits nobody:
 | 6 | The code is spent here, whatever follows | |
 | 7 | This device still holds its personal space | `unavailable` |
 | 8 | The sender is not already in it, unless this device admitted it on an earlier request; the space (not counting the sender) holds fewer than 16 devices; and the request carries a key package | `already_linked`, `space_full`, `invalid_request` |
-| 9 | The device is added through the group invite path | `invite_failed` |
+| 9 | The admission is recorded, durably | `unavailable` |
+| 10 | The device is added through the group invite path | `invite_failed` |
 
 Step 2 is defence in depth: the [control-plane gate](control-messages.md)
 drops an unsigned `__CONN_REQ__` before it reaches this table, so in practice
@@ -275,22 +276,23 @@ window and at most one answer per signed request it sends. At most 64 asking
 devices are tracked at once, and a flood of distinct senders past that is
 refused silently rather than growing a table.
 
-Just before step 9 the issuer records the request's `data_versions` as an
+Just before step 10 the issuer records the request's `data_versions` as an
 attestation for the joiner, so the Add commit carries it to the other devices.
-A request refused before step 9 teaches the issuer nothing.
+A request refused before step 10 teaches the issuer nothing.
 
 On success the device is added as an admin, the Welcome carries the link id
 (below), and the issuer emits `device_linked`. Every other device in the
 space emits `device_linked` when it applies the add commit.
 
-The issuer records the device in `admitted` just before step 9, durably. The
-invite adds the member in MLS before it builds and sends the Welcome, and
-either of those can still fail. A device refused as `invite_failed` after
-that point is on the roster as a member it cannot use, and it deleted the key
-package that member was built on when it heard the refusal. Without the entry
-every later code from it would be refused as `already_linked`; with it, the
-device's next request on a newer code replaces that member, across a restart
-of the issuer as well (see [Linking again](#linking-again)). The entry is
+Step 9 records the device in `admitted`, before the invite and durably, and an
+issuer that cannot write the entry admits nobody. The invite adds the member
+in MLS before it builds and sends the Welcome, and either of those can still
+fail. A device refused as `invite_failed` after that point is on the roster as
+a member it cannot use, and it deleted the key package that member was built
+on when it heard the refusal. Without the entry every later code from it would
+be refused as `already_linked`; with it, the device's next request on a newer
+code replaces that member, across a restart of the issuer as well (see
+[Linking again](#linking-again)). The entry is
 dropped when the roster shows the add never happened, and when another
 device's commit adds the device, since that device admitted it.
 
@@ -299,7 +301,7 @@ device's commit adds the device, since that device admitted it.
 A sender already in the space is linking again when this device admitted it
 and the request is later, by its `timestamp_ms`, than the request that
 admitted it. The issuer replaces its member: it removes the sender, then
-admits it as in step 9 on the key package the request carries. Both changes
+admits it as in steps 9 and 10 on the key package the request carries. Both changes
 are reported as for any other removal and admission.
 
 Such a sender holds no working member, which is why replacing it is safe and
