@@ -27790,6 +27790,50 @@ fn a_flush_keeps_the_expiry_of_what_it_requeues_and_drops_what_has_expired() {
     assert_eq!(expired_failures(&events), vec![message_id.as_str()]);
 }
 
+/// The expiry is in the first record written, not added by a second write: a
+/// crash between two writes would leave a plaintext message on disk with no
+/// expiry, to be sent whenever a session appears. The queue's byte budget
+/// counts it too.
+#[test]
+fn a_queued_message_is_stored_with_its_expiry_in_one_write() {
+    let mut config = create_test_config();
+    config.encryption.enabled = true;
+    config.encryption.store_pending = true;
+    let mut protocol = OfflineProtocol::new(config).unwrap();
+    protocol
+        .initialize_mls_for_test(Arc::new(crate::mls::InMemoryStorage::new()))
+        .unwrap();
+
+    // The restore above opened the gate; close it to see the queue note `at`.
+    protocol.next_message_expiry_ms = None;
+
+    let at = Utc::now().timestamp_millis() + 60_000;
+    protocol.queue_pending_message_at(
+        &id("bob"),
+        "for a minute",
+        MessagePriority::Medium,
+        MessageId::new(),
+        None,
+        None,
+        ContentType::Text,
+        None,
+        None,
+        None,
+        Some(at),
+        Utc::now(),
+    );
+
+    let persisted = protocol
+        .load_pending_messages_from_storage(&id("bob"))
+        .unwrap();
+    assert_eq!(persisted[0].expires_at_ms, Some(at));
+    assert_eq!(protocol.next_message_expiry_ms, Some(at));
+    let queued = &protocol.pending_encrypted_messages[&id("bob")][0];
+    let mut measured = queued.clone();
+    measured.measure();
+    assert_eq!(queued.serialized_bytes, measured.serialized_bytes);
+}
+
 /// `false` is an answer, not an error: the id is well formed and this device
 /// holds nothing for it. Something that is not an id at all is the caller's
 /// mistake and says so.
@@ -38197,6 +38241,7 @@ fn test_pending_expiry_is_bounded_per_pass() {
                 None,
                 None,
                 None,
+                None,
                 long_expired,
             );
         }
@@ -38629,6 +38674,7 @@ fn test_flush_does_not_dispatch_entries_past_their_absolute_lifetime() {
         None,
         None,
         ContentType::Text,
+        None,
         None,
         None,
         None,

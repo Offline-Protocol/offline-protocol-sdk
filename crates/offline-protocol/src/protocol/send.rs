@@ -224,16 +224,12 @@ impl OfflineProtocol {
             None,
             Some(&rich),
             app_id.as_ref(),
+            expires_at_ms,
             None,
             "send_message_session_pending",
         )? {
             OutboundSendPreparation::Ready(content) => content,
-            OutboundSendPreparation::Queued(message_id) => {
-                if let Some(at) = expires_at_ms {
-                    self.set_pending_message_expiry(&recipient_str, &message_id, at);
-                }
-                return Ok(message_id);
-            }
+            OutboundSendPreparation::Queued(message_id) => return Ok(message_id),
         };
 
         // Create message with potentially encrypted content. Rich extras are
@@ -252,8 +248,7 @@ impl OfflineProtocol {
             message.content_type = content_type;
         }
         if let Some(at) = expires_at_ms {
-            Self::stamp_expiry(&mut message, at);
-            self.note_message_expiry(at);
+            self.stamp_expiry(&mut message, at);
         }
 
         // Tier 2: if the send was encrypted, keep the plaintext provenance so
@@ -383,6 +378,7 @@ impl OfflineProtocol {
             original_message.content_type,
             original_message.media_metadata.clone(),
             Some(&rich),
+            None,
             None,
             None,
             "forward_message_session_pending",
@@ -1811,6 +1807,7 @@ impl OfflineProtocol {
         media_metadata: Option<MediaMetadata>,
         rich: Option<&RichSendExtras>,
         app_id: Option<&AppId>,
+        expires_at_ms: Option<i64>,
         provenance: Option<PendingProvenance>,
         reconciliation_reason: &'static str,
     ) -> Result<OutboundSendPreparation> {
@@ -1899,6 +1896,7 @@ impl OfflineProtocol {
                             media_metadata,
                             rich_extras.cloned(),
                             app_id,
+                            expires_at_ms,
                             provenance,
                             reconciliation_reason,
                         )?;
@@ -1925,6 +1923,7 @@ impl OfflineProtocol {
                         media_metadata,
                         rich_extras.cloned(),
                         app_id,
+                        expires_at_ms,
                         provenance,
                         reconciliation_reason,
                     )?;
@@ -2002,6 +2001,7 @@ impl OfflineProtocol {
         media_metadata: Option<MediaMetadata>,
         rich: Option<RichSendExtras>,
         app_id: Option<&AppId>,
+        expires_at_ms: Option<i64>,
         provenance: Option<PendingProvenance>,
         reconciliation_reason: &'static str,
     ) -> Result<MessageId> {
@@ -2032,6 +2032,7 @@ impl OfflineProtocol {
             media_metadata,
             rich,
             app_id.map(|id| id.as_str().to_string()),
+            expires_at_ms,
             first_queued_at.unwrap_or_else(Utc::now),
         );
         self.kick_pending_session_reconciliation(reconciliation_reason);
@@ -2082,6 +2083,7 @@ impl OfflineProtocol {
             media_metadata,
             rich,
             None,
+            None,
             Utc::now(),
         );
     }
@@ -2113,6 +2115,7 @@ impl OfflineProtocol {
         media_metadata: Option<MediaMetadata>,
         rich: Option<RichSendExtras>,
         app_id: Option<String>,
+        expires_at_ms: Option<i64>,
         queued_at: DateTime<Utc>,
     ) {
         let message_id_str = message_id.as_str().to_string();
@@ -2126,12 +2129,15 @@ impl OfflineProtocol {
             media_metadata,
             rich,
             app_id,
-            expires_at_ms: None,
+            expires_at_ms,
             queued_at,
             serialized_bytes: 0,
         };
         pending.measure();
         let incoming_bytes = pending.serialized_bytes;
+        if let Some(at) = expires_at_ms {
+            self.note_message_expiry(at);
+        }
 
         let mut evicted = Vec::new();
 
@@ -2467,17 +2473,14 @@ impl OfflineProtocol {
                     msg.media_metadata.clone(),
                     msg.rich.as_ref(),
                     flush_app_id.as_ref(),
+                    msg.expires_at_ms,
                     Some(PendingProvenance::requeued(&msg)),
                     "flush_pending",
                 ) {
                     Ok(OutboundSendPreparation::Ready(c)) => c,
                     Ok(OutboundSendPreparation::Queued(message_id)) => {
                         // Re-queued for later (session still not ready),
-                        // keeping the original id. It is a new record, so
-                        // the expiry is put on it again.
-                        if let Some(at) = msg.expires_at_ms {
-                            self.set_pending_message_expiry(recipient, &message_id, at);
-                        }
+                        // keeping the original id.
                         debug!(message_id = %message_id, "Pending message re-queued");
                         continue;
                     }
@@ -2508,7 +2511,7 @@ impl OfflineProtocol {
                         message.media_metadata = msg.media_metadata.clone();
                         message.id = msg.message_id.clone();
                         if let Some(at) = msg.expires_at_ms {
-                            Self::stamp_expiry(&mut message, at);
+                            self.stamp_expiry(&mut message, at);
                         }
                         message
                     }
@@ -2594,6 +2597,10 @@ impl OfflineProtocol {
                 // absolute pending lifetime exists to bound.
                 let merged_deadlines: Vec<DateTime<Utc>> =
                     remaining.iter().map(|m| m.queued_at).collect();
+                // The sender-chosen expiries have a cached minimum of their
+                // own, with the same rule.
+                let merged_expiries: Vec<i64> =
+                    remaining.iter().filter_map(|m| m.expires_at_ms).collect();
                 let queue = self
                     .pending_encrypted_messages
                     .entry(recipient.to_string())
@@ -2610,6 +2617,9 @@ impl OfflineProtocol {
                 });
                 for queued_at in merged_deadlines {
                     self.note_pending_message_expiry(queued_at);
+                }
+                for at in merged_expiries {
+                    self.note_message_expiry(at);
                 }
                 // No write: these entries never left the queue durably. Their
                 // records were written at enqueue, were not deleted above, and
@@ -3771,6 +3781,7 @@ impl OfflineProtocol {
             reseal.media_metadata.clone(),
             reseal.rich.as_ref(),
             Some(&message.app_id),
+            Self::frame_expiry_ms(message),
             Some(PendingProvenance::for_id(message.id.clone())),
             "resend_reseal",
         ) {
@@ -3850,11 +3861,12 @@ impl OfflineProtocol {
     pub const MESSAGE_EXPIRED_REASON: &'static str = "Message expired";
 
     /// Writes the sender's expiry onto the outer frame, where the recipient
-    /// and this device's own outbox read it.
-    fn stamp_expiry(message: &mut Message, expires_at_ms: i64) {
+    /// and this device's own outbox read it, and has the sweep look for it.
+    fn stamp_expiry(&mut self, message: &mut Message, expires_at_ms: i64) {
         message
             .metadata
             .insert(EXPIRES_META_KEY.to_string(), expires_at_ms.to_string());
+        self.note_message_expiry(expires_at_ms);
     }
 
     /// The expiry a frame carries, if it carries a readable one. A value
@@ -3876,32 +3888,6 @@ impl OfflineProtocol {
             self.next_message_expiry_ms
                 .map_or(expires_at_ms, |next| next.min(expires_at_ms)),
         );
-    }
-
-    /// Records the expiry on a message that was queued to wait for a
-    /// session, and writes the record again so a restart keeps it.
-    fn set_pending_message_expiry(
-        &mut self,
-        recipient: &str,
-        message_id: &MessageId,
-        expires_at_ms: i64,
-    ) {
-        let Some(pending) =
-            self.pending_encrypted_messages
-                .get_mut(recipient)
-                .and_then(|messages| {
-                    messages
-                        .iter_mut()
-                        .find(|pending| &pending.message_id == message_id)
-                })
-        else {
-            return;
-        };
-        pending.expires_at_ms = Some(expires_at_ms);
-        pending.measure();
-        let pending = pending.clone();
-        self.persist_pending_message(recipient, &pending);
-        self.note_message_expiry(expires_at_ms);
     }
 
     /// Drops every message whose sender-chosen expiry has passed from
