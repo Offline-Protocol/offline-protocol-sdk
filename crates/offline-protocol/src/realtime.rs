@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 /// The version every frame carries.
 pub const REALTIME_FRAME_VERSION: u8 = 1;
 
-/// Signals the inbox holds before the oldest is dropped. Nothing drains it
+/// Frames the inbox holds before the oldest is dropped. Nothing drains it
 /// in an application that uses no real-time link.
 const INBOX_LIMIT: usize = 32;
 
@@ -122,6 +122,10 @@ pub enum RealtimeSignal {
 ///
 /// Read without the engine's lock. A link's traffic must not wait for the
 /// engine, which may be saving a message to the device.
+///
+/// A block is never dropped, whatever arrives after it: the link it ends
+/// would stay open to a peer the user blocked. Only frames count toward the
+/// limit, and one block at most waits for each peer.
 #[derive(Clone, Default)]
 pub struct RealtimeInbox(Arc<Mutex<VecDeque<RealtimeSignal>>>);
 
@@ -129,8 +133,23 @@ impl RealtimeInbox {
     /// Adds a signal, as the engine does for a frame it decrypted.
     pub fn push(&self, signal: RealtimeSignal) {
         let mut queue = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        if queue.len() >= INBOX_LIMIT {
-            queue.pop_front();
+        match &signal {
+            // It ends every link and offer of its peer's, so nothing that
+            // peer sent before it matters any more.
+            RealtimeSignal::Blocked { peer: blocked } => queue.retain(|waiting| match waiting {
+                RealtimeSignal::Frame { peer, .. } | RealtimeSignal::Blocked { peer } => {
+                    peer != blocked
+                }
+            }),
+            RealtimeSignal::Frame { .. } => {
+                let is_frame =
+                    |waiting: &RealtimeSignal| matches!(waiting, RealtimeSignal::Frame { .. });
+                if queue.iter().filter(|waiting| is_frame(waiting)).count() >= INBOX_LIMIT {
+                    if let Some(oldest) = queue.iter().position(is_frame) {
+                        queue.remove(oldest);
+                    }
+                }
+            }
         }
         queue.push_back(signal);
     }
@@ -205,20 +224,58 @@ mod tests {
         assert!(!format!("{body:?}").contains("secret"));
     }
 
+    fn close_from(peer: &str) -> RealtimeSignal {
+        RealtimeSignal::Frame {
+            peer: peer.to_string(),
+            link: "0".repeat(32),
+            body: RealtimeBody::Close,
+        }
+    }
+
+    fn blocked(peer: &str) -> RealtimeSignal {
+        RealtimeSignal::Blocked {
+            peer: peer.to_string(),
+        }
+    }
+
+    fn drain(inbox: &RealtimeInbox) -> Vec<RealtimeSignal> {
+        std::iter::from_fn(|| inbox.take()).collect()
+    }
+
     #[test]
     fn an_inbox_nobody_reads_stays_small_and_keeps_the_newest() {
         let inbox = RealtimeInbox::default();
         for n in 0..INBOX_LIMIT + 5 {
-            inbox.push(RealtimeSignal::Blocked {
-                peer: n.to_string(),
-            });
+            inbox.push(close_from(&n.to_string()));
         }
-        let first = inbox.take();
-        assert_eq!(
-            first,
-            Some(RealtimeSignal::Blocked {
-                peer: "5".to_string()
-            })
-        );
+        let left = drain(&inbox);
+        assert_eq!(left.len(), INBOX_LIMIT);
+        assert_eq!(left[0], close_from("5"));
+    }
+
+    /// Dropped, it would leave the blocked peer's link open.
+    #[test]
+    fn a_block_is_never_dropped_for_frames() {
+        let inbox = RealtimeInbox::default();
+        inbox.push(close_from("carol"));
+        inbox.push(blocked("mallory"));
+        for _ in 0..INBOX_LIMIT * 2 {
+            inbox.push(close_from("bob"));
+        }
+        let left = drain(&inbox);
+        assert_eq!(left.len(), INBOX_LIMIT + 1);
+        assert_eq!(left[0], blocked("mallory"));
+    }
+
+    #[test]
+    fn a_block_replaces_everything_waiting_from_its_peer() {
+        let inbox = RealtimeInbox::default();
+        for _ in 0..INBOX_LIMIT * 2 {
+            inbox.push(blocked("mallory"));
+            inbox.push(close_from("mallory"));
+        }
+        inbox.push(close_from("bob"));
+        inbox.push(blocked("mallory"));
+        assert_eq!(drain(&inbox), [close_from("bob"), blocked("mallory")]);
     }
 }

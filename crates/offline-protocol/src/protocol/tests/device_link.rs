@@ -2546,6 +2546,100 @@ fn a_personal_space_whose_record_cannot_be_written_is_not_created() {
     assert_eq!(device.protocol.personal_space_id(), Some(space));
 }
 
+/// Makes every write of `device`'s personal space record fail while the
+/// returned flag is set, as a full disk would.
+fn fail_record_writes(device: &mut Device) -> Arc<std::sync::atomic::AtomicBool> {
+    let failing = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    device.protocol.protocol_state_storage = Some(Arc::new(TestProtocolStateStorage {
+        storage: Arc::new(LoadsFail {
+            inner: device.state.clone(),
+            key_type: storage_keys::PERSONAL_SPACE,
+            failing: failing.clone(),
+            stores: true,
+        }),
+    }));
+    failing
+}
+
+#[test]
+fn a_device_whose_admission_cannot_be_recorded_is_not_admitted() {
+    // The phone cannot write that it admits the laptop. Added anyway, the
+    // laptop would be a member with no record of who admitted it, and after
+    // a restart of the phone every later code from it would be refused as
+    // `already_linked`.
+    let mut room = Room::new(&["phone", "laptop"]);
+    room.run(10);
+    let phone = room.devices[PHONE].address.clone();
+    let laptop = room.devices[LAPTOP].address.clone();
+    room.devices[PHONE]
+        .protocol
+        .create_personal_space()
+        .expect("space");
+    let failing = fail_record_writes(&mut room.devices[PHONE]);
+
+    room.link(PHONE, LAPTOP);
+    assert_eq!(
+        room.devices[PHONE].refusals(),
+        vec![(laptop.clone(), "unavailable".to_string())]
+    );
+    assert_eq!(
+        room.devices[LAPTOP].refusals(),
+        vec![(phone, "refused_by_device".to_string())]
+    );
+    assert!(!roster(&mut room.devices[PHONE]).contains(&laptop));
+    assert!(room.devices[PHONE]
+        .protocol
+        .device_link
+        .record
+        .admitted
+        .is_empty());
+    assert!(room.devices[LAPTOP].protocol.personal_space_id().is_none());
+
+    failing.store(false, std::sync::atomic::Ordering::SeqCst);
+    room.devices[PHONE].restart();
+    room.meet(PHONE, LAPTOP);
+    room.run(10);
+    room.link(PHONE, LAPTOP);
+    assert_eq!(
+        room.devices[LAPTOP].protocol.personal_space_id().as_deref(),
+        Some(space_of(&room.devices[PHONE]).as_str())
+    );
+    assert_documents_flow(&mut room, "after");
+}
+
+#[test]
+fn a_dead_member_whose_replacement_cannot_be_recorded_links_with_the_next_code() {
+    // The laptop is a dead member, and the phone cannot record admitting it
+    // again. The dead member is gone by then, so the next code admits the
+    // laptop as a new device, after a restart as well.
+    let mut room = Room::new(&["phone", "laptop"]);
+    room.run(10);
+    let laptop = room.devices[LAPTOP].address.clone();
+    room.devices[PHONE]
+        .protocol
+        .group_mesh
+        .fail_next_welcome_for_testing = true;
+    room.link(PHONE, LAPTOP);
+    assert!(roster(&mut room.devices[PHONE]).contains(&laptop));
+
+    let failing = fail_record_writes(&mut room.devices[PHONE]);
+    room.link(PHONE, LAPTOP);
+    assert!(!roster(&mut room.devices[PHONE]).contains(&laptop));
+    assert!(room.devices[LAPTOP].protocol.personal_space_id().is_none());
+
+    failing.store(false, std::sync::atomic::Ordering::SeqCst);
+    room.devices[PHONE].restart();
+    room.meet(PHONE, LAPTOP);
+    room.run(10);
+    room.link(PHONE, LAPTOP);
+    assert_eq!(
+        room.devices[LAPTOP].protocol.personal_space_id().as_deref(),
+        Some(space_of(&room.devices[PHONE]).as_str())
+    );
+    assert_eq!(roster(&mut room.devices[PHONE]).len(), 2);
+    assert_documents_flow(&mut room, "after");
+}
+
 #[test]
 fn a_join_the_record_did_not_catch_up_with_is_finished_after_its_deadline() {
     let mut room = Room::new(&["phone", "laptop"]);

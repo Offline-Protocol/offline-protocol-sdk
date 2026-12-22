@@ -260,10 +260,18 @@ run(async (step) => {
   step.name = "clear";
   await b.data.removeSpace(a.address);
   expect("docs after removeSpace", await b.data.listDocs(a.address), []);
+  // Wiped with no carrier: a wipe leaves nothing that tells the space from
+  // one this device never saw, so a peer still linked offers it again and it
+  // comes back, now and then before the next line reads the list.
+  await Promise.all([a.stop(), b.stop()]);
+  b = await OfflineNode.start({ appLabel: label, profile: "bob", tabs: false });
+  await b.data.mapSet(a.address, "wiped", "fields", "k", { kind: "text", value: "v" });
+  await b.data.flush(a.address, "wiped");
+  if (!(await b.data.listSpaces()).includes(a.address)) throw new Error("no space to wipe");
   await b.data.wipeAll();
   if ((await b.data.listSpaces()).includes(a.address)) throw new Error("wipeAll kept the space");
   log("a space was removed and the store wiped");
 
-  await Promise.all([a.stop(), b.stop()]);
+  await b.stop();
 });
 </script>

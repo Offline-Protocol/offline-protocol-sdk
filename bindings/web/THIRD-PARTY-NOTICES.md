@@ -2241,7 +2241,7 @@ DEALINGS IN THE SOFTWARE.
 
 Used by:
 
-- [ecdsa 0.17.0](https://github.com/RustCrypto/signatures)
+- [ecdsa 0.17.1](https://github.com/RustCrypto/signatures)
 - [ed25519 3.0.0](https://github.com/RustCrypto/signatures)
 - [rfc6979 0.6.0](https://github.com/RustCrypto/signatures)
 - [signature 3.0.0](https://github.com/RustCrypto/traits)
@@ -3136,7 +3136,7 @@ DEALINGS IN THE SOFTWARE.
 
 Used by:
 
-- [elliptic-curve 0.14.1](https://github.com/RustCrypto/traits)
+- [elliptic-curve 0.14.3](https://github.com/RustCrypto/traits)
 
 ```
 Copyright (c) 2020-2026 RustCrypto Developers
@@ -4367,13 +4367,13 @@ Used by:
 - [pest_derive 2.9.0](https://github.com/pest-parser/pest)
 - [pest_generator 2.9.0](https://github.com/pest-parser/pest)
 - [pest_meta 2.9.0](https://github.com/pest-parser/pest)
-- [pin-project-lite 0.2.16](https://github.com/taiki-e/pin-project-lite)
+- [pin-project-lite 0.2.19](https://github.com/taiki-e/pin-project-lite)
 - [proc-macro2 1.0.103](https://github.com/dtolnay/proc-macro2)
 - [quote 1.0.41](https://github.com/dtolnay/quote)
-- [serde 1.0.229](https://github.com/serde-rs/serde)
+- [serde 1.0.230](https://github.com/serde-rs/serde)
 - [serde_bytes 0.11.19](https://github.com/serde-rs/bytes)
-- [serde_core 1.0.229](https://github.com/serde-rs/serde)
-- [serde_derive 1.0.229](https://github.com/serde-rs/serde)
+- [serde_core 1.0.230](https://github.com/serde-rs/serde)
+- [serde_derive 1.0.230](https://github.com/serde-rs/serde)
 - [serde_json 1.0.157](https://github.com/serde-rs/json)
 - [syn 1.0.109](https://github.com/dtolnay/syn)
 - [syn 2.0.108](https://github.com/dtolnay/syn)

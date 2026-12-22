@@ -54,6 +54,7 @@ on `v0.24.1`, for example, §17 and §18 are already behind you. The tags:
 | `v0.33.0` | [§31](#31-behaviour-that-changes-without-a-compile-error-v0330) |
 | `v0.34.0` | [§32](#32-behaviour-that-changes-without-a-compile-error-v0340) |
 | `v0.35.0` | [§33](#33-the-mesh-appid-is-now-applabel-v0350), [§34](#34-ephemeral-sends-in-the-native-bindings-v0350), [§35](#35-behaviour-that-changes-without-a-compile-error-v0350) |
+| unreleased | [§36](#36-mlsstorageprovider-passes-key-material-as-raw-bytes-unreleased), [§37](#37-behaviour-that-changes-without-a-compile-error-unreleased) |
 
 Every other part of sections 1–13 covers the `v0.17.0` storage split, apart
 from paragraphs labelled inline with a later release, and §13 is the test
@@ -744,7 +745,7 @@ returns:
 `MlsStorageProvider` did not change in this release: it stayed `sequence<u8>`
 (`List<UByte>` / `[UInt8]` / `list[int]`). It takes `bytes` as well after
 `v0.35.1`, so when you move to a later version, change both
-([CHANGELOG](../CHANGELOG.md)). Protocol-state records reach megabytes,
+([§36](#36-mlsstorageprovider-passes-key-material-as-raw-bytes-unreleased)). Protocol-state records reach megabytes,
 and `List<UByte>` boxes every element with no `valueOf` cache — on the order of
 two million short-lived objects per call for a 2 MiB record, inbound *and*
 outbound.
@@ -3346,6 +3347,91 @@ needs the new name.
 **The iOS and Android libraries grow.** WebRTC Direct adds about 1.54 MB to
 the iOS library and 2.47 MB to the Android one, whether or not the app opens
 a listener.
+
+## 36. `MlsStorageProvider` passes key material as raw bytes *(unreleased)*
+
+**Only an application that ships its own `MlsStorageProvider` has anything to
+change.** `store` receives, and `load` returns, raw bytes, as
+`ProtocolStateStorageProvider` has done since
+[§2](#2-protocol-state-values-are-bytes-not-an-element-wise-sequence). Before,
+each record crossed as a list with one element for each byte.
+
+| Surface | `store` receives, `load` returns | If you change nothing |
+|---|---|---|
+| Swift | `Data`, was `[UInt8]` | Does not compile |
+| Kotlin | `ByteArray`, was `List<UByte>` | Does not compile |
+| Java | `byte[]`, was `List<Byte>` | Does not compile |
+| Python, through `ProtocolManager` | `bytes`, was `list[int]` | Works: a `load` that returns a list is still accepted |
+| Python, calling `initialize_mls` itself | `bytes`, was `list[int]` | **Fails at runtime**, inside the engine |
+| Ruby | a binary `String`, was an `Array` of integers | **Fails at runtime**, inside the engine |
+| C, C#, React Native, Flutter, the browser, the built-in stores | unchanged | Works |
+
+```diff
+- override fun store(keyType: String, keyId: String, data: List<UByte>)
+- override fun load(keyType: String, keyId: String): List<UByte>?
++ override fun store(keyType: String, keyId: String, data: ByteArray)
++ override fun load(keyType: String, keyId: String): ByteArray?
+```
+
+**The stored bytes are the same, so write the same thing.** The engine passes
+the same record in a different container. If your provider converted the list
+to bytes before saving, delete the conversion and nothing on the device
+changes. If it saved the list itself (as a JSON array, for example), `load`
+must keep reading that format for installs that already have it: a key it
+cannot return is an identity the device has lost.
+
+**Test it on an install that already has an identity**, not a fresh one.
+Upgrade the app over the old build and check that the device's address did not
+change.
+
+## 37. Behaviour that changes without a compile error *(unreleased)*
+
+The one interface change is in
+[§36](#36-mlsstorageprovider-passes-key-material-as-raw-bytes-unreleased). The
+first two paragraphs here list the additions that can break a build; each
+paragraph after them says what to check.
+
+**Additions that break an exhaustive match or a hand-written conformer.** An
+exhaustive TypeScript `switch` over the event union needs cases for
+`realtime_link_offered`, `device_linked`, `device_unlinked`,
+`device_link_refused` and `linked_devices_changed`. The engine gains 22
+methods, so a test fake that implements the generated
+`OfflineProtocolProtocol` (Swift) or `OfflineProtocolInterface` (Kotlin) by
+hand needs them: nine `realtime_*` calls, eight for linked devices,
+`export_identity` and `import_identity`, `cancel_outgoing_message`,
+`send_connection_request_with_metadata` and `close_stores`.
+
+**`SendMessageOptions` gains `expires_at_ms`.** Java's positional
+`new SendMessageOptions(…)` takes a trailing `Long expiresAtMs`; pass `null`.
+Swift, Kotlin, Python, Ruby, C and C# are unaffected, because the field
+defaults to none. Rust code that builds the struct field by field needs it,
+and Rust code that builds or destructures `Event::ConnectionRequestReceived`
+needs its new `metadata` field.
+
+**A message's expiry is visible to relays.** It travels on the frame in the
+clear and unsigned, so whoever carries the message can read it and can change
+it. Do not set one where the time itself is a secret. A recipient on an older
+build ignores it and shows the message whenever it arrives.
+
+**`destroy()` is now the last write.** On React Native and Flutter it flushes
+what the engine had batched and closes its stores before it resolves, so an
+application that waited some time before wiping can stop. A host that drives
+the generated bindings gets the same guarantee from `close_stores()`, called
+after `stop()` and before the engine is released
+([§10](#logging-out-and-switching-accounts)).
+
+**An old removal no longer ends a newer membership.** A device removed from a
+group and added back ignores a removal notice, or a Remove commit, from before
+it was added back. It used to leave the group again when one arrived late.
+
+**A custom protocol-state store sees one more category.** The personal space's
+record is persisted under `personal_space`. An adapter that passes the
+conformance suite needs no change; one that lists the categories it accepts
+needs the new name, or `create_personal_space()` fails and no device can be
+linked.
+
+**Text that begins with `__REALTIME__` is refused** with `InvalidArgument`,
+like the other reserved prefixes.
 
 ---
 
