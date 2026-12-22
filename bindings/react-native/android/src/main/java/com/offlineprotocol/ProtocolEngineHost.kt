@@ -48,13 +48,21 @@ class ProtocolEngineHost(
     @Volatile
     var bleAdvertiseNodeHash = false
 
-    // Whether the application has hidden this device from nearby scanners
-    // (`setBleVisibility`). Kept here, not only on the facade, so a facade
-    // built later (`enableTransport`, a restart) starts in the same mode: a
-    // phone that was told to hide must not come back on air because its
-    // Bluetooth manager was rebuilt.
-    @Volatile
-    var bleHidden = false
+    companion object {
+        /**
+         * Whether the application has hidden this device from nearby scanners
+         * ([setBleVisibility]). Kept here, not only on the facade, so a facade
+         * built later (`enableTransport`, a restart) starts in the same mode:
+         * a phone that was told to hide must not come back on air because its
+         * Bluetooth manager was rebuilt.
+         *
+         * Process-wide because a React Native reload builds a new module, and
+         * with it a new host, in the same process: held per host, a reload
+         * would silently put a hidden phone back on air.
+         */
+        @Volatile
+        internal var bleHidden = false
+    }
 
     /**
      * `everyone` (the default) advertises; `hidden` does not, while still

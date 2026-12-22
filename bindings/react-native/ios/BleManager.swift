@@ -395,7 +395,7 @@ public class BleManager: NSObject, TransportManager {
     /// on every link it opens is that identity, and a hidden device cannot be
     /// dialled back, so without it no peer could name the link and every
     /// message written to one would wait for a dial that never completes.
-    private var advertisingHidden = false
+    private var advertisingHidden: Bool
     // Peripheral-role NOTIFY egress (the iOS mirror of Android's
     // PeripheralGattServer.notifyFragment path, PR #120/#121). Lets iOS reply to a
     // peer that connected to US as central — so we hold no `CBPeripheral` for it —
@@ -682,8 +682,12 @@ public class BleManager: NSObject, TransportManager {
     
     // MARK: - Initialization
     
-    public init(protocol protocolInstance: OfflineProtocol, deviceId: String, appId: String) {
+    /// - Parameter hidden: whether this device starts out not discoverable
+    ///   (`setHidden`). Taken here rather than by a call after construction,
+    ///   which would hop to the main queue and could land behind a `start()`.
+    public init(protocol protocolInstance: OfflineProtocol, deviceId: String, appId: String, hidden: Bool = false) {
         self.protocolInstance = protocolInstance
+        self.advertisingHidden = hidden
         self.deviceId = deviceId
         self.appTag = BleAppTag.compute(appId: appId)
         self.meshController = MeshController(selfId: deviceId)

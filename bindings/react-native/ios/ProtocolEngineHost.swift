@@ -96,14 +96,18 @@ final class ProtocolEngineHost: TransportManagerDelegate {
     /// (`setBleVisibility`). Kept here, not only on the manager, so a manager
     /// built later starts in the same mode: a phone that was told to hide
     /// must not come back on air because its Bluetooth manager was rebuilt.
-    @HostGuarded var bleHidden: Bool = false
+    ///
+    /// Static because a React Native reload builds a new module, and with it a
+    /// new host, in the same process: held per host, a reload would silently
+    /// put a hidden phone back on air.
+    @HostGuarded static var bleHidden: Bool = false
 
     /// `everyone` (the default) advertises; `hidden` does not, while still
     /// scanning and dialling. Anything else is refused, so a typo is an
     /// error and not a phone left visible.
     func setBleVisibility(_ visibility: String) throws {
         try applyBleVisibility(visibility)
-        bleManager?.setHidden(bleHidden)
+        bleManager?.setHidden(Self.bleHidden)
         onDiagnostic("info", "BLE visibility set", ["visibility": visibility])
     }
 
@@ -131,7 +135,7 @@ final class ProtocolEngineHost: TransportManagerDelegate {
                 "visibility must be \"everyone\" or \"hidden\", got \"\(visibility)\""
             )
         }
-        bleHidden = hidden
+        Self.bleHidden = hidden
     }
     @HostGuarded var internetManager: InternetManager?
     @HostGuarded var wifiDirectManager: WifiDirectManager?
@@ -532,10 +536,10 @@ final class ProtocolEngineHost: TransportManagerDelegate {
         let manager = BleManager(
             protocol: proto,
             deviceId: config?.profile ?? "unknown",
-            appId: config?.appLabel ?? ""
+            appId: config?.appLabel ?? "",
+            hidden: Self.bleHidden
         )
         manager.delegate = self
-        manager.setHidden(bleHidden)
         return manager
     }
 

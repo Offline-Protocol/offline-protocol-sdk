@@ -129,6 +129,7 @@ let package = Package(
             exclude: [
                 "AdapterArgumentReadTests.swift",
                 "BleDiscoveryBootstrapPolicyTests.swift",
+                "BleVisibilityTests.swift",
                 "ConnectionRequestKeyPackageTests.swift",
                 "DeviceLinkTtlTests.swift",
                 "DeviceNameArgumentTests.swift",

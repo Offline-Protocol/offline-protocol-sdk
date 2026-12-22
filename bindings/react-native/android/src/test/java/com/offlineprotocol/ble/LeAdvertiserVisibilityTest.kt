@@ -5,6 +5,7 @@ import android.bluetooth.le.AdvertiseData
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import com.offlineprotocol.ProtocolEngineHost
 import com.offlineprotocol.bleVisibilityIsHidden
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -136,6 +137,27 @@ class LeAdvertiserVisibilityTest {
         advertiser.setHidden(false)
 
         assertEquals(2, host.advertiseDataBuilds)
+    }
+
+    @Test
+    fun `a new host in the same process keeps the device hidden`() {
+        // A React Native reload builds a new module, and with it a new host.
+        try {
+            ProtocolEngineHost("before-reload") { _, _, _ -> }.setBleVisibility("hidden")
+            assertTrue(ProtocolEngineHost.bleHidden)
+
+            val reloaded = ProtocolEngineHost("after-reload") { _, _, _ -> }
+            assertTrue(ProtocolEngineHost.bleHidden)
+
+            // A refused value changes nothing.
+            assertThrows(IllegalArgumentException::class.java) { reloaded.setBleVisibility("Everyone") }
+            assertTrue(ProtocolEngineHost.bleHidden)
+
+            reloaded.setBleVisibility("everyone")
+            assertFalse(ProtocolEngineHost.bleHidden)
+        } finally {
+            ProtocolEngineHost.bleHidden = false
+        }
     }
 
     @Test

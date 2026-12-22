@@ -613,6 +613,9 @@ class OfflineProtocolModule: RCTEventEmitter {
             let parsed = try ProtocolConfigParser.parse(configJson)
             let config = parsed.config
             print("[OfflineProtocolModule] Config parsed successfully: \(config)")
+            // Before the engine is built, so a bad value fails the create with
+            // nothing half-made behind it.
+            try engineHost.applyConfiguredBleVisibility(rawConfig: parsed.raw)
             print("[OfflineProtocolModule] Creating OfflineProtocol instance...")
             let proto = try OfflineProtocol(config: config)
             print("[OfflineProtocolModule] OfflineProtocol instance created successfully")
@@ -633,7 +636,6 @@ class OfflineProtocolModule: RCTEventEmitter {
             proto.setEventCallback(callback: EventCallbackImpl(emitter: self))
 
             applyInitialRuntimeConfig(proto, rawConfig: parsed.raw)
-            try engineHost.applyConfiguredBleVisibility(rawConfig: parsed.raw)
 
             protocolInstance = proto
             meshServicesInstance = try MeshServices(protocol: proto)
@@ -657,9 +659,13 @@ class OfflineProtocolModule: RCTEventEmitter {
 
             // Initialize BLE manager if BLE is enabled
             if config.bleEnabled {
-                let manager = BleManager(protocol: proto, deviceId: config.profile, appId: config.appLabel)
+                let manager = BleManager(
+                    protocol: proto,
+                    deviceId: config.profile,
+                    appId: config.appLabel,
+                    hidden: ProtocolEngineHost.bleHidden
+                )
                 manager.delegate = self
-                manager.setHidden(engineHost.bleHidden)
                 bleManager = manager
                 
                 // Register the event-driven transport callback. This ACCELERATES
@@ -2509,10 +2515,10 @@ class OfflineProtocolModule: RCTEventEmitter {
                     let newManager = BleManager(
                         protocol: proto,
                         deviceId: currentConfig?.profile ?? "unknown",
-                        appId: currentConfig?.appLabel ?? ""
+                        appId: currentConfig?.appLabel ?? "",
+                        hidden: ProtocolEngineHost.bleHidden
                     )
                     newManager.delegate = self
-                    newManager.setHidden(engineHost.bleHidden)
                     bleManager = newManager
                     proto.setBleTransportCallback(callback: BleTransportCallbackImpl(bleManager: newManager))
                     emitDiagnostic(level: "info", message: "BLE manager created on demand")

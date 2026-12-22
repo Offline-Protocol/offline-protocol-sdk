@@ -141,6 +141,19 @@ test('advertiseNodeHash reaches the native config, and is absent unless set', as
   assert.equal(createdWith.transports?.ble?.advertiseNodeHash, undefined);
 });
 
+test('visibility reaches the native config, and is absent unless set', async () => {
+  // Absent must stay absent: the hosts read a missing key as "leave the mode
+  // alone", so a default filled in here would un-hide a hidden device.
+  await new OfflineProtocol({
+    appLabel: 'harness',
+    profile: 'harness-profile',
+    transports: { ble: { enabled: true, visibility: 'hidden' } },
+  }).start();
+  assert.equal(createdWith.transports.ble.visibility, 'hidden');
+  await newSdk().start();
+  assert.equal(createdWith.transports?.ble?.visibility, undefined);
+});
+
 (async () => {
   const outDir = compileSdk();
   try {

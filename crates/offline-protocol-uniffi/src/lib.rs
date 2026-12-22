@@ -25854,6 +25854,35 @@ mod tests {
             hidden.ends_with("return } "),
             "the hidden branch must return before anything advertises"
         );
+
+        // Every manager is built in the current mode, never told afterwards.
+        for (file, constructions) in [
+            ("ios/OfflineProtocolModule.swift", 2),
+            ("ios/ProtocolEngineHost.swift", 1),
+        ] {
+            let source = rn_source_code_only(file);
+            assert_eq!(
+                source.matches("BleManager( protocol:").count()
+                    + source.matches("BleManager(protocol:").count(),
+                constructions,
+                "{file} builds BleManager in a new place: pass it the visibility mode"
+            );
+            assert_eq!(
+                source
+                    .matches("hidden: ProtocolEngineHost.bleHidden")
+                    .count()
+                    + source.matches("hidden: Self.bleHidden").count(),
+                constructions,
+                "{file} must build every BleManager in the current visibility mode"
+            );
+        }
+        let kotlin =
+            rn_source_code_only("android/src/main/java/com/offlineprotocol/ProtocolEngineHost.kt");
+        assert_eq!(
+            kotlin.matches("hidden = bleHidden,").count(),
+            2,
+            "both BleTransportFacade constructions must take the visibility mode"
+        );
     }
 
     /// Every `DataValue` kind reaches the three places that enumerate them
