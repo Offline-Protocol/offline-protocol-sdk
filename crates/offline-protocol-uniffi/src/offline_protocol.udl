@@ -2244,8 +2244,8 @@ interface OfflineProtocol {
     // device has started, stop this one and erase it. Two devices answering
     // as one address tear down each other's sessions.
     //
-    // MlsError before initialize_mls; InvalidArgument for a wrapping key
-    // that is not 32 bytes.
+    // MlsNotInitialized before initialize_mls; InvalidArgument for a
+    // wrapping key that is not 32 bytes.
     [Throws=ProtocolError]
     sequence<u8> export_identity(sequence<u8> wrapping_key);
 
@@ -2258,8 +2258,9 @@ interface OfflineProtocol {
     // InvalidState over a store that already holds a different identity,
     // with nothing written, and keeps failing on this instance: it never
     // replaces a key and never falls back to minting one. Erase the store
-    // first (a fresh install is already empty). A store that already holds
-    // this same identity is left as it is.
+    // first. A fresh install is empty, except where the platform keeps the
+    // store across an uninstall, as the iOS Keychain does. A store that
+    // already holds this same identity is left as it is.
     //
     // The device starts with the address and nothing else: each 1:1 session
     // is rebuilt when either side next writes, and groups are rejoined by
