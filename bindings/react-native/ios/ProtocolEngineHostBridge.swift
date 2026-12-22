@@ -419,7 +419,10 @@ enum ProtocolEngineHostBridge {
             mediaMetadata: richMediaMetadata(options?["media_metadata"] as? [String: Any]),
             forwardInfo: forwardInfo(options?["forward_info"] as? [String: Any]),
             appLabel: (options?["app_label"] ?? options?["app_id"]) as? String,
-            ephemeral: (options?["ephemeral"] as? Bool) ?? false
+            ephemeral: (options?["ephemeral"] as? Bool) ?? false,
+            // A JS number arrives as an NSNumber; a whole number of
+            // milliseconds is exact in a Double far past any date.
+            expiresAtMs: (options?["expires_at_ms"] as? NSNumber)?.int64Value
         )
         return try host.sendMessageRich(
             recipient: try A.requireString(m, "recipient"),

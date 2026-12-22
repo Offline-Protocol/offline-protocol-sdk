@@ -300,6 +300,18 @@ impl OfflineProtocol {
                 continue;
             }
 
+            // A message that expired while it waited for its session is
+            // dropped like one that arrives expired: not shown, not
+            // acknowledged, id not remembered.
+            if Self::frame_has_expired(&msg, chrono::Utc::now().timestamp_millis()) {
+                debug!(
+                    sender = %msg.sender,
+                    message_id = %msg.id,
+                    "Dropping a queued message that reached its expiry"
+                );
+                continue;
+            }
+
             // Encrypted media chunks don't go through process_internal_message
             // (their payload is in binary_content, not a content prefix) —
             // route them back through the chunk handler now that the session

@@ -30,6 +30,13 @@ pub const ACK_FOR_KEY: &str = "ack_for";
 /// generation, in decimal, from 1. Unsigned, like the hop fields.
 pub const RESEND_META_KEY: &str = "__resend";
 
+/// The metadata key on a message its sender gave an expiry: milliseconds
+/// since the Unix epoch, in decimal, by the sender's clock. Unsigned, like
+/// the hop fields: a carrier can lower it, which is no more than dropping the
+/// frame, or raise or remove it, and then the recipient shows a message its
+/// sender has given up on.
+pub const EXPIRES_META_KEY: &str = "__expires";
+
 /// How many generations behind the latest decrypted message a sender ratchet
 /// key is kept, so late/reordered messages remain decryptable.
 ///

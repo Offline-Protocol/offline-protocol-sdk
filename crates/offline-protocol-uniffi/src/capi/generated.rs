@@ -695,6 +695,7 @@ impl Codec for crate::SendMessageOptions {
             forward_info: f.take_or("forward_info", None)?,
             app_label: f.take_or("app_label", None)?,
             ephemeral: f.take_or("ephemeral", false)?,
+            expires_at_ms: f.take_or("expires_at_ms", None)?,
         };
         f.finish()?;
         Ok(out)
@@ -709,6 +710,7 @@ impl Codec for crate::SendMessageOptions {
             ("forward_info", self.forward_info.encode()),
             ("app_label", self.app_label.encode()),
             ("ephemeral", self.ephemeral.encode()),
+            ("expires_at_ms", self.expires_at_ms.encode()),
         ])
     }
 }

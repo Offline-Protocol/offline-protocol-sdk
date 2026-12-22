@@ -163,6 +163,22 @@ impl OfflineProtocol {
                         continue;
                     }
 
+                    // A message past the expiry its sender gave it is not
+                    // shown and not acknowledged: an acknowledgement would
+                    // report a delivery that did not happen. It comes before
+                    // the duplicate check on purpose. Remembering the id
+                    // would send the next copy down the re-ACK path below,
+                    // and the sender would be told "delivered" for a message
+                    // this device threw away.
+                    if Self::frame_has_expired(&message, chrono::Utc::now().timestamp_millis()) {
+                        debug!(
+                            message_id = %message.id,
+                            sender = %message.sender,
+                            "Dropping a message that arrived after its expiry"
+                        );
+                        continue;
+                    }
+
                     if self.deduplicator.is_duplicate_mut(&message.id) {
                         // Re-ACK duplicate packets so the sender can stop
                         // retrying — but NOT for blocked users, to avoid

@@ -203,6 +203,7 @@ fn a_parked_app_id_survives_a_restart() {
         None,
         None,
         other_app(),
+        None,
         Utc::now(),
     );
 
@@ -238,6 +239,7 @@ fn a_pending_record_written_before_the_field_existed_restores_as_the_configured_
         media_metadata: None,
         rich: None,
         app_id: None,
+        expires_at_ms: None,
         queued_at: Utc::now(),
         serialized_bytes: 0,
     };

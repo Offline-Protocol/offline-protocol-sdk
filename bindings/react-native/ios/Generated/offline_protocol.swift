@@ -7371,10 +7371,11 @@ public struct SendMessageOptions: Equatable, Hashable {
     public var forwardInfo: ForwardInfo?
     public var appLabel: String?
     public var ephemeral: Bool
+    public var expiresAtMs: Int64?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(priority: MessagePriority? = nil, replyToMsg: String? = nil, contentType: ContentType? = nil, replyContext: ReplyContext? = nil, mediaMetadata: MediaMetadata? = nil, forwardInfo: ForwardInfo? = nil, appLabel: String? = nil, ephemeral: Bool = false) {
+    public init(priority: MessagePriority? = nil, replyToMsg: String? = nil, contentType: ContentType? = nil, replyContext: ReplyContext? = nil, mediaMetadata: MediaMetadata? = nil, forwardInfo: ForwardInfo? = nil, appLabel: String? = nil, ephemeral: Bool = false, expiresAtMs: Int64? = nil) {
         self.priority = priority
         self.replyToMsg = replyToMsg
         self.contentType = contentType
@@ -7383,6 +7384,7 @@ public struct SendMessageOptions: Equatable, Hashable {
         self.forwardInfo = forwardInfo
         self.appLabel = appLabel
         self.ephemeral = ephemeral
+        self.expiresAtMs = expiresAtMs
     }
 
     
@@ -7408,7 +7410,8 @@ public struct FfiConverterTypeSendMessageOptions: FfiConverterRustBuffer {
                 mediaMetadata: FfiConverterOptionTypeMediaMetadata.read(from: &buf), 
                 forwardInfo: FfiConverterOptionTypeForwardInfo.read(from: &buf), 
                 appLabel: FfiConverterOptionString.read(from: &buf), 
-                ephemeral: FfiConverterBool.read(from: &buf)
+                ephemeral: FfiConverterBool.read(from: &buf), 
+                expiresAtMs: FfiConverterOptionInt64.read(from: &buf)
         )
     }
 
@@ -7421,6 +7424,7 @@ public struct FfiConverterTypeSendMessageOptions: FfiConverterRustBuffer {
         FfiConverterOptionTypeForwardInfo.write(value.forwardInfo, into: &buf)
         FfiConverterOptionString.write(value.appLabel, into: &buf)
         FfiConverterBool.write(value.ephemeral, into: &buf)
+        FfiConverterOptionInt64.write(value.expiresAtMs, into: &buf)
     }
 }
 

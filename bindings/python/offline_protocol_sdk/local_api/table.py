@@ -9,7 +9,7 @@ and a classification in ``dispatch.py``.
 
 from __future__ import annotations
 
-UDL_SHA256 = "6fdd980c23dd7913fffe04bf37cf4c8be2be713b89d8a1c9b3c8eb5aa1f49ec7"
+UDL_SHA256 = "81d5d8c514169f9d518aa321f24577c77aff3d3c0da1c827f86a96216390a90d"
 
 TABLE = {'callbacks': ('MlsStorageProvider',
                'ProtocolStateStorageProvider',
@@ -960,7 +960,8 @@ TABLE = {'callbacks': ('MlsStorageProvider',
                                     ('media_metadata', 'MediaMetadata?', True),
                                     ('forward_info', 'ForwardInfo?', True),
                                     ('app_label', 'string?', True),
-                                    ('ephemeral', 'boolean', True)),
+                                    ('ephemeral', 'boolean', True),
+                                    ('expires_at_ms', 'i64?', True)),
              'ServicePublishReport': (('subscribers', 'u32', False),
                                       ('sent_live', 'u32', False),
                                       ('queued', 'u32', False),

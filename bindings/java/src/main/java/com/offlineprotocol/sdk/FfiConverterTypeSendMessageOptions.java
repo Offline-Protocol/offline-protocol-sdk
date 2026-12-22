@@ -14,7 +14,8 @@ public enum FfiConverterTypeSendMessageOptions implements FfiConverterRustBuffer
       FfiConverterOptionalTypeMediaMetadata.INSTANCE.read(buf),
       FfiConverterOptionalTypeForwardInfo.INSTANCE.read(buf),
       FfiConverterOptionalString.INSTANCE.read(buf),
-      FfiConverterBoolean.INSTANCE.read(buf)
+      FfiConverterBoolean.INSTANCE.read(buf),
+      FfiConverterOptionalLong.INSTANCE.read(buf)
     );
   }
 
@@ -28,7 +29,8 @@ public enum FfiConverterTypeSendMessageOptions implements FfiConverterRustBuffer
             FfiConverterOptionalTypeMediaMetadata.INSTANCE.allocationSize(value.mediaMetadata()) +
             FfiConverterOptionalTypeForwardInfo.INSTANCE.allocationSize(value.forwardInfo()) +
             FfiConverterOptionalString.INSTANCE.allocationSize(value.appLabel()) +
-            FfiConverterBoolean.INSTANCE.allocationSize(value.ephemeral())
+            FfiConverterBoolean.INSTANCE.allocationSize(value.ephemeral()) +
+            FfiConverterOptionalLong.INSTANCE.allocationSize(value.expiresAtMs())
       );
   }
 
@@ -42,5 +44,6 @@ public enum FfiConverterTypeSendMessageOptions implements FfiConverterRustBuffer
       FfiConverterOptionalTypeForwardInfo.INSTANCE.write(value.forwardInfo(), buf);
       FfiConverterOptionalString.INSTANCE.write(value.appLabel(), buf);
       FfiConverterBoolean.INSTANCE.write(value.ephemeral(), buf);
+      FfiConverterOptionalLong.INSTANCE.write(value.expiresAtMs(), buf);
   }
 }

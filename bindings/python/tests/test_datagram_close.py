@@ -28,14 +28,14 @@ class _CompletionPort:
 
     def __init__(self, loop: asyncio.AbstractEventLoop) -> None:
         self._loop = loop
-        self.send_error: OSError | None = None
+        self.stuck = False
 
     def sendto(
         self, sock: socket.socket, data: bytes, flags: int = 0, addr: Any = None
     ) -> asyncio.Future[int]:
-        if self.send_error is not None:
-            raise self.send_error
         done = self._loop.create_future()
+        if self.stuck:
+            return done  # never reported as sent
         done.set_result(sock.sendto(data, addr))
         return done
 
@@ -112,7 +112,9 @@ async def test_a_buffer_nothing_empties_does_not_keep_the_socket(receiver) -> No
     proactor = _Proactor()
     transport = await proactor.endpoint(asyncio.DatagramProtocol())
     transport.sendto(b"first", receiver.getsockname())
-    proactor._proactor.send_error = OSError("refused")
+    # A send that never completes, not one that fails: from 3.13.18 a failed
+    # send no longer strands what is queued behind it.
+    proactor._proactor.stuck = True
     transport.sendto(b"second", receiver.getsockname())
     transport.sendto(b"third", receiver.getsockname())
     close_datagram_transport(transport, turns=20)

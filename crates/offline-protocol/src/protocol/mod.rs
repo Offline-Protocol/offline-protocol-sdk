@@ -319,6 +319,13 @@ pub struct OfflineProtocol {
     /// A stale early deadline is harmless: it causes one extra scan, which then
     /// recomputes the real minimum.
     next_pending_message_expiry: Option<DateTime<Utc>>,
+    /// The earliest sender-chosen expiry among the messages this device
+    /// still holds, in Unix milliseconds, or `None` when none has one. It
+    /// only gates the sweep, so being early is harmless. Every restore puts
+    /// it back to zero, so the next sweep looks at what was restored: a host
+    /// may tick the engine before it attaches storage, and a sweep over the
+    /// empty queues would otherwise have closed the gate.
+    next_message_expiry_ms: Option<i64>,
 
     /// Key packages received but not yet used (sender_id -> package).
     pub(crate) pending_key_packages: HashMap<String, ReceivedKeyPackage>,
@@ -1401,6 +1408,7 @@ impl OfflineProtocol {
             deferred_restore_settlements: Vec::new(),
             suppressed_restore_settlements: 0,
             next_pending_message_expiry: None,
+            next_message_expiry_ms: None,
             pending_key_packages: HashMap::new(),
             key_package_sent_to: HashMap::new(),
             known_peers: HashMap::new(),
@@ -2826,6 +2834,8 @@ impl OfflineProtocol {
     /// no further presence edge would arrive to save it). Pinned media
     /// transports still win over the override.
     fn flush_outbox_for_peer_via(&mut self, peer_id: &str, unpark_via: Option<TransportType>) {
+        // A peer can appear long after the last tick (a suspended app).
+        self.expire_due_messages();
         // Probe ACKs first: with a live park counter, the peer's DMs may be
         // mid-probe — awaiting a probe ACK that may never arrive (never, over
         // a mesh carrier) — and the awaiting-ACK filter below would skip
@@ -2914,6 +2924,8 @@ impl OfflineProtocol {
     /// Called when a transport becomes available (e.g. internet reconnects) to
     /// flush all queued messages, bypassing backoff timers.
     pub fn flush_outbox_all(&mut self) {
+        // `start()` comes here before the first tick.
+        self.expire_due_messages();
         // Acknowledgements we owe first: they are what stop peers re-sending
         // to us, and they have no outbox entry for the walk below to find.
         self.flush_unrouted_acks();
@@ -3151,6 +3163,14 @@ impl OfflineProtocol {
         attempt_count: u32,
         transport_override: Option<TransportType>,
     ) -> Option<TransportType> {
+        // Checked where the frame leaves, because not every caller has swept
+        // first: an `undecryptable` answer resends from receive polling, which
+        // a host may run for hours without a tick. The entry stays in the
+        // outbox for the next sweep to settle.
+        if Self::frame_has_expired(&message, Utc::now().timestamp_millis()) {
+            debug!(message_id = %message.id, "Not resending a message past its expiry");
+            return None;
+        }
         // No slot to track it: leave the send to the retry queue, which waits
         // for one, instead of transmitting a frame nobody tracks.
         if message.requires_ack && !self.ack_manager.has_capacity_for(&message.id) {
@@ -4025,6 +4045,9 @@ impl OfflineProtocol {
                 return Ok(()); // Don't process if not running
             }
         }
+
+        // First, so nothing below sends a message whose time has passed.
+        self.expire_due_messages();
 
         // Transmit forwards whose hold has elapsed. Runs early and before the
         // retry ladders: other people's traffic is time-sensitive in a way our

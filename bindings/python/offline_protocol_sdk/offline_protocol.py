@@ -7816,7 +7816,7 @@ class _UniffiFfiConverterOptionalTypeContentType(_UniffiConverterRustBuffer):
 
 @dataclass
 class SendMessageOptions:
-    def __init__(self, *, priority:typing.Optional[MessagePriority] = _DEFAULT, reply_to_msg:typing.Optional[str] = _DEFAULT, content_type:typing.Optional[ContentType] = _DEFAULT, reply_context:typing.Optional[ReplyContext] = _DEFAULT, media_metadata:typing.Optional[MediaMetadata] = _DEFAULT, forward_info:typing.Optional[ForwardInfo] = _DEFAULT, app_label:typing.Optional[str] = _DEFAULT, ephemeral:bool = False):
+    def __init__(self, *, priority:typing.Optional[MessagePriority] = _DEFAULT, reply_to_msg:typing.Optional[str] = _DEFAULT, content_type:typing.Optional[ContentType] = _DEFAULT, reply_context:typing.Optional[ReplyContext] = _DEFAULT, media_metadata:typing.Optional[MediaMetadata] = _DEFAULT, forward_info:typing.Optional[ForwardInfo] = _DEFAULT, app_label:typing.Optional[str] = _DEFAULT, ephemeral:bool = False, expires_at_ms:typing.Optional[int] = _DEFAULT):
         if priority is _DEFAULT:
             self.priority = None
         else:
@@ -7846,12 +7846,16 @@ class SendMessageOptions:
         else:
             self.app_label = app_label
         self.ephemeral = ephemeral
+        if expires_at_ms is _DEFAULT:
+            self.expires_at_ms = None
+        else:
+            self.expires_at_ms = expires_at_ms
         
         
 
     
     def __str__(self):
-        return "SendMessageOptions(priority={}, reply_to_msg={}, content_type={}, reply_context={}, media_metadata={}, forward_info={}, app_label={}, ephemeral={})".format(self.priority, self.reply_to_msg, self.content_type, self.reply_context, self.media_metadata, self.forward_info, self.app_label, self.ephemeral)
+        return "SendMessageOptions(priority={}, reply_to_msg={}, content_type={}, reply_context={}, media_metadata={}, forward_info={}, app_label={}, ephemeral={}, expires_at_ms={})".format(self.priority, self.reply_to_msg, self.content_type, self.reply_context, self.media_metadata, self.forward_info, self.app_label, self.ephemeral, self.expires_at_ms)
     def __eq__(self, other):
         if self.priority != other.priority:
             return False
@@ -7869,6 +7873,8 @@ class SendMessageOptions:
             return False
         if self.ephemeral != other.ephemeral:
             return False
+        if self.expires_at_ms != other.expires_at_ms:
+            return False
         return True
 
 class _UniffiFfiConverterTypeSendMessageOptions(_UniffiConverterRustBuffer):
@@ -7883,6 +7889,7 @@ class _UniffiFfiConverterTypeSendMessageOptions(_UniffiConverterRustBuffer):
             forward_info=_UniffiFfiConverterOptionalTypeForwardInfo.read(buf),
             app_label=_UniffiFfiConverterOptionalString.read(buf),
             ephemeral=_UniffiFfiConverterBoolean.read(buf),
+            expires_at_ms=_UniffiFfiConverterOptionalInt64.read(buf),
         )
 
     @staticmethod
@@ -7895,6 +7902,7 @@ class _UniffiFfiConverterTypeSendMessageOptions(_UniffiConverterRustBuffer):
         _UniffiFfiConverterOptionalTypeForwardInfo.check_lower(value.forward_info)
         _UniffiFfiConverterOptionalString.check_lower(value.app_label)
         _UniffiFfiConverterBoolean.check_lower(value.ephemeral)
+        _UniffiFfiConverterOptionalInt64.check_lower(value.expires_at_ms)
 
     @staticmethod
     def write(value, buf):
@@ -7906,6 +7914,7 @@ class _UniffiFfiConverterTypeSendMessageOptions(_UniffiConverterRustBuffer):
         _UniffiFfiConverterOptionalTypeForwardInfo.write(value.forward_info, buf)
         _UniffiFfiConverterOptionalString.write(value.app_label, buf)
         _UniffiFfiConverterBoolean.write(value.ephemeral, buf)
+        _UniffiFfiConverterOptionalInt64.write(value.expires_at_ms, buf)
 
 @dataclass
 class ServicePublishReport:

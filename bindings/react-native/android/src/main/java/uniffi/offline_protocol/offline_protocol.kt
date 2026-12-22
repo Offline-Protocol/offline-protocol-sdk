@@ -11363,6 +11363,8 @@ data class SendMessageOptions (
     var `appLabel`: kotlin.String? = null 
     , 
     var `ephemeral`: kotlin.Boolean = false 
+    , 
+    var `expiresAtMs`: kotlin.Long? = null 
     
 ){
     
@@ -11387,6 +11389,7 @@ public object FfiConverterTypeSendMessageOptions: FfiConverterRustBuffer<SendMes
             FfiConverterOptionalTypeForwardInfo.read(buf),
             FfiConverterOptionalString.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterOptionalLong.read(buf),
         )
     }
 
@@ -11398,7 +11401,8 @@ public object FfiConverterTypeSendMessageOptions: FfiConverterRustBuffer<SendMes
             FfiConverterOptionalTypeMediaMetadata.allocationSize(value.`mediaMetadata`) +
             FfiConverterOptionalTypeForwardInfo.allocationSize(value.`forwardInfo`) +
             FfiConverterOptionalString.allocationSize(value.`appLabel`) +
-            FfiConverterBoolean.allocationSize(value.`ephemeral`)
+            FfiConverterBoolean.allocationSize(value.`ephemeral`) +
+            FfiConverterOptionalLong.allocationSize(value.`expiresAtMs`)
     )
 
     override fun write(value: SendMessageOptions, buf: ByteBuffer) {
@@ -11410,6 +11414,7 @@ public object FfiConverterTypeSendMessageOptions: FfiConverterRustBuffer<SendMes
             FfiConverterOptionalTypeForwardInfo.write(value.`forwardInfo`, buf)
             FfiConverterOptionalString.write(value.`appLabel`, buf)
             FfiConverterBoolean.write(value.`ephemeral`, buf)
+            FfiConverterOptionalLong.write(value.`expiresAtMs`, buf)
     }
 }
 

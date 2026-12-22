@@ -1314,6 +1314,25 @@ export interface SendMessageParams {
    * `INVALID_ARGUMENT`. A forced transport is ignored for this send.
    */
   ephemeral?: boolean;
+  /**
+   * When this message stops being worth delivering, as milliseconds since the
+   * Unix epoch (`Date.now() + 60_000` for one minute), by this device's clock.
+   *
+   * Once the time passes, this device never sends the message again: it leaves
+   * the outbox, the retry queue and the queue waiting for a session, in memory
+   * and in storage, and `message_failed` reports it with reason
+   * `"Message expired"`. The time also travels with the message, and a
+   * recipient on an SDK that knows it drops a message that arrives late,
+   * without showing or acknowledging it, by its own clock. No allowance is
+   * made for skew between the two clocks, so give a time well above it.
+   *
+   * The expiry travels in the clear and unsigned, so relays can read when the
+   * message expires, and can change it. A recipient on an older SDK shows the message whenever it
+   * arrives, and a copy a relay already holds is not recalled. A time that is
+   * not in the future, or `ephemeral` together with it, rejects with
+   * `INVALID_ARGUMENT`.
+   */
+  expiresAtMs?: number;
 }
 
 /**

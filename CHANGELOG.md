@@ -18,6 +18,21 @@ Questions about a release, or about upgrading to one? Ask in the
 
 ### Added
 
+- **A message can carry an expiry.** `SendMessageOptions.expires_at_ms`
+  (`expiresAtMs` on `sendMessage` in React Native) is the time after which
+  a message is not worth delivering. Once it passes, the sending device
+  never sends the message again: it leaves the outbox, the retry queue and
+  the queue of messages waiting for a session, in memory and in storage,
+  across a restart, and `message_failed` reports it with reason
+  `"Message expired"`. The time travels on the frame as the reserved
+  `__expires` metadata key, and a recipient on this release drops a frame
+  that arrives late, or that expires while it waits to be decrypted, without
+  showing or acknowledging it. The stamp is cleartext and unsigned, so
+  relays can read when a message expires and can change it; a recipient on an older release
+  shows the message whenever it arrives; and a copy a relay already holds
+  is not recalled. 1:1 text sends only for now: group and media sends take
+  no expiry. **Java:** the positional `new SendMessageOptions(…)` takes a
+  trailing `Long expiresAtMs`; pass `null`.
 - **An identity can move to a new device.** `export_identity(wrapping_key)`
   seals the identity key under 32 bytes the application supplies, and
   `import_identity(blob, wrapping_key)`, called before MLS is initialized,

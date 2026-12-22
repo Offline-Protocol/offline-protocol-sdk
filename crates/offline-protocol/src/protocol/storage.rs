@@ -2125,6 +2125,7 @@ impl OfflineProtocol {
         let Some(storage) = self.protocol_state_storage.clone() else {
             return Ok(());
         };
+        self.next_message_expiry_ms = Some(0);
 
         // Counting rather than refusing: every delete either pass issues is
         // paired with a settlement, and a settlement for a record still on disk
@@ -3990,6 +3991,7 @@ impl OfflineProtocol {
         let Some(storage) = self.protocol_state_storage.clone() else {
             return Ok(());
         };
+        self.next_message_expiry_ms = Some(0);
 
         let message_ids = Self::list_state_keys(storage.as_ref(), storage_keys::OUTBOX)
             .map_err(|e| Error::Other(format!("Failed to list outbox entries: {}", e)))?;

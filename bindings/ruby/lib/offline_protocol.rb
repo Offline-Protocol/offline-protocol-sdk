@@ -1308,6 +1308,7 @@ private_constant :UniffiHandleMap
     RustBuffer.check_lower_OptionalTypeForwardInfo(v.forward_info)
     RustBuffer.check_lower_Optionalstring(v.app_label)
     
+    RustBuffer.check_lower_Optionali64(v.expires_at_ms)
   end
 
   def self.alloc_from_TypeSendMessageOptions(v)
@@ -3674,7 +3675,8 @@ class RustBufferStream
       media_metadata: read_OptionalTypeMediaMetadata,
       forward_info: read_OptionalTypeForwardInfo,
       app_label: read_Optionalstring,
-      ephemeral: read_bool
+      ephemeral: read_bool,
+      expires_at_ms: read_Optionali64
     )
   end
 
@@ -5811,6 +5813,7 @@ class RustBufferBuilder
     self.write_OptionalTypeForwardInfo(v.forward_info)
     self.write_Optionalstring(v.app_label)
     self.write_bool(v.ephemeral)
+    self.write_Optionali64(v.expires_at_ms)
   end
 
   # The Record type ServicePublishReport.
@@ -11908,9 +11911,9 @@ end
   
   # Record type SendMessageOptions
 class SendMessageOptions
-  attr_reader :priority, :reply_to_msg, :content_type, :reply_context, :media_metadata, :forward_info, :app_label, :ephemeral
+  attr_reader :priority, :reply_to_msg, :content_type, :reply_context, :media_metadata, :forward_info, :app_label, :ephemeral, :expires_at_ms
 
-  def initialize(priority: nil, reply_to_msg: nil, content_type: nil, reply_context: nil, media_metadata: nil, forward_info: nil, app_label: nil, ephemeral: false)
+  def initialize(priority: nil, reply_to_msg: nil, content_type: nil, reply_context: nil, media_metadata: nil, forward_info: nil, app_label: nil, ephemeral: false, expires_at_ms: nil)
     @priority = priority
     @reply_to_msg = reply_to_msg
     @content_type = content_type
@@ -11919,6 +11922,7 @@ class SendMessageOptions
     @forward_info = forward_info
     @app_label = app_label
     @ephemeral = ephemeral
+    @expires_at_ms = expires_at_ms
   end
 
   def ==(other)
@@ -11944,6 +11948,9 @@ class SendMessageOptions
       return false
     end
     if @ephemeral != other.ephemeral
+      return false
+    end
+    if @expires_at_ms != other.expires_at_ms
       return false
     end
 
