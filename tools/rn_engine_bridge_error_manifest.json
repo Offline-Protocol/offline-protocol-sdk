@@ -30,6 +30,10 @@
     "code": "ERROR_FILE_CANCEL",
     "message": "Protocol not initialized"
   },
+  "cancelOutgoingMessage": {
+    "code": "ERROR_CANCEL_MESSAGE",
+    "message": "Protocol not initialized"
+  },
   "checkInternetPresence": {
     "code": "ERROR_INTERNET",
     "mapProtocolErrors": true,

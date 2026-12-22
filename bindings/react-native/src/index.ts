@@ -2477,6 +2477,37 @@ export class OfflineProtocol {
   }
 
   /**
+   * Withdraws a message this device has not finished delivering, so that it
+   * is never sent, or never sent again.
+   *
+   * After `true`, no copy remains on this device that the engine or a
+   * transport would send, in memory or in storage: it is out of the outbox and
+   * the retry queue, out of the queue of messages waiting for a session, which
+   * holds plaintext, and out of every transport's own queue. A launch after
+   * the call restores nothing for it.
+   *
+   * It cannot recall a copy that has already left: one being written to the
+   * radio or socket, one a relay holds in the recipient's mailbox, one another
+   * device is carrying across the mesh, or one the recipient received and has
+   * not acknowledged. Such a copy can still arrive, and `message_delivered`
+   * still reports it, for the last 256 messages cancelled since the engine was
+   * created. No event is emitted for the cancel itself.
+   *
+   * A group send that went to each member separately returned one id per
+   * member: cancel each.
+   *
+   * @param messageId - The id a send call returned
+   * @returns `true` if this device was still holding the message, `false` if
+   *   it holds nothing for the id (delivered, expired, or never its own)
+   * @throws Error if `messageId` is not a message id, or names a connection
+   *   request or answer (`cancelConnectionRequest` withdraws a request) or a
+   *   file chunk (`cancelFileTransfer`)
+   */
+  async cancelOutgoingMessage(messageId: string): Promise<boolean> {
+    return await OfflineProtocolNativeModule.cancelOutgoingMessage(messageId);
+  }
+
+  /**
    * Cancels an active file transfer
    *
    * @param fileId - File identifier

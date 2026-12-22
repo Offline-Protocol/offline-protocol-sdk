@@ -5,6 +5,7 @@ bleGetPeerCount
 blockUser
 cancelConnectionRequest
 cancelFileTransfer
+cancelOutgoingMessage
 checkInternetPresence
 clearServiceTopic
 closeFastLink

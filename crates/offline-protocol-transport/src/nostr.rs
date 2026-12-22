@@ -2149,6 +2149,21 @@ impl Transport for NostrTransport {
         Ok(())
     }
 
+    fn withdraw(&self, message_id: &str) -> bool {
+        let mut queue = self.send_queue.lock_or_recover();
+        let withdrawn = crate::common::withdraw_from(&mut queue, message_id);
+        if withdrawn {
+            let mut metrics = self.metrics.lock_or_recover();
+            metrics.queue_depth = queue.len();
+            metrics.congestion = ((metrics.queue_depth as f32) / 50.0).clamp(0.0, 1.0);
+        }
+        drop(queue);
+        if withdrawn {
+            self.sign_retry_counts.lock_or_recover().remove(message_id);
+        }
+        withdrawn
+    }
+
     fn receive(&self) -> Result<Option<Message>> {
         let mut queue = self.receive_queue.lock_or_recover();
         Ok(queue.pop_front())

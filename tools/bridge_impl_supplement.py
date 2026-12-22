@@ -96,6 +96,11 @@ _m("getFileProgress", """
         )
 """)
 
+_m("cancelOutgoingMessage", """
+        val map = mapFromAny(arguments)
+        return host.requireProtocolBridge().cancelOutgoingMessage(requireString(map, "messageId"))
+""")
+
 _m("cancelFileTransfer", """
         val map = mapFromAny(arguments)
         host.requireProtocolBridge().cancelFileTransfer(requireString(map, "fileId"))

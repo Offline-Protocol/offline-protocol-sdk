@@ -1001,6 +1001,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_cancel_file_transfer(
     ): Int
+    external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_cancel_outgoing_message(
+    ): Int
     external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_close_fast_link(
     ): Int
     external fun uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_close_file_stores(
@@ -1610,6 +1612,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_cancel_file_transfer(`ptr`: Long,`fileId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_cancel_outgoing_message(`ptr`: Long,`messageId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Byte
     external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_close_fast_link(`ptr`: Long,`peerId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
     external fun uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_close_file_stores(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -2353,6 +2357,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_cancel_file_transfer() and 0xFFFF) != 44634) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_cancel_outgoing_message() and 0xFFFF) != 1569) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_close_fast_link() and 0xFFFF) != 32622) {
@@ -4952,6 +4959,8 @@ public interface OfflineProtocolInterface {
     
     fun `cancelFileTransfer`(`fileId`: kotlin.String)
     
+    fun `cancelOutgoingMessage`(`messageId`: kotlin.String): kotlin.Boolean
+    
     fun `closeFastLink`(`peerId`: kotlin.String): kotlin.Boolean
     
     fun `closeFileStores`()
@@ -5715,6 +5724,21 @@ open class OfflineProtocol: Disposable, AutoCloseable, OfflineProtocolInterface
 }
     }
     
+    
+
+    
+    @Throws(ProtocolException::class)override fun `cancelOutgoingMessage`(`messageId`: kotlin.String): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCallWithError(ProtocolException) { _status ->
+    UniffiLib.uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_cancel_outgoing_message(
+        it,
+        
+        FfiConverterString.lower(`messageId`),_status)
+}
+    }
+    )
+    }
     
 
     override fun `closeFastLink`(`peerId`: kotlin.String): kotlin.Boolean {

@@ -2761,6 +2761,15 @@ class OfflineProtocolModule: RCTEventEmitter {
         ProtocolEngineHostBridgeReactNative.getFileProgress(self, fileId, resolver: resolver, rejecter: rejecter)
     }
     
+    /// Withdraws a message this device has not finished delivering. Resolves
+    /// whether the device was still holding it. A copy that already left (a
+    /// relay mailbox, a mesh carrier) is not recalled.
+    @objc func cancelOutgoingMessage(_ messageId: String,
+                                     resolver: @escaping RCTPromiseResolveBlock,
+                                     rejecter: @escaping RCTPromiseRejectBlock) {
+        ProtocolEngineHostBridgeReactNative.cancelOutgoingMessage(self, messageId, resolver: resolver, rejecter: rejecter)
+    }
+
     @objc func cancelFileTransfer(_ fileId: String,
                                   resolver: @escaping RCTPromiseResolveBlock,
                                   rejecter: @escaping RCTPromiseRejectBlock) {

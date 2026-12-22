@@ -2781,6 +2781,12 @@ pub fn call_engine(target: &crate::OfflineProtocol, method: &str, mut args: Fiel
             let result = target.cancel_connection_request(arg_recipient)?;
             Ok(result.encode())
         }
+        "cancel_outgoing_message" => {
+            let arg_message_id = args.take("message_id")?;
+            args.finish()?;
+            let result = target.cancel_outgoing_message(arg_message_id)?;
+            Ok(result.encode())
+        }
         "ble_peer_discovered" => {
             let arg_peer_id = args.take("peer_id")?;
             let arg_rssi = args.take("rssi")?;

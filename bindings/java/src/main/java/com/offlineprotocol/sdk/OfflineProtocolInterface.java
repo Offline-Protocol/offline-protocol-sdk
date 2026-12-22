@@ -19,6 +19,7 @@ public interface OfflineProtocolInterface {
     public void blockUser(java.lang.String userId) throws ProtocolException;
     public java.lang.String cancelConnectionRequest(java.lang.String recipient) throws ProtocolException;
     public void cancelFileTransfer(java.lang.String fileId) throws ProtocolException;
+    public boolean cancelOutgoingMessage(java.lang.String messageId) throws ProtocolException;
     public boolean closeFastLink(java.lang.String peerId);
     public void closeFileStores() throws ProtocolException;
     public void closeStores() throws ProtocolException;

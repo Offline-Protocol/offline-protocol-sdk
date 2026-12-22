@@ -18,6 +18,7 @@ METHODS = [
     "blockUser",
     "cancelConnectionRequest",
     "cancelFileTransfer",
+    "cancelOutgoingMessage",
     "checkInternetPresence",
     "clearServiceTopic",
     "closeFastLink",

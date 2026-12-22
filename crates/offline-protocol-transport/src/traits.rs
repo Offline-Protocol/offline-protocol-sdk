@@ -282,6 +282,21 @@ pub trait Transport: Send + Sync + Any {
         Vec::new()
     }
 
+    /// Drops every copy of `message_id` still in this transport's local
+    /// queue, so that it is never handed to the platform. Returns whether one
+    /// was waiting.
+    ///
+    /// A frame the platform has already taken is past this: a copy it is
+    /// writing, or one whose first fragment has left, still goes out.
+    ///
+    /// The default does nothing: a transport that writes on `send` holds
+    /// nothing to drop. One that queues must override it, or a message the
+    /// application cancelled is still sent from that queue.
+    fn withdraw(&self, message_id: &str) -> bool {
+        let _ = message_id;
+        false
+    }
+
     /// Platform confirms a message previously returned by
     /// [`Transport::get_next_message`] was sent over the wire.
     ///
@@ -411,6 +426,7 @@ mod tests {
         let t = MinimalTransport;
         t.confirm_sent("msg-1");
         t.report_send_failure("msg-1");
+        assert!(!t.withdraw("msg-1"));
         t.set_peer_mtu("peer", 500);
         t.clear_peer_mtu("peer");
         t.set_on_messages_available(Arc::new(|| {}));

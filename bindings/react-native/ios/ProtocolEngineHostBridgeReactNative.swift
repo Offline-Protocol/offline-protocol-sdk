@@ -81,6 +81,12 @@ enum ProtocolEngineHostBridgeReactNative {
         }
     }
 
+    static func cancelOutgoingMessage(_ module: OfflineProtocolModule, _ messageId: String, resolver: @escaping RCTPromiseResolveBlock, rejecter: @escaping RCTPromiseRejectBlock) {
+        run(module, resolver: resolver, rejecter: rejecter, errorCode: "ERROR_CANCEL_MESSAGE", errorMessage: "Protocol not initialized") { host, env in
+            try ProtocolEngineHostBridge.cancelOutgoingMessage(host: host, env: env, arguments: ["messageId": messageId])
+        }
+    }
+
     static func checkInternetPresence(_ module: OfflineProtocolModule, _ userId: String, options: NSDictionary, resolver: @escaping RCTPromiseResolveBlock, rejecter: @escaping RCTPromiseRejectBlock) {
         run(module, resolver: resolver, rejecter: rejecter, errorCode: "ERROR_INTERNET", errorMessage: "Failed to query presence: Internet transport not initialized", mapProtocolErrors: true) { host, env in
             try ProtocolEngineHostBridge.checkInternetPresence(host: host, env: env, arguments: ["userId": userId, "options": BridgeResults.argumentMap(from: options as? [String: Any])])

@@ -40,6 +40,10 @@ static Future<dynamic> cancelConnectionRequest([Map<String, dynamic>? args]) =>
 static Future<dynamic> cancelFileTransfer([Map<String, dynamic>? args]) =>
     _invoke<dynamic>('cancelFileTransfer', args);
 
+/// Native `cancelOutgoingMessage` (see React Native `OfflineProtocolNativeModule.cancelOutgoingMessage`).
+static Future<dynamic> cancelOutgoingMessage([Map<String, dynamic>? args]) =>
+    _invoke<dynamic>('cancelOutgoingMessage', args);
+
 /// Native `checkInternetPresence` (see React Native `OfflineProtocolNativeModule.checkInternetPresence`).
 static Future<dynamic> checkInternetPresence([Map<String, dynamic>? args]) =>
     _invoke<dynamic>('checkInternetPresence', args);

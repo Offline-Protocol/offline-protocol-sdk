@@ -1559,6 +1559,8 @@ public protocol OfflineProtocolProtocol: AnyObject, Sendable {
     
     func cancelFileTransfer(fileId: String) throws 
     
+    func cancelOutgoingMessage(messageId: String) throws  -> Bool
+    
     func closeFastLink(peerId: String)  -> Bool
     
     func closeFileStores() throws 
@@ -2190,6 +2192,16 @@ open func cancelFileTransfer(fileId: String)throws   {try rustCallWithError(FfiC
         FfiConverterString.lower(fileId),uniffiCallStatus
     )
 }
+}
+    
+open func cancelOutgoingMessage(messageId: String)throws  -> Bool  {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeProtocolError_lift) {
+        uniffiCallStatus in
+    uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_cancel_outgoing_message(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(messageId),uniffiCallStatus
+    )
+})
 }
     
 open func closeFastLink(peerId: String) -> Bool  {
@@ -12535,6 +12547,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_cancel_file_transfer() != 44634) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_cancel_outgoing_message() != 1569) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_close_fast_link() != 32622) {

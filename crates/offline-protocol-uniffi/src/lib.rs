@@ -3993,6 +3993,17 @@ impl OfflineProtocol {
         Ok(message_id.as_str())
     }
 
+    /// Withdraws a message this device has not finished delivering. Returns
+    /// whether the device was still holding it; a copy that already left
+    /// (a relay mailbox, a mesh carrier, an unacknowledged delivery) is not
+    /// recalled, and is reported as delivered if it arrives.
+    pub fn cancel_outgoing_message(&self, message_id: String) -> Result<bool, ProtocolError> {
+        let mut protocol = self.lock_inner()?;
+        protocol
+            .cancel_outgoing_message(&message_id)
+            .map_err(ProtocolError::from)
+    }
+
     /// Accepts a connection request from another user via any available transport (DORS-routed).
     pub fn accept_connection_request(
         &self,

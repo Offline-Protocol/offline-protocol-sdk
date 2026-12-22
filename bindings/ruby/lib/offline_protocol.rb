@@ -7659,6 +7659,10 @@ module UniFFILib
     [:uint64, RustBuffer.by_value, RustCallStatus.by_ref],
     :void
   
+  attach_function :uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_cancel_outgoing_message,
+    [:uint64, RustBuffer.by_value, RustCallStatus.by_ref],
+    :int8
+  
   attach_function :uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_close_fast_link,
     [:uint64, RustBuffer.by_value, RustCallStatus.by_ref],
     :int8
@@ -8980,6 +8984,10 @@ module UniFFILib
     :uint16
   
   attach_function :uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_cancel_file_transfer,
+    [],
+    :uint16
+  
+  attach_function :uniffi_offline_protocol_uniffi_checksum_method_offlineprotocol_cancel_outgoing_message,
     [],
     :uint16
   
@@ -13204,6 +13212,12 @@ end
       ::OfflineProtocol.rust_call_with_error(ProtocolError,:uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_cancel_file_transfer,uniffi_clone_handle(),RustBuffer.alloc_from_string(file_id))
   end
   
+  def cancel_outgoing_message(message_id)
+        message_id = ::OfflineProtocol::uniffi_utf8(message_id)
+        
+    result = ::OfflineProtocol.rust_call_with_error(ProtocolError,:uniffi_offline_protocol_uniffi_fn_method_offlineprotocol_cancel_outgoing_message,uniffi_clone_handle(),RustBuffer.alloc_from_string(message_id))
+    return 1 == result
+  end
   def close_fast_link(peer_id)
         peer_id = ::OfflineProtocol::uniffi_utf8(peer_id)
         
