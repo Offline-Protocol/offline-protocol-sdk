@@ -3163,6 +3163,14 @@ impl OfflineProtocol {
         attempt_count: u32,
         transport_override: Option<TransportType>,
     ) -> Option<TransportType> {
+        // Checked where the frame leaves, because not every caller has swept
+        // first: an `undecryptable` answer resends from receive polling, which
+        // a host may run for hours without a tick. The entry stays in the
+        // outbox for the next sweep to settle.
+        if Self::frame_has_expired(&message, Utc::now().timestamp_millis()) {
+            debug!(message_id = %message.id, "Not resending a message past its expiry");
+            return None;
+        }
         // No slot to track it: leave the send to the retry queue, which waits
         // for one, instead of transmitting a frame nobody tracks.
         if message.requires_ack && !self.ack_manager.has_capacity_for(&message.id) {

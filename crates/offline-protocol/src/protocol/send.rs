@@ -3895,11 +3895,13 @@ impl OfflineProtocol {
     ///
     /// Invariant: the engine never hands a carrier a message past its
     /// expiry. Every path that sends a message again starts from the outbox
-    /// or the pending queue, so this runs ahead of each of them: first in
-    /// the tick, and first in every flush. A flush cannot rely on the tick,
-    /// because `start()` flushes before the first one and a peer can appear
-    /// after the application was suspended for hours. The gate makes the
-    /// call free when nothing is due.
+    /// or the pending queue, so this runs first in the tick and first in
+    /// every flush. A flush cannot rely on the tick, because `start()`
+    /// flushes before the first one and a peer can appear after the
+    /// application was suspended for hours. A resend that comes from neither
+    /// (an `undecryptable` answer, read by receive polling) is stopped by
+    /// the check in `try_flush_send_via`, and the next of these calls
+    /// settles the message. The gate makes the call free when nothing is due.
     ///
     /// A frame a transport accepted in time can still wait in its queue, so
     /// it is withdrawn from there too, at the next of these calls.

@@ -141,7 +141,9 @@ update replaces it.
 **The engine never hands a carrier a message past the expiry its sender gave
 it.** The sweep that drops expired messages therefore runs ahead of everything
 that sends one again: first in the tick, and first in every outbox and
-pending-queue flush. Running it at the end of the tick alone sent expired
+pending-queue flush. A resend that no sweep precedes, such as the one an
+`undecryptable` answer causes, is refused where the frame leaves, and the next
+sweep settles the message. Running the sweep at the end of the tick alone sent expired
 messages at launch, because `start()` flushes before the first tick. Every
 restore makes the next sweep look at what it brought in, and a flush that puts
 a message back in the queue puts its expiry back too. The message also leaves

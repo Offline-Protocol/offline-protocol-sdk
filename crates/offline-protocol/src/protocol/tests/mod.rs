@@ -27834,6 +27834,32 @@ fn a_queued_message_is_stored_with_its_expiry_in_one_write() {
     assert_eq!(queued.serialized_bytes, measured.serialized_bytes);
 }
 
+/// An `undecryptable` answer resends from receive polling, with no sweep
+/// before it. After the expiry it must send nothing, and the next sweep still
+/// settles the message, once.
+#[test]
+fn an_undecryptable_answer_after_the_expiry_resends_nothing() {
+    let (mut alice, alice_handle, _bob_manager, msg_id, events) = alice_with_sealed_dm();
+    alice
+        .outbox
+        .get_mut(&msg_id)
+        .unwrap()
+        .message
+        .metadata
+        .insert("__expires".to_string(), "1".to_string());
+    alice.next_message_expiry_ms = Some(1);
+
+    alice.handle_ack_message(&undecryptable_ack_from_bob(&alice, &msg_id));
+    assert!(
+        alice_handle.sent_messages().iter().all(|m| m.id != msg_id),
+        "an expired message was resent"
+    );
+
+    alice.expire_due_messages();
+    assert!(!alice.outbox.contains_key(&msg_id));
+    assert_eq!(expired_failures(&events), vec![msg_id.as_str()]);
+}
+
 /// `false` is an answer, not an error: the id is well formed and this device
 /// holds nothing for it. Something that is not an id at all is the caller's
 /// mistake and says so.
