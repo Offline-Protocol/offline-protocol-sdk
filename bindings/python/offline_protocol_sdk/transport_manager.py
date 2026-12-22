@@ -7,6 +7,7 @@ follows the same lifecycle contract.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from abc import ABC, abstractmethod
 from enum import Enum
@@ -28,6 +29,30 @@ class TransportState(Enum):
 
 class TransportError(Exception):
     """Base error for transport operations."""
+
+
+#: Turns of the loop :func:`close_datagram_transport` waits at most.
+_CLOSE_TURNS = 1000
+
+
+def close_datagram_transport(
+    transport: asyncio.DatagramTransport, turns: int = _CLOSE_TURNS
+) -> None:
+    """Close a UDP transport once what it was given to send has left.
+
+    asyncio promises this of ``close()``, but on Windows the Proactor loop's
+    datagram transport sends one datagram a turn and ``close()`` discards the
+    rest. A goodbye queued behind a heartbeat was lost that way, and the peer
+    learned the link had ended only when it timed out.
+
+    The turns are bounded because a failed send leaves the buffer full with
+    nothing to empty it."""
+    if turns > 0 and transport.get_write_buffer_size():
+        asyncio.get_running_loop().call_soon(
+            close_datagram_transport, transport, turns - 1
+        )
+    else:
+        transport.close()
 
 
 class TransportManager(ABC):

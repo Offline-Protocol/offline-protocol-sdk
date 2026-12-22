@@ -105,7 +105,12 @@ from dataclasses import dataclass
 from typing import Any
 
 from .offline_protocol import WebrtcDirectEventKind, verify_identity_assertion
-from .transport_manager import TransportError, TransportManager, TransportState
+from .transport_manager import (
+    TransportError,
+    TransportManager,
+    TransportState,
+    close_datagram_transport,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -1616,7 +1621,7 @@ class _WebrtcDirectListener(asyncio.DatagramProtocol):
             self._timer = None
         transport, self._transport = self._transport, None
         if transport is not None:
-            transport.close()
+            close_datagram_transport(transport)
 
     def close(self) -> None:
         """Close the core's listener, hand its last events to the manager,
@@ -1638,7 +1643,7 @@ class _WebrtcDirectListener(asyncio.DatagramProtocol):
             self._timer = None
         transport, self._transport = self._transport, None
         if transport is not None:
-            transport.close()
+            close_datagram_transport(transport)
 
     def send(self, stream_id: int, body: bytes) -> None:
         """One body on a proved stream. Raises what the core raises; the
