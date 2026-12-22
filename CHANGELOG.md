@@ -214,6 +214,14 @@ Questions about a release, or about upgrading to one? Ask in the
 
 ### Fixed
 
+- **On Windows, a Python host's closing message could be lost.** A
+  `RealtimeChannel` or WebRTC Direct listener that closed just as another
+  datagram was going out, such as a heartbeat, dropped the one that tells the
+  peer. The peer then learned the channel had ended only after 3 seconds of
+  silence, so `on_ended`, where an application releases held keys, ran late.
+  asyncio's default loop on Windows discards what is still queued when a UDP
+  socket is closed; the socket now closes once it has been sent. Linux and
+  macOS were not affected.
 - **A wipe after `destroy()` could be followed by a write.** The engine wrote
   its last batched records when the native object was freed, which the
   runtime did whenever the last call in flight on another thread returned,
