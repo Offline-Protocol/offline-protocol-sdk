@@ -411,6 +411,17 @@ impl Transport for WifiDirectTransport {
         Ok(())
     }
 
+    fn withdraw(&self, message_id: &str) -> bool {
+        let mut queue = self.send_queue.lock_or_recover();
+        let withdrawn = queue.withdraw(message_id);
+        if withdrawn {
+            let mut metrics = self.metrics.lock_or_recover();
+            metrics.queue_depth = queue.len();
+            metrics.congestion = ((metrics.queue_depth as f32) / 20.0).clamp(0.0, 1.0);
+        }
+        withdrawn
+    }
+
     fn connected_peers(&self) -> Vec<crate::PeerLink> {
         if self.layer_status() != TransportStatus::Available {
             return Vec::new();

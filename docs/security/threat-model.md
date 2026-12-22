@@ -953,7 +953,8 @@ custodian to be trusted about provenance, which it is not.
 
 A sealed payload is opaque at every hop, but the outer frame is not: sender,
 recipient, identifier, application id, priority, hop fields, timestamp and
-size are readable by whoever holds it. A forwarder learns them for five
+size are readable by whoever holds it, and so is the expiry of a message its
+sender gave one (`__expires`). A forwarder learns them for five
 seconds in memory. A custodian keeps them for hours, on disk, for traffic
 between two other parties, and an A1 or A2 adversary who volunteers as a
 custodian collects them by design.
@@ -1730,7 +1731,10 @@ falls to an offline search of the blob. Where the blob is kept decides who
 can try: a blob in a cloud backup is available to the backup provider and to
 anyone who compromises the account. An import never replaces an identity
 that a store already holds, so a blob cannot be used to swap the key under a
-running install.
+running install. The engine scrubs the copy of the wrapping key it works
+from. It cannot scrub the caller's copy, nor the base64 string that carries
+the key across the React Native and Flutter bridges, so a reader of the
+application's memory during a move may find it there.
 
 **Seeing it happen:** not yet. A second device answering as an address tears
 down sessions the first builds, which a user experiences as unreliable
@@ -1746,7 +1750,32 @@ device-to-device transfer, a platform keychain that syncs) to anything a
 person types, keep the blob no longer than the move takes, and erase the old
 device once the new one has started.
 
-### R39. A hidden device stops advertising; it is not anonymous
+### R39. A carrier can strip a message's expiry
+
+The expiry a sender gives a message (`__expires`,
+[reserved metadata keys](../spec/wire-format.md#reserved-metadata-keys)) is
+cleartext and unsigned, like the hop fields. Any device that carries the frame
+can read it, lower it, raise it or remove it.
+
+**Impact:** lowering it makes the recipient drop the message, which the
+carrier could do by dropping the frame. Raising or removing it, and holding
+the frame, makes the recipient show and acknowledge a message after the time
+its sender chose, while the sender has reported it as expired. The content is
+still the sender's, sealed and unaltered: what is lost is the promise that it
+is not shown late.
+
+**What bounds it:** the sender's half does not depend on the stamp's journey.
+Its own device stops sending at the time, whatever a carrier does. The
+recipient shows a message at most once, because its identifier is remembered
+when it is shown. A recipient on a build without the key behaves the same way
+with no attacker present.
+
+**Why it stands:** a stamp only the recipient could read would hide the time
+and resist a rewrite, but no carrier could then drop an expired frame. An
+application whose safety depends on a message not being acted on late MUST put
+the time in the content, which is sealed, and check it there.
+
+### R40. A hidden device stops advertising; it is not anonymous
 
 **Invariant.** While an application has set Bluetooth visibility to `hidden`,
 the device does not advertise. Every path that starts advertising on either

@@ -29,7 +29,7 @@ Questions about a release, or about upgrading to one? Ask in the
   adapter recovery or a rebuilt Bluetooth manager does not put the device
   back on air, and the mode holds for the life of the process. It hides the
   radio and not the account: the peers a hidden device dials learn its
-  address, and relayed frames still name their sender (threat model R39).
+  address, and relayed frames still name their sender (threat model R40).
   Showing a device to a chosen list of peers only is not in this release.
 - **A message can carry an expiry.** `SendMessageOptions.expires_at_ms`
   (`expiresAtMs` on `sendMessage` in React Native) is the time after which
@@ -41,10 +41,11 @@ Questions about a release, or about upgrading to one? Ask in the
   `__expires` metadata key, and a recipient on this release drops a frame
   that arrives late, or that expires while it waits to be decrypted, without
   showing or acknowledging it. The stamp is cleartext and unsigned, so
-  relays can read when a message expires; a recipient on an older release
+  relays can read when a message expires and can change it; a recipient on an older release
   shows the message whenever it arrives; and a copy a relay already holds
   is not recalled. 1:1 text sends only for now: group and media sends take
-  no expiry.
+  no expiry. **Java:** the positional `new SendMessageOptions(…)` takes a
+  trailing `Long expiresAtMs`; pass `null`.
 - **An identity can move to a new device.** `export_identity(wrapping_key)`
   seals the identity key under 32 bytes the application supplies, and
   `import_identity(blob, wrapping_key)`, called before MLS is initialized,
@@ -54,7 +55,10 @@ Questions about a release, or about upgrading to one? Ask in the
   key never crosses the API in the clear. The blob is the identity and
   nothing else: each 1:1 session is rebuilt when either side next writes,
   and a group is rejoined by an admin removing the address and adding it
-  again. An import only fills an empty store and never replaces a key. One
+  again. A personal space is rejoined the same way: unlink the address on
+  another linked device, then link with a code. An import only fills an empty
+  store and never replaces a key, and an iPhone that ran the application
+  before is not empty until it is wiped, because iOS keeps the Keychain. One
   identity runs on one device, so erase the old one once the new one has
   started. The wrapping key is key material, not a passphrase
   ([ADR 0044](docs/adr/0044-an-identity-moves-it-is-never-copied.md),
@@ -63,12 +67,16 @@ Questions about a release, or about upgrading to one? Ask in the
   `cancel_outgoing_message(message_id)` (`cancelOutgoingMessage` on React
   Native and Flutter) removes a message from everything on this device that
   would send it again, in memory and in storage: the outbox, the retry
-  queue, the pending-ACK tracker, and the queue of messages waiting for a
-  session, which holds plaintext. It returns whether the device was still
+  queue, the pending-ACK tracker, the queue of messages waiting for a
+  session, which holds plaintext, and each transport's own send queue. It
+  returns whether the device was still
   holding it. Until now an undelivered message stayed queued for up to seven
   days with no way to withdraw it. A copy that has already left is not
   recalled: a relay's mailbox, a device carrying it across the mesh, or a
-  delivery the recipient has not acknowledged yet.
+  delivery the recipient has not acknowledged yet. If such a copy arrives,
+  `message_delivered` still reports it, for the last 256 messages cancelled
+  since the engine was created. A connection request and a file transfer keep
+  their own cancel calls, and this one refuses them.
 - **A connection request can carry application hints.**
   `send_connection_request_with_metadata` takes a `metadata` string of at
   most 1024 bytes and the recipient's `connection_request_received` event
@@ -234,6 +242,14 @@ Questions about a release, or about upgrading to one? Ask in the
 
 ### Fixed
 
+- **On Windows, a Python host's closing message could be lost.** A
+  `RealtimeChannel` or WebRTC Direct listener that closed just as another
+  datagram was going out, such as a heartbeat, dropped the one that tells the
+  peer. The peer then learned the channel had ended only after 3 seconds of
+  silence, so `on_ended`, where an application releases held keys, ran late.
+  asyncio's default loop on Windows discards what is still queued when a UDP
+  socket is closed; the socket now closes once it has been sent. Linux and
+  macOS were not affected.
 - **A wipe after `destroy()` could be followed by a write.** The engine wrote
   its last batched records when the native object was freed, which the
   runtime did whenever the last call in flight on another thread returned,

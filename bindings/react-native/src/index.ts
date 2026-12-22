@@ -2483,16 +2483,18 @@ export class OfflineProtocol {
    * Withdraws a message this device has not finished delivering, so that it
    * is never sent, or never sent again.
    *
-   * After `true`, no copy remains on this device that anything would send, in
-   * memory or in storage: it is out of the outbox and the retry queue, and out
-   * of the queue of messages waiting for a session, which holds plaintext. A
-   * launch after the call restores nothing for it.
+   * After `true`, no copy remains on this device that the engine or a
+   * transport would send, in memory or in storage: it is out of the outbox and
+   * the retry queue, out of the queue of messages waiting for a session, which
+   * holds plaintext, and out of every transport's own queue. A launch after
+   * the call restores nothing for it.
    *
-   * It cannot recall a copy that has already left: one a relay holds in the
-   * recipient's mailbox, one another device is carrying across the mesh, or
-   * one the recipient received and has not acknowledged. Such a copy can still
-   * arrive, and `message_delivered` still reports it. No event is emitted for
-   * the cancel itself.
+   * It cannot recall a copy that has already left: one being written to the
+   * radio or socket, one a relay holds in the recipient's mailbox, one another
+   * device is carrying across the mesh, or one the recipient received and has
+   * not acknowledged. Such a copy can still arrive, and `message_delivered`
+   * still reports it, for the last 256 messages cancelled since the engine was
+   * created. No event is emitted for the cancel itself.
    *
    * A group send that went to each member separately returned one id per
    * member: cancel each.
@@ -2500,7 +2502,9 @@ export class OfflineProtocol {
    * @param messageId - The id a send call returned
    * @returns `true` if this device was still holding the message, `false` if
    *   it holds nothing for the id (delivered, expired, or never its own)
-   * @throws Error if `messageId` is not a message id
+   * @throws Error if `messageId` is not a message id, or names a connection
+   *   request or answer (`cancelConnectionRequest` withdraws a request) or a
+   *   file chunk (`cancelFileTransfer`)
    */
   async cancelOutgoingMessage(messageId: string): Promise<boolean> {
     return await OfflineProtocolNativeModule.cancelOutgoingMessage(messageId);
@@ -3604,12 +3608,15 @@ export class OfflineProtocol {
    * An import only fills an empty store. If this device already holds a
    * different identity, `initializeMlsWithSecureStorage()` rejects and nothing
    * is written: it never replaces a key and never falls back to a new one.
-   * Erase first with `wipeAllPersistedState()`; a fresh install is already
-   * empty.
+   * Erase first with `wipeAllPersistedState()`. A fresh install is empty on
+   * Android, but iOS keeps the Keychain when an application is deleted, so a
+   * phone that ran this application before still holds its old identity.
    *
    * The device starts with the address and nothing else. Each 1:1 session is
    * rebuilt when either side next writes, and a group is rejoined by an admin
-   * removing the address and adding it again.
+   * removing the address and adding it again. The personal space is a group
+   * too: unlink this address on another linked device (`unlinkDevice`), then
+   * link this one with a new code.
    *
    * @param blob - The sealed identity from `exportIdentity`
    * @param wrappingKey - The 32 bytes it was sealed under

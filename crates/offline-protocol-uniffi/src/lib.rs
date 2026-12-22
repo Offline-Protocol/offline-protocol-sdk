@@ -3999,7 +3999,7 @@ impl OfflineProtocol {
     /// Withdraws a message this device has not finished delivering. Returns
     /// whether the device was still holding it; a copy that already left
     /// (a relay mailbox, a mesh carrier, an unacknowledged delivery) is not
-    /// recalled.
+    /// recalled, and is reported as delivered if it arrives.
     pub fn cancel_outgoing_message(&self, message_id: String) -> Result<bool, ProtocolError> {
         let mut protocol = self.lock_inner()?;
         protocol
@@ -7434,7 +7434,14 @@ impl OfflineProtocol {
             // that fails further down fails after the engine took the
             // stores, and MLS runs over them.
             refused();
-            return Err(ProtocolError::MlsError(err.to_string()));
+            // One refusal keeps its own variant: a staged identity import
+            // over a store that holds another identity. The caller's answer
+            // to it (erase the store, or do not import) is not its answer to
+            // an MLS failure, and `import_identity` documents it by name.
+            return Err(match err {
+                offline_protocol::Error::InvalidState(msg) => ProtocolError::InvalidState(msg),
+                err => ProtocolError::MlsError(err.to_string()),
+            });
         }
 
         // The address exists only now, so this is the first point the

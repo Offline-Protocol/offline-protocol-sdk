@@ -3,7 +3,8 @@
  * Behavioral tests for the per-send app label the rich sends hand to the
  * native module (`src/index.ts`), and for `appId`, its deprecated old name,
  * on the config and on each send. Also `ephemeral`, which, like the label,
- * only the rich native method and the group send carry.
+ * only the rich native method and the group send carry, and `expiresAtMs`,
+ * which only the rich native method carries.
  *
  * Only the rich native methods carry `app_label`, and `sendMessage` and
  * `sendMedia` take the rich path only when one of a listed set of params is
@@ -207,6 +208,29 @@ test('a rich send that is not ephemeral says so', async () => {
   await newSdk().sendMessage({ recipient: RECIPIENT, content: 'hi', appLabel: 'other-app' });
 
   assert.equal(theSend()[1][4].ephemeral, false);
+});
+
+test('an expiring sendMessage takes the rich path and carries the time', async () => {
+  const expiresAtMs = Date.now() + 60_000;
+  await newSdk().sendMessage({ recipient: RECIPIENT, content: 'hi', expiresAtMs });
+
+  const [method, args] = theSend();
+  assert.equal(method, 'sendMessageRich', 'only the rich native method carries the expiry');
+  assert.equal(args[4].expires_at_ms, expiresAtMs);
+});
+
+test('a time of zero is passed on for the core to refuse, not dropped', async () => {
+  await newSdk().sendMessage({ recipient: RECIPIENT, content: 'hi', expiresAtMs: 0 });
+
+  const [method, args] = theSend();
+  assert.equal(method, 'sendMessageRich');
+  assert.equal(args[4].expires_at_ms, 0);
+});
+
+test('a rich send without an expiry sends expires_at_ms null', async () => {
+  await newSdk().sendMessage({ recipient: RECIPIENT, content: 'hi', appLabel: 'other-app' });
+
+  assert.equal(theSend()[1][4].expires_at_ms, null);
 });
 
 test('ephemeral: false alone stays on the plain native method', async () => {

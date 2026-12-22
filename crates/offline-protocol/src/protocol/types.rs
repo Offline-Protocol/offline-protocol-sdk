@@ -1210,10 +1210,11 @@ pub struct SendMessageOptions {
     /// `MessageFailed` with reason `"Message expired"`. The time also
     /// travels on the frame (the reserved `__expires` metadata key), and a
     /// recipient on a build that knows it drops a frame that arrives late
-    /// without showing or acknowledging it, by its own clock.
+    /// without showing or acknowledging it, by its own clock. No allowance
+    /// is made for skew between the two clocks, so give a time well above it.
     ///
     /// The stamp is in the clear and unsigned, so every carrier can read
-    /// when the message expires, and a recipient on an older build ignores
+    /// when the message expires and can change or remove it, and a recipient on an older build ignores
     /// it and shows the message whenever it arrives. A copy a relay already
     /// holds is not recalled. `InvalidArgument` for a time that is not in
     /// the future, and with `ephemeral`.
@@ -1323,6 +1324,19 @@ impl RichPayloadV1 {
             }
         }
     }
+}
+
+/// What is kept of a cancelled message, so that a copy which had already left
+/// is still reported when its recipient acknowledges it (see
+/// `OfflineProtocol::cancelled_messages`). No content.
+#[derive(Debug, Clone)]
+pub(crate) struct CancelledMessage {
+    pub(crate) message_id: MessageId,
+    pub(crate) recipient: String,
+    pub(crate) first_sent_at: DateTime<Utc>,
+    pub(crate) last_transport: Option<TransportType>,
+    /// As on [`OutboxEntry::app_send`].
+    pub(crate) app_send: bool,
 }
 
 /// An outbound connection request awaiting a transport outcome (see

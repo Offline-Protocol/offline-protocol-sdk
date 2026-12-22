@@ -72,8 +72,15 @@ application's hands in the clear.
   old leaf with it. A rejoin that needs no admin (a leaf replaced in one
   commit, or an external commit) is the next step and is not decided here.
 - The personal space ([ADR 0042](0042-a-personal-space-links-one-users-devices.md))
-  is a group, so it does not come across either. A moved device links again
-  with a code.
+  is a group, so it does not come across either, and the old device's member
+  is still in it. The moved device is linked again in two steps: any other
+  linked device removes the address with `unlink_device`, then issues a code.
+  A code alone works only from the device that admitted the old one. Every
+  other device refuses it as `already_linked`, because it cannot tell a
+  member that moved away from one that works
+  ([linking again](../spec/device-linking.md#linking-again)). The device that
+  created the space was admitted by nobody, so for it the removal is always
+  needed.
 - If the old device keeps running, both answer as one address and each
   tears down the session the other builds. Nothing is disclosed that the key
   holder could not already read, but delivery to that address becomes

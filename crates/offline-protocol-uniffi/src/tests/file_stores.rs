@@ -1139,3 +1139,66 @@ fn a_poisoned_engine_lock_does_not_hold_the_directories() {
     next.initialize_mls_with_file_stores(mls, state, KEY.to_vec())
         .expect("the directories are free");
 }
+
+/// The contract `import_identity` documents, at the boundary that promises
+/// it: the variants a caller matches on, and that a refused import leaves
+/// the store's own identity where it was.
+#[test]
+fn an_identity_import_fills_an_empty_store_and_names_its_refusals() {
+    let root = TempRoot::new("identity-import");
+    let wrapping = vec![7u8; 32];
+    let init = |instance: &OfflineProtocol, name: &str| {
+        instance.initialize_mls_with_file_stores(
+            root.dir(&format!("{name}-mls")),
+            root.dir(&format!("{name}-state")),
+            KEY.to_vec(),
+        )
+    };
+
+    let old = instance("mover");
+    assert!(matches!(
+        old.export_identity(wrapping.clone()),
+        Err(ProtocolError::MlsNotInitialized)
+    ));
+    init(&old, "old").expect("old init");
+    let address = old.local_address().expect("address");
+    assert!(matches!(
+        old.export_identity(vec![7u8; 16]),
+        Err(ProtocolError::InvalidArgument(_))
+    ));
+    let blob = old.export_identity(wrapping.clone()).expect("export");
+
+    let occupant = instance("mover");
+    init(&occupant, "occupied").expect("occupant init");
+    let own = occupant.local_address().expect("address");
+    assert_ne!(own, address);
+    drop(occupant);
+
+    let new = instance("mover");
+    assert!(matches!(
+        new.import_identity(blob.clone(), vec![8u8; 32]),
+        Err(ProtocolError::InvalidArgument(_))
+    ));
+    assert_eq!(
+        new.import_identity(blob.clone(), wrapping.clone())
+            .expect("import"),
+        address
+    );
+    let refused = init(&new, "occupied").expect_err("another identity lives there");
+    assert!(
+        matches!(refused, ProtocolError::InvalidState(_)),
+        "{refused:?}"
+    );
+    assert_eq!(new.local_address(), None);
+
+    init(&new, "empty").expect("the same instance over an empty store");
+    assert_eq!(new.local_address(), Some(address));
+    assert!(matches!(
+        new.import_identity(blob, wrapping),
+        Err(ProtocolError::InvalidState(_))
+    ));
+
+    let occupant = instance("mover");
+    init(&occupant, "occupied").expect("the refusal released the store");
+    assert_eq!(occupant.local_address(), Some(own));
+}

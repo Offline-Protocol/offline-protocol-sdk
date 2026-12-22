@@ -29,7 +29,7 @@ from collections.abc import Callable
 from typing import Any
 
 from .offline_protocol import RealtimeEventKind
-from .transport_manager import TransportError
+from .transport_manager import TransportError, close_datagram_transport
 
 logger = logging.getLogger(__name__)
 
@@ -162,7 +162,7 @@ class RealtimeChannel(asyncio.DatagramProtocol):
             self._timer = None
         transport, self._transport = self._transport, None
         if transport is not None:
-            transport.close()
+            close_datagram_transport(transport)
 
     def connection_made(self, transport: asyncio.BaseTransport) -> None:
         self._transport = transport  # type: ignore[assignment]
