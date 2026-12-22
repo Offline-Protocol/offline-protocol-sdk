@@ -28,7 +28,7 @@ Questions about a release, or about upgrading to one? Ask in the
   `__expires` metadata key, and a recipient on this release drops a frame
   that arrives late, or that expires while it waits to be decrypted, without
   showing or acknowledging it. The stamp is cleartext and unsigned, so
-  relays can read when a message expires; a recipient on an older release
+  relays can read when a message expires and can change it; a recipient on an older release
   shows the message whenever it arrives; and a copy a relay already holds
   is not recalled. 1:1 text sends only for now: group and media sends take
   no expiry. **Java:** the positional `new SendMessageOptions(…)` takes a

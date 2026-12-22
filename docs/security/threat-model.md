@@ -1750,6 +1750,31 @@ device-to-device transfer, a platform keychain that syncs) to anything a
 person types, keep the blob no longer than the move takes, and erase the old
 device once the new one has started.
 
+### R39. A carrier can strip a message's expiry
+
+The expiry a sender gives a message (`__expires`,
+[reserved metadata keys](../spec/wire-format.md#reserved-metadata-keys)) is
+cleartext and unsigned, like the hop fields. Any device that carries the frame
+can read it, lower it, raise it or remove it.
+
+**Impact:** lowering it makes the recipient drop the message, which the
+carrier could do by dropping the frame. Raising or removing it, and holding
+the frame, makes the recipient show and acknowledge a message after the time
+its sender chose, while the sender has reported it as expired. The content is
+still the sender's, sealed and unaltered: what is lost is the promise that it
+is not shown late.
+
+**What bounds it:** the sender's half does not depend on the stamp's journey.
+Its own device stops sending at the time, whatever a carrier does. The
+recipient shows a message at most once, because its identifier is remembered
+when it is shown. A recipient on a build without the key behaves the same way
+with no attacker present.
+
+**Why it stands:** a stamp only the recipient could read would hide the time
+and resist a rewrite, but no carrier could then drop an expired frame. An
+application whose safety depends on a message not being acted on late MUST put
+the time in the content, which is sealed, and check it there.
+
 ## Network egress
 
 Until 0.26 the Rust crates opened no socket: every byte that left a device

@@ -152,9 +152,19 @@ the transports' own queues, as a cancelled one does. It settles as
 
 **The recipient of an expired frame does nothing with it**: it is not shown,
 not acknowledged, and its identifier is not remembered. This check runs before
-the duplicate check. The two clocks are independent, so either side may judge
-the message expired first. An acknowledgement lost near the expiry can leave
-the sender reporting a failure for a message the recipient showed.
+the duplicate check. The stamp is unsigned, so a carrier that raises or
+removes it defeats this half
+([R39](../security/threat-model.md#r39-a-carrier-can-strip-a-messages-expiry)).
+
+The two clocks are independent, and no allowance is made for skew. A recipient
+whose clock runs ahead of the sender's by more than the time given drops every
+such message without a trace, and the sender learns only that it expired. Give
+an expiry well above the skew the devices can have.
+
+An acknowledgement that is lost, or still on its way, when the time passes
+leaves the sender reporting a failure for a message the recipient showed.
+Unlike a cancelled message, an expired one is not remembered, so an
+acknowledgement that comes later does not correct the report.
 
 ## Acknowledgements on a mesh link
 
