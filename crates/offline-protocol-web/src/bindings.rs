@@ -384,16 +384,32 @@ impl WebEngine {
 
     /// Sends a direct message; returns its id. `ephemeral` sends it once
     /// over the live link, never acknowledged or retried (W10).
+    /// `expires_at_ms` is when it stops being worth delivering (W19): a
+    /// number, because an `i64` would cross as a `BigInt`. The worker has
+    /// checked that it is a whole one.
     #[wasm_bindgen(js_name = sendMessage)]
     pub fn send_message(
         &mut self,
         recipient: &str,
         content: &str,
         ephemeral: bool,
+        expires_at_ms: Option<f64>,
     ) -> Result<String, JsError> {
         self.node
-            .send_message(recipient, content, ephemeral)
+            .send_message(
+                recipient,
+                content,
+                ephemeral,
+                expires_at_ms.map(|at| at as i64),
+            )
             .map_err(js)
+    }
+
+    /// Withdraws a message not delivered yet; returns whether this device
+    /// still held it (W19).
+    #[wasm_bindgen(js_name = cancelOutgoingMessage)]
+    pub fn cancel_outgoing_message(&mut self, message_id: &str) -> Result<bool, JsError> {
+        self.node.cancel_outgoing_message(message_id).map_err(js)
     }
 
     /// Creates a group; returns its info as JSON.

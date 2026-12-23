@@ -343,8 +343,16 @@ export class OfflineNode extends EventTarget {
   /// `ephemeral: true` sends once over the live link and never retries:
   /// for state the next send replaces, such as a game's positions. It fails
   /// at once with no link or no session (docs/bridges/web.md, W10).
-  sendMessage(to, content, { ephemeral = false } = {}) {
-    return this.#call("sendMessage", { to, content, ephemeral });
+  /// `expiresAtMs` is the time after which the message is not worth
+  /// delivering (W19).
+  sendMessage(to, content, { ephemeral = false, expiresAtMs } = {}) {
+    return this.#call("sendMessage", { to, content, ephemeral, expiresAtMs });
+  }
+
+  /// Takes back a message that has not been delivered. Resolves with whether
+  /// this device still held it; a copy that already left is not recalled (W19).
+  cancelOutgoingMessage(messageId) {
+    return this.#call("cancelOutgoingMessage", { messageId });
   }
 
   createGroup(name) {
@@ -421,7 +429,12 @@ export class OfflineNode extends EventTarget {
   }
 
   /// `ephemeral` as for sendMessage, to every member holding a live link.
-  sendGroupMessage(groupId, content, { ephemeral = false } = {}) {
+  sendGroupMessage(groupId, content, { ephemeral = false, expiresAtMs } = {}) {
+    // Refused, not ignored: dropping it would send a message that never
+    // expires to a caller who asked for one that does.
+    if (expiresAtMs !== undefined && expiresAtMs !== null) {
+      return Promise.reject(new TypeError("a group message cannot carry expiresAtMs"));
+    }
     return this.#call("sendGroupMessage", { groupId, content, ephemeral });
   }
 

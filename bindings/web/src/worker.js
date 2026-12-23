@@ -314,8 +314,18 @@ const handlers = {
     const stats = engine.storeStats();
     return stats === undefined ? null : JSON.parse(stats);
   },
-  sendMessage({ to, content, ephemeral = false }) {
-    return engine.sendMessage(to, content, Boolean(ephemeral));
+  sendMessage({ to, content, ephemeral = false, expiresAtMs }) {
+    // Checked here because the module takes any number: a Date or a string
+    // would be coerced, and NaN would read as 1970. Whether the time is still
+    // ahead is the engine's to judge.
+    if (expiresAtMs !== undefined && expiresAtMs !== null && !Number.isSafeInteger(expiresAtMs)) {
+      throw new TypeError("expiresAtMs must be a whole number of milliseconds since the epoch");
+    }
+    return engine.sendMessage(to, content, Boolean(ephemeral), expiresAtMs ?? undefined);
+  },
+  cancelOutgoingMessage({ messageId }) {
+    if (typeof messageId !== "string") throw new TypeError("messageId must be a string");
+    return engine.cancelOutgoingMessage(messageId);
   },
   createGroup({ name }) {
     return JSON.parse(engine.createGroup(name));

@@ -32,10 +32,11 @@ Questions about a release, or about upgrading to one? Ask in the
   address, and relayed frames still name their sender (threat model R40).
   Showing a device to a chosen list of peers only is not in this release.
 - **A message can carry an expiry.** `SendMessageOptions.expires_at_ms`
-  (`expiresAtMs` on `sendMessage` in React Native) is the time after which
-  a message is not worth delivering. Once it passes, the sending device
-  never sends the message again: it leaves the outbox, the retry queue and
-  the queue of messages waiting for a session, in memory and in storage,
+  (`expiresAtMs` on `sendMessage` in React Native, Flutter and the browser)
+  is the time after which a message is not worth delivering. Once it passes,
+  the sending device never sends the message again: it leaves the outbox, the
+  retry queue and the queue of messages waiting for a session, in memory and
+  in storage,
   across a restart, and `message_failed` reports it with reason
   `"Message expired"`. The time travels on the frame as the reserved
   `__expires` metadata key, and a recipient on this release drops a frame
@@ -65,8 +66,8 @@ Questions about a release, or about upgrading to one? Ask in the
   threat model R38). The local API refuses both calls.
 - **An undelivered message can be taken back.**
   `cancel_outgoing_message(message_id)` (`cancelOutgoingMessage` on React
-  Native and Flutter) removes a message from everything on this device that
-  would send it again, in memory and in storage: the outbox, the retry
+  Native, Flutter and the browser) removes a message from everything on this
+  device that would send it again, in memory and in storage: the outbox, the retry
   queue, the pending-ACK tracker, the queue of messages waiting for a
   session, which holds plaintext, and each transport's own send queue. It
   returns whether the device was still

@@ -87,6 +87,40 @@ void main() {
     );
   });
 
+  test('an expiry goes through the rich method, which is the one that has it',
+      () async {
+    final calls = <MethodCall>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (MethodCall call) async {
+      calls.add(call);
+      return 'out-id';
+    });
+    await OfflineProtocol.sendMessage(
+        recipient: 'peer', content: 'hi', expiresAtMs: 1893456000000);
+    await MeshSdk.sendMessageTyped(
+        recipient: 'peer', content: 'hi', expiresAtMs: 1893456000000);
+    await MeshSdk.sendMessageRichTyped(
+      recipient: 'peer',
+      content: 'hi',
+      priority: 1,
+      options: {'app_label': 'other', 'expires_at_ms': 1},
+      expiresAtMs: 1893456000000,
+    );
+    await OfflineProtocol.sendMessage(recipient: 'peer', content: 'hi');
+
+    const plain = {'recipient': 'peer', 'content': 'hi', 'priority': 1};
+    const expiry = {'expires_at_ms': 1893456000000};
+    expect(calls.map((c) => c.method),
+        ['sendMessageRich', 'sendMessageRich', 'sendMessageRich', 'sendMessage']);
+    expect(calls[0].arguments, {...plain, 'options': expiry});
+    expect(calls[1].arguments, {...plain, 'options': expiry});
+    expect(calls[2].arguments, {
+      ...plain,
+      'options': {'app_label': 'other', ...expiry},
+    });
+    expect(calls[3].arguments, plain);
+  });
+
   test('a map-argument wrapper sends its own name and the map unchanged',
       () async {
     MethodCall? captured;

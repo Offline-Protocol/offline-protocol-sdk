@@ -783,17 +783,23 @@ static Future<void> endTelemetrySessionAndWait() =>
 static Future<void> flushTelemetryAndWait() => _invoke<void>('flushTelemetry');
 
 /// Plain send with explicit fields (same method-channel shape as `OfflineProtocol.sendMessage`).
+///
+/// [expiresAtMs] is as on `OfflineProtocol.sendMessage`.
 static Future<String> sendMessageTyped({
   required String recipient,
   required String content,
   int priority = 1,
   String? replyToMsg,
+  int? expiresAtMs,
 }) async {
-  final id = await _invoke<dynamic>('sendMessage', {
+  // Only the rich native method carries an expiry.
+  final id = await _invoke<dynamic>(
+      expiresAtMs == null ? 'sendMessage' : 'sendMessageRich', {
     'recipient': recipient,
     'content': content,
     'priority': priority,
     if (replyToMsg != null) 'replyToMsg': replyToMsg,
+    if (expiresAtMs != null) 'options': {'expires_at_ms': expiresAtMs},
   });
   final messageId = id?.toString() ?? '';
   if (messageId.isEmpty) {
@@ -803,19 +809,27 @@ static Future<String> sendMessageTyped({
 }
 
 /// Sends a rich message with explicit fields instead of a nested options map.
+///
+/// [expiresAtMs] is as on `OfflineProtocol.sendMessage`, and wins over an
+/// `expires_at_ms` in [options].
 static Future<dynamic> sendMessageRichTyped({
   required String recipient,
   required String content,
   required int priority,
   String? replyToMsg,
   Map<String, dynamic>? options,
+  int? expiresAtMs,
 }) =>
     _invoke<dynamic>('sendMessageRich', {
       'recipient': recipient,
       'content': content,
       'priority': priority,
       if (replyToMsg != null) 'replyToMsg': replyToMsg,
-      if (options != null) 'options': options,
+      if (options != null || expiresAtMs != null)
+        'options': {
+          ...?options,
+          if (expiresAtMs != null) 'expires_at_ms': expiresAtMs,
+        },
     });
 
 /// Resolves protocol state without building an argument map.

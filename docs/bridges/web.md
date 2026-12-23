@@ -973,6 +973,25 @@ a document through the space, restarts the linked node over its logs and
 finds it still in the space, and unlinks it ([Testing](#testing)); the host
 tests in `tests.rs` do the same over two engines and the sealed log.
 
+### W19. A message can expire or be taken back
+
+`sendMessage(to, content, { expiresAtMs })` gives the time after which the
+message is not worth delivering, and `cancelOutgoingMessage(messageId)` takes
+back one that has not been delivered. Both are the engine's
+([outbox and retries](../state-machines/outbox-and-retries.md)): once either
+applies, no copy remains in the worker that would be sent, including one
+waiting in a link's queue for the page to take. A frame the page has already
+been handed (W3) has left, and is not recalled.
+
+**An expiry is checked before it reaches the module**, as a lifetime is
+(W18). The module takes any JavaScript number, so a `Date` would be coerced
+and `NaN` would read as 1970. The worker refuses anything but a whole number
+of milliseconds, and the engine refuses one that is not in the future.
+
+**A group send refuses `expiresAtMs`** and does not ignore it. The engine has
+no expiry for a group message, and dropping the option would send a message
+that never expires to a caller who asked for one that does.
+
 ## Services and subscriptions
 
 The worker exposes the service registry and service subscriptions
@@ -1057,8 +1076,9 @@ start there, because Firefox answers it by asking the user.
 
 - `two-nodes.html`: two nodes in two workers of one page, which reach each
   other over the origin's `BroadcastChannel` exactly as two tabs do. An MLS
-  session both ways, an encrypted direct message, a group message, and a
-  loss on stop.
+  session both ways, an encrypted direct message, an expiry kept and bad
+  ones refused, a waiting message cancelled and another expired (W19), a
+  group message, and a loss on stop.
 - `refusal.html`: a carrier instance that sends no preamble is told its link
   closed (W3).
 - `restart.html`: a durable node in a group is terminated mid-session and
