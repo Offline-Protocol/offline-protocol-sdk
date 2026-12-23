@@ -380,11 +380,17 @@ fn make_private_directory(directory: &Path) -> io::Result<()> {
 /// changed": a caller that reads the entry straight back may find it, and it
 /// may or may not survive power loss.
 pub(super) fn sync_directory(directory: &Path) -> io::Result<()> {
+    flush_directory(directory).map(|_| ())
+}
+
+/// [`sync_directory`], also saying whether the directory was flushed.
+/// `Ok(false)` is a filesystem or platform that cannot.
+fn flush_directory(directory: &Path) -> io::Result<bool> {
     #[cfg(unix)]
     {
         match File::open(directory).and_then(|handle| handle.sync_all()) {
-            Ok(()) => Ok(()),
-            Err(err) if directory_flush_unsupported(&err) => Ok(()),
+            Ok(()) => Ok(true),
+            Err(err) if directory_flush_unsupported(&err) => Ok(false),
             Err(err) => Err(err),
         }
     }
@@ -393,8 +399,29 @@ pub(super) fn sync_directory(directory: &Path) -> io::Result<()> {
         if let Ok(handle) = File::open(directory) {
             let _ = handle.sync_all();
         }
-        Ok(())
+        Ok(false)
     }
+}
+
+/// Puts a new record's bytes on the disk ahead of the rename that names them.
+/// Returns whether they are durable already.
+///
+/// On Apple platforms every full flush (`F_FULLFSYNC`) empties the drive's
+/// whole cache, and a record needs one after its rename whatever happens
+/// here. A second one before it bought only the order, at the price of half
+/// the write. A barrier keeps the order alone: without it a power cut could
+/// leave the new name over bytes that never arrived, which is a torn record.
+/// `Ok(false)` means exactly that much, so the caller still owes a full flush
+/// before it acknowledges anything.
+///
+/// A filesystem that refuses the barrier gets the full flush instead.
+fn flush_before_rename(handle: &File) -> io::Result<bool> {
+    #[cfg(target_vendor = "apple")]
+    if nix::fcntl::fcntl(handle, nix::fcntl::FcntlArg::F_BARRIERFSYNC).is_ok() {
+        return Ok(false);
+    }
+    handle.sync_all()?;
+    Ok(true)
 }
 
 /// Whether `err` says the filesystem cannot flush a directory at all, as
@@ -408,8 +435,9 @@ fn directory_flush_unsupported(err: &io::Error) -> bool {
 }
 
 /// Writes `bytes` to `target` atomically and durably: a fresh owner-only
-/// temporary in the same directory, flushed, renamed over the target, and
-/// the directory flushed. A reader sees the old record or the new one, never
+/// temporary in the same directory, flushed ahead of the rename (see
+/// [`flush_before_rename`]), renamed over the target, and the directory
+/// flushed. A reader sees the old record or the new one, never
 /// a torn one, and an acknowledged write survives power loss.
 ///
 /// An error from the final directory flush arrives after the rename, so the
@@ -418,10 +446,17 @@ pub(super) fn write_atomic(directory: &Path, target: &Path, bytes: &[u8]) -> io:
     let (temporary, mut handle) = create_temporary(directory)?;
     let result = (|| {
         handle.write_all(bytes)?;
-        handle.sync_all()?;
-        drop(handle);
+        let durable = flush_before_rename(&handle)?;
+        // Closed before the rename unless it is still owed a flush.
+        let owed = (!durable).then_some(handle);
         fs::rename(&temporary, target)?;
-        sync_directory(directory)
+        let settled = flush_directory(directory)?;
+        match owed {
+            // The directory's flush would have covered the bytes too, but
+            // this filesystem has none.
+            Some(handle) if !settled => handle.sync_all(),
+            _ => Ok(()),
+        }
     })();
     if result.is_err() {
         let _ = fs::remove_file(&temporary);
@@ -761,6 +796,30 @@ mod tests {
         assert_eq!(flush_target(Path::new("/keys")), Some(Path::new("/")));
         assert_eq!(flush_target(Path::new("/")), None);
         assert!(sync_directory(Path::new(".")).is_ok());
+    }
+
+    /// A barrier orders a record's bytes and does not make them durable, so
+    /// whoever asks for it has to learn that a full flush is still owed. A
+    /// filesystem that refuses the barrier answers that nothing is.
+    #[test]
+    fn a_flush_before_the_rename_says_what_is_still_owed() {
+        let root = TempRoot::new("flush-order");
+        let path = root.path().join("record");
+        let mut handle = File::create(&path).expect("create");
+        handle.write_all(b"first").expect("write");
+        let durable = flush_before_rename(&handle).expect("flush");
+        assert!(durable || cfg!(target_vendor = "apple"));
+
+        for value in [b"second".as_slice(), b"third"] {
+            write_atomic(root.path(), &path, value).expect("replace");
+            assert_eq!(fs::read(&path).expect("read"), value);
+        }
+        let names = fs::read_dir(root.path()).expect("list").flatten();
+        let left = names.filter(|entry| {
+            let name = entry.file_name();
+            name.to_string_lossy().starts_with(TEMP_PREFIX)
+        });
+        assert_eq!(left.count(), 0, "a temporary was left behind");
     }
 
     #[test]

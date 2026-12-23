@@ -43,7 +43,7 @@ test-utils = []
 # keystore. Default on, like `data`, so the FFI entry that exposes them cannot
 # become a checksum mismatch; a mobile build that never calls them opts out
 # with `default-features = false` and drops the HKDF and lock code.
-file-store = ["dep:hkdf", "dep:rustix"]
+file-store = ["dep:hkdf", "dep:nix", "dep:rustix"]
 
 [dependencies]
 offline-protocol-core = { workspace = true }
@@ -111,6 +111,13 @@ hmac = { workspace = true }
 # std's open with read-only sharing instead and needs nothing.
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", default-features = false, features = ["fs", "std"], optional = true }
+
+# A record's bytes only have to reach the disk before the rename that names
+# them, and the directory's full flush then settles both. Apple's call for the
+# first part is `F_BARRIERFSYNC`, which rustix does not offer and which this
+# crate, having no unsafe code, cannot make itself.
+[target.'cfg(target_vendor = "apple")'.dependencies]
+nix = { version = "0.31", default-features = false, features = ["fs"], optional = true }
 
 [dev-dependencies]
 offline-protocol-leaf = { workspace = true }

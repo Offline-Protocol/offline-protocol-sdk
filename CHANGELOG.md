@@ -229,6 +229,11 @@ Questions about a release, or about upgrading to one? Ask in the
   kept in memory while storage still agrees with them
   ([ADR 0041](docs/adr/0041-a-groups-records-are-kept-while-storage-agrees.md)).
   The ratchet is still read and saved for every message.
+- **The built-in file stores save a record with one full disk flush on macOS,
+  not two.** The first only had to put the bytes on the disk ahead of the
+  rename, so it is now a barrier. The full flush after the rename still makes
+  both durable before the write is acknowledged, and what is stored is the
+  same. Other platforms are unchanged.
 - **Breaking for an application with its own `MlsStorageProvider`: key
   material crosses as raw bytes.** `store` receives and `load` returns
   `ByteArray` in Kotlin, `Data` in Swift, `byte[]` in Java, `bytes` in Python
