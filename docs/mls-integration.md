@@ -464,7 +464,10 @@ and binds the two so a later open knows they belong together (see
   holds for it.
 - **Both stores pass their conformance suites** and write durably: a
   temporary file, flushed, renamed into place, then the directory flushed,
-  including every directory a write had to create. Directories are created
+  including every directory a write had to create. On Apple platforms the
+  first flush is a barrier (`F_BARRIERFSYNC`), which only keeps the bytes
+  ahead of the rename; the directory's `F_FULLFSYNC` then makes both durable
+  before the write is acknowledged. Directories are created
   owner-only on Unix; on Windows they inherit the parent's access list, so
   put the roots somewhere only the service account can read.
 - **Back up the key directory whole, and never roll a live device back.**
