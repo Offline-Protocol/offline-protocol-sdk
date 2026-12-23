@@ -40,6 +40,9 @@ final messageId = await OfflineProtocol.sendMessage(
 );
 ```
 
+Pass `expiresAtMs` (`DateTime.millisecondsSinceEpoch`) to `sendMessage` to stop
+this device sending the message after that time.
+
 ## Documentation
 
 - [Flutter distribution](https://github.com/Offline-Protocol/offline-protocol-sdk/blob/main/docs/flutter-distribution.md)
