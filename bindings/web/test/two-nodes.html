@@ -75,7 +75,7 @@ try {
   const waiting = await a.sendMessage(absent.address, "taken back");
   if ((await a.cancelOutgoingMessage(waiting)) !== true) throw new Error("the message was not held");
   if ((await a.cancelOutgoingMessage(waiting)) !== false) throw new Error("it was held twice");
-  const lapsed = await a.sendMessage(absent.address, "too late", { expiresAtMs: Date.now() + 500 });
+  const lapsed = await a.sendMessage(absent.address, "too late", { expiresAtMs: Date.now() + 2000 });
   const failure = await waitFor(a, "message_failed", (e) => e.message_id === lapsed);
   if (failure.reason !== "Message expired") throw new Error(`failed with ${failure.reason}`);
   await absent.stop();
