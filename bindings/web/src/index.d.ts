@@ -253,6 +253,18 @@ export interface SendOptions {
   ephemeral?: boolean;
 }
 
+export interface DirectSendOptions extends SendOptions {
+  /**
+   * When the message stops being worth delivering, in milliseconds since the
+   * epoch (W19). After it, this device never sends the message again and
+   * `message_failed` reports `"Message expired"`; a recipient on an SDK that
+   * knows it drops a late copy by its own clock. It travels in the clear and
+   * unsigned, so a relay can read or change it. Rejects when it is not a whole
+   * number, not in the future, or given with `ephemeral`.
+   */
+  expiresAtMs?: number;
+}
+
 /** What one durable log has cost since the node started. */
 export interface LogStats {
   flushes: number;
@@ -295,9 +307,17 @@ export class OfflineNode extends EventTarget {
   /**
    * `ephemeral` sends once over the live link, never acknowledged or
    * retried, for state the next send replaces. Rejects at once with no link
-   * or no session.
+   * or no session. `expiresAtMs` bounds how long the message is worth
+   * delivering.
    */
-  sendMessage(to: string, content: string, options?: SendOptions): Promise<string>;
+  sendMessage(to: string, content: string, options?: DirectSendOptions): Promise<string>;
+  /**
+   * Takes back a message that has not been delivered, so this device never
+   * sends it again. Resolves with whether it was still held. A copy that has
+   * already left is not recalled: one handed to a carrier, held by a relay, or
+   * received and not yet acknowledged. No event reports the cancel.
+   */
+  cancelOutgoingMessage(messageId: string): Promise<boolean>;
   /**
    * Starts a session with a device. "pending" means its key package has not
    * arrived; with relays, the engine has asked them for it, and

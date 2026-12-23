@@ -47,6 +47,40 @@ try {
   }
   log("direct message arrived encrypted");
 
+  // Expiry and cancel (W19). Bob's worker gets nothing for the two that are
+  // refused or taken back; the last message crossing is what shows it.
+  step = "expiry";
+  const refused = async (what, call) => {
+    const outcome = await call().then(() => "resolved", () => "rejected");
+    if (outcome !== "rejected") throw new Error(`${what} was accepted`);
+  };
+  const later = Date.now() + 60000;
+  await refused("an expiry in the past", () =>
+    a.sendMessage(b.address, "x", { expiresAtMs: Date.now() - 1000 }));
+  await refused("a Date as an expiry", () =>
+    a.sendMessage(b.address, "x", { expiresAtMs: new Date(later) }));
+  await refused("a NaN expiry", () => a.sendMessage(b.address, "x", { expiresAtMs: NaN }));
+  await refused("an ephemeral send with an expiry", () =>
+    a.sendMessage(b.address, "x", { ephemeral: true, expiresAtMs: later }));
+  await refused("a group send with an expiry", () =>
+    a.sendGroupMessage("any", "x", { expiresAtMs: later }));
+  const fresh = waitFor(b, "message_received", (e) => e.content === "still fresh");
+  await a.sendMessage(b.address, "still fresh", { expiresAtMs: later });
+  await fresh;
+  log("a message with an expiry arrived, and bad expiries were refused");
+
+  step = "cancel";
+  // An address nobody holds, so the message is certainly still here.
+  const absent = await OfflineNode.start({ appId: `${appId}-elsewhere`, profile: "carol" });
+  const waiting = await a.sendMessage(absent.address, "taken back");
+  if ((await a.cancelOutgoingMessage(waiting)) !== true) throw new Error("the message was not held");
+  if ((await a.cancelOutgoingMessage(waiting)) !== false) throw new Error("it was held twice");
+  const lapsed = await a.sendMessage(absent.address, "too late", { expiresAtMs: Date.now() + 2000 });
+  const failure = await waitFor(a, "message_failed", (e) => e.message_id === lapsed);
+  if (failure.reason !== "Message expired") throw new Error(`failed with ${failure.reason}`);
+  await absent.stop();
+  log("a waiting message was cancelled, and another expired");
+
   step = "group";
   const group = await a.createGroup("lobby");
   const joined = waitFor(b, "group_member_added", (e) => e.group_id === group.group_id);

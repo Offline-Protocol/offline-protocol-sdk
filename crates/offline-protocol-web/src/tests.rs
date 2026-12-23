@@ -83,7 +83,7 @@ fn a_direct_message_arrives_end_to_end_encrypted() {
         saw(a, "secure_session_established", "peer_id", &b_addr)
     }));
     a.node
-        .send_message(&b_addr, "hello from a tab", false)
+        .send_message(&b_addr, "hello from a tab", false, None)
         .expect("send");
     assert!(run_until(&mut a, &mut b, |_, b| {
         b.events.iter().any(|e| {
@@ -427,7 +427,7 @@ fn a_second_link_proving_an_announced_address_is_refused() {
     assert!(refusal.contains("already announced"), "{refusal}");
     // The first link still carries traffic.
     a.node
-        .send_message(&b_addr, "still here", false)
+        .send_message(&b_addr, "still here", false, None)
         .expect("send");
     assert!(run_until(&mut a, &mut b, |_, b| {
         b.events
@@ -525,7 +525,7 @@ fn a_frame_for_a_link_that_closed_is_dropped_not_misdelivered() {
     )));
     // Queued for b's link, which then closes before the page drains it.
     a.node
-        .send_message(&b_addr, "too late", false)
+        .send_message(&b_addr, "too late", false, None)
         .expect("send");
     a.node.close_link(a.link);
     assert_eq!(a.node.next_outbound(), None);
@@ -571,7 +571,7 @@ fn a_link_that_never_proves_anyone_is_closed_and_reported() {
     );
     // The proved link is untouched.
     a.node
-        .send_message(&b_addr, "still here", false)
+        .send_message(&b_addr, "still here", false, None)
         .expect("send");
     assert!(run_until(&mut a, &mut b, |_, b| {
         b.events
@@ -1294,7 +1294,7 @@ fn an_ephemeral_direct_message_with_no_link_fails_at_once() {
         saw(a, "secure_session_established", "peer_id", &b_addr)
     }));
     a.node
-        .send_message(&b_addr, "paddle 4", true)
+        .send_message(&b_addr, "paddle 4", true, None)
         .expect("linked and confirmed");
     assert!(run_until(&mut a, &mut b, |_, b| b
         .events
@@ -1305,9 +1305,99 @@ fn an_ephemeral_direct_message_with_no_link_fails_at_once() {
     a.node.close_link(a.link);
     let error = a
         .node
-        .send_message(&b_addr, "paddle 5", true)
+        .send_message(&b_addr, "paddle 5", true, None)
         .expect_err("no link");
     assert!(error.0.contains("live direct link"), "{}", error.0);
+}
+
+// ----------------------------------------------------------------------
+// Expiry and cancel (W19)
+// ----------------------------------------------------------------------
+
+fn received(p: &Peer, content: &str) -> bool {
+    saw(p, "message_received", "content", content)
+}
+
+fn in_ms(ms: i64) -> Option<i64> {
+    use offline_protocol_core::time::{SystemTime, UNIX_EPOCH};
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("after 1970");
+    Some(now.as_millis() as i64 + ms)
+}
+
+#[test]
+fn a_message_with_an_expiry_arrives_before_it() {
+    let (mut a, mut b) = (peer("alice"), peer("bob"));
+    let b_addr = b.address.clone();
+    assert!(run_until(&mut a, &mut b, |a, _| {
+        saw(a, "secure_session_established", "peer_id", &b_addr)
+    }));
+    a.node
+        .send_message(&b_addr, "still fresh", false, in_ms(60_000))
+        .expect("send");
+    assert!(run_until(&mut a, &mut b, |_, b| received(b, "still fresh")));
+}
+
+#[test]
+fn a_message_that_expires_undelivered_is_reported_and_never_sent() {
+    let (mut a, mut b) = (peer("alice"), peer("bob"));
+    let b_addr = b.address.clone();
+    // No frame has crossed, so the message waits for a session.
+    let id = a
+        .node
+        .send_message(&b_addr, "too late", false, in_ms(50))
+        .expect("queued");
+    std::thread::sleep(Duration::from_millis(60));
+    a.node.process().expect("process");
+    // The session forms afterwards, and a later message crosses it.
+    assert!(run_until(&mut a, &mut b, |a, _| {
+        saw(a, "secure_session_established", "peer_id", &b_addr)
+            && saw(a, "message_failed", "message_id", &id)
+    }));
+    assert!(saw(&a, "message_failed", "reason", "Message expired"));
+    a.node
+        .send_message(&b_addr, "after it", false, None)
+        .expect("send");
+    assert!(run_until(&mut a, &mut b, |_, b| received(b, "after it")));
+    assert!(!received(&b, "too late"));
+}
+
+#[test]
+fn an_expiry_in_the_past_or_on_an_ephemeral_send_is_refused() {
+    let (mut a, b) = (peer("alice"), peer("bob"));
+    a.node
+        .send_message(&b.address, "late", false, in_ms(-1))
+        .expect_err("already past");
+    a.node
+        .send_message(&b.address, "both", true, in_ms(60_000))
+        .expect_err("ephemeral with an expiry");
+}
+
+/// The queued frame sits in the link's transport, below the engine's outbox,
+/// until the page takes it, so a cancel that missed that queue would still
+/// send.
+#[test]
+fn a_cancelled_message_is_not_handed_to_the_page() {
+    let (mut a, mut b) = (peer("alice"), peer("bob"));
+    let b_addr = b.address.clone();
+    assert!(run_until(&mut a, &mut b, |a, _| {
+        saw(a, "secure_session_established", "peer_id", &b_addr)
+    }));
+    let id = a
+        .node
+        .send_message(&b_addr, "taken back", false, None)
+        .expect("send");
+    assert!(a.node.cancel_outgoing_message(&id).expect("cancel"));
+    assert!(!a.node.cancel_outgoing_message(&id).expect("again"));
+    a.node
+        .send_message(&b_addr, "after it", false, None)
+        .expect("send");
+    assert!(run_until(&mut a, &mut b, |_, b| received(b, "after it")));
+    assert!(!received(&b, "taken back"));
+    a.node
+        .cancel_outgoing_message("not an id")
+        .expect_err("not a message id");
 }
 
 // ----------------------------------------------------------------------

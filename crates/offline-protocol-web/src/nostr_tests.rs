@@ -224,7 +224,7 @@ fn a_device_known_only_by_its_address_is_reached_over_nostr() {
     settle(&mut relay, &mut a, &mut b);
     let b_addr = b.address.clone();
     a.node
-        .send_message(&b_addr, "found you through a relay", false)
+        .send_message(&b_addr, "found you through a relay", false, None)
         .expect("send");
     let a_addr = a.address.clone();
     assert!(
@@ -372,7 +372,7 @@ fn a_linked_peer_is_not_looked_up_on_the_relays() {
         "the session formed before the call, so the lookup path never ran"
     );
     a.node
-        .send_message(&b.address, "over the link", false)
+        .send_message(&b.address, "over the link", false, None)
         .expect("send");
     assert!(
         a.node.nostr_next_query().is_none(),
@@ -564,7 +564,7 @@ fn without_cold_contact_nobody_is_looked_up() {
     let stranger = peer("carol", false);
     node.establish_secure_session(&stranger.address)
         .expect("establish");
-    let _ = node.send_message(&stranger.address, "hello", false);
+    let _ = node.send_message(&stranger.address, "hello", false, None);
     assert!(
         node.nostr_next_query().is_none(),
         "a node without cold contact looked a peer up"

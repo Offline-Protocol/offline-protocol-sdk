@@ -496,21 +496,34 @@ impl Node {
     /// `ephemeral` sends it once over the live link to `recipient` and never
     /// retries it (ADR 0032): for state the next send replaces. It fails at
     /// once with no link or no confirmed session.
+    ///
+    /// `expires_at_ms` is the wall-clock time after which it is not worth
+    /// delivering. The engine refuses one that is not in the future, and one
+    /// given with `ephemeral`.
     pub fn send_message(
         &mut self,
         recipient: &str,
         content: &str,
         ephemeral: bool,
+        expires_at_ms: Option<i64>,
     ) -> NodeResult<String> {
         let id = self.protocol.send_message_with(
             recipient,
             content,
             SendMessageOptions {
                 ephemeral,
+                expires_at_ms,
                 ..Default::default()
             },
         )?;
         Ok(id.to_string())
+    }
+
+    /// Withdraws a message this device has not finished delivering; returns
+    /// whether it was still held. A frame the page already took through
+    /// [`Self::next_outbound`] has left and is not recalled.
+    pub fn cancel_outgoing_message(&mut self, message_id: &str) -> NodeResult<bool> {
+        Ok(self.protocol.cancel_outgoing_message(message_id)?)
     }
 
     /// Creates a group this device administers, as JSON group info.

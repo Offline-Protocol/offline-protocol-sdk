@@ -48,6 +48,10 @@ const { address } = await carrier.dial(codeFromTheApp);
 await node.sendMessage(address, "hello");
 ```
 
+`sendMessage(address, text, { expiresAtMs })` stops this device sending the
+message after that time, in milliseconds since the epoch, and
+`cancelOutgoingMessage(messageId)` takes back one that has not been delivered.
+
 A page needs a secure context (HTTPS, or `localhost`): the node uses OPFS, Web
 Locks and WebRTC, which exist only there.
 

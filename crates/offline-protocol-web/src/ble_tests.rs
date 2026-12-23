@@ -109,7 +109,9 @@ fn a_central_and_a_peripheral_form_a_session_and_exchange_a_message() {
         .any(|e| e["type"] == "neighbor_discovered" && e["transport"] == "BLE"));
     // Longer than one 244-byte fragment, so it crosses in several.
     let long = "over Bluetooth ".repeat(40);
-    a.node.send_message(&b_addr, &long, false).expect("send");
+    a.node
+        .send_message(&b_addr, &long, false, None)
+        .expect("send");
     assert!(run_until(&mut a, &mut b, |_, b| {
         b.events.iter().any(|e| {
             e["type"] == "message_received"
@@ -400,14 +402,18 @@ fn two_browsers_reach_each_other_through_one_peripheral() {
     link(&mut c, &mut hub, 244);
     let (a_addr, c_addr) = (a.address.clone(), c.address.clone());
 
-    a.node.send_message(&c_addr, "a to c", false).expect("send");
+    a.node
+        .send_message(&c_addr, "a to c", false, None)
+        .expect("send");
     assert!(
         run_all(&mut [&mut a, &mut hub, &mut c], None, |s| received(
             s[2], "a to c"
         )),
         "c never read a's message through the hub"
     );
-    c.node.send_message(&a_addr, "c to a", false).expect("send");
+    c.node
+        .send_message(&a_addr, "c to a", false, None)
+        .expect("send");
     assert!(
         run_all(&mut [&mut a, &mut hub, &mut c], None, |s| received(
             s[0], "c to a"
@@ -462,7 +468,9 @@ fn a_message_sent_before_the_other_browser_arrives_crosses_the_hub_later() {
     let (mut a, mut hub, mut c) = (side("browser-a"), side("phone"), side("browser-c"));
     link(&mut a, &mut hub, 244);
     let c_addr = c.address.clone();
-    a.node.send_message(&c_addr, "early", false).expect("send");
+    a.node
+        .send_message(&c_addr, "early", false, None)
+        .expect("send");
     // Two seconds with c out of range.
     for _ in 0..80 {
         pump_all(&mut [&mut a, &mut hub], None);
@@ -485,8 +493,12 @@ fn two_browsers_reach_each_other_through_a_peripheral_that_notifies_everyone() {
     link(&mut a, &mut hub, 244);
     link(&mut c, &mut hub, 244);
     let (a_addr, c_addr) = (a.address.clone(), c.address.clone());
-    a.node.send_message(&c_addr, "a to c", false).expect("send");
-    c.node.send_message(&a_addr, "c to a", false).expect("send");
+    a.node
+        .send_message(&c_addr, "a to c", false, None)
+        .expect("send");
+    c.node
+        .send_message(&a_addr, "c to a", false, None)
+        .expect("send");
     assert!(
         run_all(&mut [&mut a, &mut hub, &mut c], Some(1), |s| received(
             s[2], "a to c"

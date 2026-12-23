@@ -360,17 +360,28 @@ class OfflineProtocol {
   }
 
   /// Sends a message to [recipient] and returns the assigned message id.
+  ///
+  /// [expiresAtMs] is when the message stops being worth delivering, in
+  /// milliseconds since the epoch (`DateTime.millisecondsSinceEpoch`). After
+  /// it, this device never sends the message again and `message_failed`
+  /// reports `"Message expired"`; a recipient on an SDK that knows it drops a
+  /// late copy by its own clock. It travels in the clear and unsigned, so a
+  /// relay can read or change it. A time that is not in the future is refused.
   static Future<String> sendMessage({
     required String recipient,
     required String content,
     MessagePriority priority = MessagePriority.medium,
     String? replyToMsg,
+    int? expiresAtMs,
   }) async {
-    final id = await _channel.invokeMethod<String>('sendMessage', {
+    // Only the rich native method carries an expiry.
+    final id = await _channel.invokeMethod<String>(
+        expiresAtMs == null ? 'sendMessage' : 'sendMessageRich', {
       'recipient': recipient,
       'content': content,
       'priority': priority.value,
       if (replyToMsg != null) 'replyToMsg': replyToMsg,
+      if (expiresAtMs != null) 'options': {'expires_at_ms': expiresAtMs},
     });
     if (id == null || id.isEmpty) {
       throw StateError('sendMessage returned no message id');
