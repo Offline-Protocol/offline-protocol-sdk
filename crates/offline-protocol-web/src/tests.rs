@@ -1319,8 +1319,9 @@ fn received(p: &Peer, content: &str) -> bool {
 }
 
 fn in_ms(ms: i64) -> Option<i64> {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    use offline_protocol_core::time::{SystemTime, UNIX_EPOCH};
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
         .expect("after 1970");
     Some(now.as_millis() as i64 + ms)
 }
