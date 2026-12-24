@@ -2174,7 +2174,7 @@ impl MlsManager {
         let signature = signer
             .sign(data)
             .map_err(|e| MlsError::Signing(format!("Failed to sign data: {:?}", e)))?;
-        Ok(signature.as_slice().to_vec())
+        Ok(signature)
     }
 
     /// Verifies a signature against a public key.
