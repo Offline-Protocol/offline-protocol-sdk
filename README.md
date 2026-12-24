@@ -27,7 +27,7 @@
 - **Group Roles**: Admin/member role management with last-admin safety invariants
 - **Replicated Documents**: Maps, lists, text and counters that people edit offline and that merge when they meet ([guide](docs/data.md))
 - **Device Linking**: One person's devices link with a one-time code and share documents, device names and one block list, with no server ([spec](docs/spec/device-linking.md))
-- **Portable Identity**: A person's address moves to a new phone as a sealed blob
+- **Portable Identity**: A person's address moves to a new phone as a sealed blob ([spec](docs/spec/identity.md#moving-the-key-to-another-install))
 - **Real-Time Links**: Low-latency links between two devices on one network, for pointers and game input ([spec](docs/spec/realtime-link.md))
 - **DORS**: Dynamic Offline Relay Switch for optimal transport selection
 - **Reliability**: ACKs, retries, and deduplication built-in, with message expiry and cancellation

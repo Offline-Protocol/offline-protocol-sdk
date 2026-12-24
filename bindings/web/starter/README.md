@@ -1,7 +1,9 @@
 # Web Vite quickstart
 
 Opinionated dev template for the **experimental** browser binding. A
-cloneable tab-to-tab mesh with Vite, not a published npm package.
+cloneable tab-to-tab mesh with Vite, not a published npm package. It builds
+the binding from this checkout; to install the published
+`@offline-protocol/web` instead, see [bindings/web](../README.md).
 
 ## Prerequisites
 

@@ -28,7 +28,7 @@ before reading all of [UPGRADING.md](UPGRADING.md).
 | C# / .NET 8 | [desktop-java-csharp-distribution.md](desktop-java-csharp-distribution.md) → [bindings/csharp/README.md](../bindings/csharp/README.md) | ~1 h with release natives | Release desktop archive + `OFFLINE_PROTOCOL_LIBRARY_DIR` (no NuGet yet). |
 | Java (JVM 22+) | [desktop-java-csharp-distribution.md](desktop-java-csharp-distribution.md) → [bindings/java/README.md](../bindings/java/README.md) | ~1 h with Maven + release natives | `com.offlineprotocol:offline-protocol-java` + `--enable-native-access`. |
 | Ruby | [bindings/ruby/README.md](../bindings/ruby/README.md) | ~1 h | Keep engine alive while callbacks exist. |
-| Web (browser) | [Web Vite starter](../bindings/web/starter/README.md) → [bridges/web.md](bridges/web.md) | ~1–2 h tab mesh (experimental) | `npm install @offline-protocol/web`; the engine runs in a dedicated worker, so a bundler needs the worker's URL. See starter [go/no-go](../bindings/web/starter/README.md#go--no-go-pick-another-platform-when). |
+| Web (browser) | [bindings/web/README.md](../bindings/web/README.md) → [bridges/web.md](bridges/web.md) | ~1–2 h tab mesh (experimental) | `npm install @offline-protocol/web`; the engine runs in a dedicated worker, so a bundler needs the worker's URL. The [Web Vite starter](../bindings/web/starter/README.md) builds the binding from this repository instead; see its [go/no-go](../bindings/web/starter/README.md#go--no-go-pick-another-platform-when). |
 
 ---
 
