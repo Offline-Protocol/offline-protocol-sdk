@@ -14,7 +14,32 @@ archived by series under [docs/changelog/](docs/changelog/); see the
 Questions about a release, or about upgrading to one? Ask in the
 [developer Discord](https://discord.gg/9TQGrxaPJk).
 
-## [Unreleased]
+## [0.36.0] — 2026-12-24
+
+> **One person's devices link to each other.** A device shows a one-time code,
+> another takes it, and the two share documents, a device list with names and
+> one block list. It needs no server.
+>
+> **Real-time links between two devices on one network**, for pointers, game
+> input and other traffic that is worthless late. A link opens through the
+> encrypted session and keeps nothing.
+>
+> **A message can expire or be taken back.** An application sets the time
+> after which a message is not worth delivering, or cancels one that is still
+> undelivered. A copy that has already left the device is not recalled, and
+> the expiry travels in the clear and unsigned.
+>
+> **A person keeps their address on a new phone.** The identity key moves as a
+> sealed blob, and the private key never crosses the API in the clear.
+>
+> **Breaking: a custom `MlsStorageProvider` stores raw bytes.** Swift, Kotlin
+> and Java refuse to compile until two signatures change. Ruby, and Python that
+> calls `initialize_mls` itself, fail when they run.
+>
+> Upgrading from 0.35.x: read
+> [§36](docs/UPGRADING.md#36-mlsstorageprovider-passes-key-material-as-raw-bytes-v0360)
+> and
+> [§37](docs/UPGRADING.md#37-behaviour-that-changes-without-a-compile-error-v0360).
 
 ### Added
 
@@ -270,50 +295,6 @@ Questions about a release, or about upgrading to one? Ask in the
   and the dedup set as well as document edits, which it used to leave to a
   drop that ran after the stores had closed.
 
-## [0.35.1] — 2026-12-11
-
-> **The Linux wheels install on glibc 2.34 again.** `0.35.0`'s were built
-> against a newer glibc and tagged `manylinux_2_38`, so pip on glibc 2.34 to
-> 2.37 quietly installed `0.34.0`. The release now builds the Linux library
-> on Ubuntu 22.04 and refuses to publish one that needs more than 2.34.
->
-> **The browser binding is an npm package.** `@offline-protocol/web` carries
-> the JavaScript, the engine module built from the same commit, and its own
-> third-party notices.
->
-> Nothing in the engine or any binding's API changes, so upgrading from
-> `0.35.0` needs no code change.
-
-### Added
-
-- **The browser binding is packaged for npm as `@offline-protocol/web`.**
-  The package carries the JavaScript and the engine module built from the
-  same commit, with the licence files, and a `prepack` check refuses a pack
-  without the module or with glue from another build. A bundled page passes
-  the worker's URL to `OfflineNode.start({ workerUrl })` (the package
-  exports `@offline-protocol/web/worker.js` for it); its
-  [README](bindings/web/README.md) shows Vite. Every release builds and
-  packs it, and publishes it to npm with provenance once the
-  `NPM_WEB_PUBLISH` switch is on
-  ([CONTRIBUTING](CONTRIBUTING.md#the-native-packages-and-pypi)).
-- **`@offline-protocol/web` attributes the crates its module links.** Its
-  `THIRD-PARTY-NOTICES.md` is generated from the browser crate's own graph
-  for `wasm32-unknown-unknown`. `0.35.0`, published by hand, carried the
-  native libraries' notices, which omit 16 crates only the module links
-  (`web-sys`, `wasm-bindgen-futures`, `fluvio-wasm-timer`, `instant`, the
-  `futures` family, `pin-utils`, and older `parking_lot` releases).
-
-### Fixed
-
-- **The Linux wheels install on glibc 2.34 again.** `0.35.0`'s Linux wheels
-  were tagged `manylinux_2_38`, so on glibc 2.34 to 2.37
-  `pip install offline-protocol-sdk` silently resolved `0.34.0`. The
-  WebRTC Direct listener brought in C code that, compiled against glibc 2.38
-  headers, imports `__isoc23_strtol` and `__isoc23_sscanf`, and the wheel tag
-  followed the library's real floor with no error. The Linux library is now
-  built on Ubuntu 22.04, and the release fails before anything is published
-  if the library needs a glibc newer than 2.34.
-
 ## Archived releases
 
 Releases before the current one are archived by minor series. Each file carries
@@ -321,7 +302,7 @@ its own release table.
 
 | Series | Releases |
 |--------|----------|
-| [0.35.x](docs/changelog/0.35.md) | 0.35.0 |
+| [0.35.x](docs/changelog/0.35.md) | 0.35.1, 0.35.0 |
 | [0.34.x](docs/changelog/0.34.md) | 0.34.0 |
 | [0.33.x](docs/changelog/0.33.md) | 0.33.0 |
 | [0.32.x](docs/changelog/0.32.md) | 0.32.0 |
