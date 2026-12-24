@@ -47,6 +47,13 @@ Questions about a release, or about upgrading to one? Ask in the
   is not recalled. 1:1 text sends only for now: group and media sends take
   no expiry. **Java:** the positional `new SendMessageOptions(…)` takes a
   trailing `Long expiresAtMs`; pass `null`.
+- **Flutter has a typed ephemeral send.** `ephemeral` is a parameter of
+  `OfflineProtocol.sendMessage`, `MeshSdk.sendMessageTyped` and
+  `MeshSdk.sendMessageRichTyped`, and the new
+  `MeshSdk.meshSendGroupMessageTyped` sends to a group with it. Until now a
+  Flutter application had to put `ephemeral` in the raw options and argument
+  maps
+  ([ADR 0032](docs/adr/0032-ephemeral-sends-go-once-over-a-live-link.md)).
 - **An identity can move to a new device.** `export_identity(wrapping_key)`
   seals the identity key under 32 bytes the application supplies, and
   `import_identity(blob, wrapping_key)`, called before MLS is initialized,

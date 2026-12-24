@@ -121,6 +121,124 @@ void main() {
     expect(calls[3].arguments, plain);
   });
 
+  test('an ephemeral send goes through the rich method, which carries it',
+      () async {
+    final calls = <MethodCall>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (MethodCall call) async {
+      calls.add(call);
+      return 'out-id';
+    });
+    await OfflineProtocol.sendMessage(
+        recipient: 'peer', content: 'hi', ephemeral: true);
+    await MeshSdk.sendMessageTyped(
+        recipient: 'peer', content: 'hi', ephemeral: true);
+    await MeshSdk.sendMessageRichTyped(
+      recipient: 'peer',
+      content: 'hi',
+      priority: 1,
+      options: {'app_label': 'other', 'ephemeral': false},
+      ephemeral: true,
+    );
+    // Left unset, it does not undo what the options map asked for.
+    await MeshSdk.sendMessageRichTyped(
+      recipient: 'peer',
+      content: 'hi',
+      priority: 1,
+      options: {'ephemeral': true},
+    );
+    await MeshSdk.sendMessageTyped(recipient: 'peer', content: 'hi');
+
+    const plain = {'recipient': 'peer', 'content': 'hi', 'priority': 1};
+    const ephemeral = {'ephemeral': true};
+    expect(calls.map((c) => c.method), [
+      'sendMessageRich',
+      'sendMessageRich',
+      'sendMessageRich',
+      'sendMessageRich',
+      'sendMessage',
+    ]);
+    expect(calls[0].arguments, {...plain, 'options': ephemeral});
+    expect(calls[1].arguments, {...plain, 'options': ephemeral});
+    expect(calls[2].arguments, {
+      ...plain,
+      'options': {'app_label': 'other', ...ephemeral},
+    });
+    expect(calls[3].arguments, {...plain, 'options': ephemeral});
+    expect(calls[4].arguments, plain);
+  });
+
+  test('ephemeral does not hide the options the engine refuses with it',
+      () async {
+    MethodCall? captured;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (MethodCall call) async {
+      captured = call;
+      return 'out-id';
+    });
+    await OfflineProtocol.sendMessage(
+      recipient: 'peer',
+      content: 'hi',
+      replyToMsg: 'msg-1',
+      ephemeral: true,
+      expiresAtMs: 1893456000000,
+    );
+    expect(captured?.method, 'sendMessageRich');
+    expect(captured?.arguments, {
+      'recipient': 'peer',
+      'content': 'hi',
+      'priority': 1,
+      'replyToMsg': 'msg-1',
+      'options': {'ephemeral': true, 'expires_at_ms': 1893456000000},
+    });
+  });
+
+  test('an ephemeral send with no live link throws', () async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (MethodCall call) async {
+      throw PlatformException(code: 'SendFailed');
+    });
+    final sendFailed = throwsA(
+        isA<PlatformException>().having((e) => e.code, 'code', 'SendFailed'));
+    await expectLater(
+        OfflineProtocol.sendMessage(
+            recipient: 'peer', content: 'hi', ephemeral: true),
+        sendFailed);
+    await expectLater(
+        MeshSdk.meshSendGroupMessageTyped(
+            groupId: 'group', content: 'hi', ephemeral: true),
+        sendFailed);
+  });
+
+  test('meshSendGroupMessageTyped sends the keys the native method reads',
+      () async {
+    final calls = <MethodCall>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (MethodCall call) async {
+      calls.add(call);
+      return ['id-1', 'id-2'];
+    });
+    expect(
+      await MeshSdk.meshSendGroupMessageTyped(
+          groupId: 'group', content: 'hi', ephemeral: true),
+      ['id-1', 'id-2'],
+    );
+    await MeshSdk.meshSendGroupMessageTyped(
+      groupId: 'group',
+      content: 'hi',
+      priority: MessagePriority.high,
+      replyToMsg: 'msg-1',
+    );
+    await MeshSdk.meshSendGroupMessageTyped(groupId: 'group', content: 'hi');
+
+    const plain = {'groupId': 'group', 'content': 'hi'};
+    expect(calls.map((c) => c.method).toSet(), {'meshSendGroupMessage'});
+    expect(calls[0].arguments, {...plain, 'ephemeral': true});
+    expect(calls[1].arguments,
+        {...plain, 'priority': 'high', 'replyToMsg': 'msg-1'});
+    expect(calls[2].arguments, plain);
+  });
+
   test('a map-argument wrapper sends its own name and the map unchanged',
       () async {
     MethodCall? captured;
