@@ -106,7 +106,7 @@ above.
 ```kotlin
 // build.gradle.kts
 dependencies {
-    implementation("com.offlineprotocol:offline-protocol-java:0.35.1")
+    implementation("com.offlineprotocol:offline-protocol-java:0.36.0")
 }
 ```
 

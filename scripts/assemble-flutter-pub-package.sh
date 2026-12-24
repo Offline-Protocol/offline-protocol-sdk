@@ -26,7 +26,7 @@
 #
 # Usage:
 #   bash scripts/assemble-flutter-pub-package.sh \
-#     --output "$RUNNER_TEMP/flutter-pub-package" --version 0.35.1
+#     --output "$RUNNER_TEMP/flutter-pub-package" --version 0.36.0
 #
 # Environment:
 #   PACKAGE_SOURCE_ROOT  optional, defaults to the repository root
