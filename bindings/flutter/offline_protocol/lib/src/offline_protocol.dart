@@ -361,6 +361,14 @@ class OfflineProtocol {
 
   /// Sends a message to [recipient] and returns the assigned message id.
   ///
+  /// [ephemeral] sends once over a live direct link (Bluetooth, Wi-Fi Direct),
+  /// never acknowledged, retried, queued or left in a relay mailbox. It is for
+  /// state the next send replaces, such as a location heartbeat. With no live
+  /// link to [recipient] the send throws a [PlatformException] with code
+  /// `SendFailed` and nothing was queued. It needs an established secure session
+  /// and carries plain content only: [replyToMsg] or [expiresAtMs] with it is
+  /// refused.
+  ///
   /// [expiresAtMs] is when the message stops being worth delivering, in
   /// milliseconds since the epoch (`DateTime.millisecondsSinceEpoch`). After
   /// it, this device never sends the message again and `message_failed`
@@ -372,16 +380,21 @@ class OfflineProtocol {
     required String content,
     MessagePriority priority = MessagePriority.medium,
     String? replyToMsg,
+    bool ephemeral = false,
     int? expiresAtMs,
   }) async {
-    // Only the rich native method carries an expiry.
+    final options = {
+      if (ephemeral) 'ephemeral': true,
+      if (expiresAtMs != null) 'expires_at_ms': expiresAtMs,
+    };
+    // Only the rich native method carries options.
     final id = await _channel.invokeMethod<String>(
-        expiresAtMs == null ? 'sendMessage' : 'sendMessageRich', {
+        options.isEmpty ? 'sendMessage' : 'sendMessageRich', {
       'recipient': recipient,
       'content': content,
       'priority': priority.value,
       if (replyToMsg != null) 'replyToMsg': replyToMsg,
-      if (expiresAtMs != null) 'options': {'expires_at_ms': expiresAtMs},
+      if (options.isNotEmpty) 'options': options,
     });
     if (id == null || id.isEmpty) {
       throw StateError('sendMessage returned no message id');

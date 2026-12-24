@@ -33,6 +33,8 @@ HEADER = textwrap.dedent(
     """
     import 'package:flutter/services.dart';
 
+    import 'offline_protocol_event.dart';
+
     /// Typed wrappers for every native method-channel entry point (React Native parity).
     class MeshSdk {
       MeshSdk._();
@@ -64,22 +66,27 @@ TYPED_HELPERS = textwrap.dedent(
 
       /// Plain send with explicit fields (same method-channel shape as `OfflineProtocol.sendMessage`).
       ///
-      /// [expiresAtMs] is as on `OfflineProtocol.sendMessage`.
+      /// [ephemeral] and [expiresAtMs] are as on `OfflineProtocol.sendMessage`.
       static Future<String> sendMessageTyped({
         required String recipient,
         required String content,
         int priority = 1,
         String? replyToMsg,
+        bool ephemeral = false,
         int? expiresAtMs,
       }) async {
-        // Only the rich native method carries an expiry.
+        final options = {
+          if (ephemeral) 'ephemeral': true,
+          if (expiresAtMs != null) 'expires_at_ms': expiresAtMs,
+        };
+        // Only the rich native method carries options.
         final id = await _invoke<dynamic>(
-            expiresAtMs == null ? 'sendMessage' : 'sendMessageRich', {
+            options.isEmpty ? 'sendMessage' : 'sendMessageRich', {
           'recipient': recipient,
           'content': content,
           'priority': priority,
           if (replyToMsg != null) 'replyToMsg': replyToMsg,
-          if (expiresAtMs != null) 'options': {'expires_at_ms': expiresAtMs},
+          if (options.isNotEmpty) 'options': options,
         });
         final messageId = id?.toString() ?? '';
         if (messageId.isEmpty) {
@@ -90,14 +97,15 @@ TYPED_HELPERS = textwrap.dedent(
 
       /// Sends a rich message with explicit fields instead of a nested options map.
       ///
-      /// [expiresAtMs] is as on `OfflineProtocol.sendMessage`, and wins over an
-      /// `expires_at_ms` in [options].
+      /// [ephemeral] and [expiresAtMs] are as on `OfflineProtocol.sendMessage`.
+      /// When set, they win over `ephemeral` and `expires_at_ms` in [options].
       static Future<dynamic> sendMessageRichTyped({
         required String recipient,
         required String content,
         required int priority,
         String? replyToMsg,
         Map<String, dynamic>? options,
+        bool ephemeral = false,
         int? expiresAtMs,
       }) =>
           _invoke<dynamic>('sendMessageRich', {
@@ -105,12 +113,44 @@ TYPED_HELPERS = textwrap.dedent(
             'content': content,
             'priority': priority,
             if (replyToMsg != null) 'replyToMsg': replyToMsg,
-            if (options != null || expiresAtMs != null)
+            if (options != null || ephemeral || expiresAtMs != null)
               'options': {
                 ...?options,
+                if (ephemeral) 'ephemeral': true,
                 if (expiresAtMs != null) 'expires_at_ms': expiresAtMs,
               },
           });
+
+      /// Sends an encrypted message to every member of a group and returns the
+      /// message ids, which are opaque.
+      ///
+      /// [ephemeral] sends once to every member holding a live direct link, never
+      /// acknowledged or retried. Members without a link miss it; with no member
+      /// linked the send throws a [PlatformException] with code `SendFailed` and
+      /// nothing was sent. While a member keeps missing these, one send in a while
+      /// (and the first one after a launch) goes out reliable instead, so that
+      /// member can still read the group when they return. Plain content only:
+      /// [replyToMsg] with it is refused.
+      static Future<List<String>> meshSendGroupMessageTyped({
+        required String groupId,
+        required String content,
+        MessagePriority? priority,
+        String? replyToMsg,
+        bool ephemeral = false,
+      }) async {
+        final value = await _invoke<dynamic>('meshSendGroupMessage', {
+          'groupId': groupId,
+          'content': content,
+          // Unlike `sendMessage`, the group method reads the priority by name.
+          if (priority != null) 'priority': priority.name,
+          if (replyToMsg != null) 'replyToMsg': replyToMsg,
+          if (ephemeral) 'ephemeral': true,
+        });
+        if (value is List) {
+          return value.map((e) => e.toString()).toList();
+        }
+        return const [];
+      }
 
       /// Resolves protocol state without building an argument map.
       static Future<String> getStateTyped() async {
