@@ -16,6 +16,7 @@ mod mesh_session;
 mod nostr_cold_contact;
 mod per_send_app_id;
 mod realtime;
+mod service_discovery;
 mod service_seal;
 mod service_subscriptions;
 

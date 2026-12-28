@@ -14,6 +14,22 @@ archived by series under [docs/changelog/](docs/changelog/); see the
 Questions about a release, or about upgrading to one? Ask in the
 [developer Discord](https://discord.gg/9TQGrxaPJk).
 
+## [Unreleased]
+
+### Changed
+
+- **A service discovery query is sent once.** `discoverServices` used to send
+  a stored, acknowledged message to every peer met in the last half hour, and
+  resent each one to those who had left. An app that asked every 8 seconds
+  held 53 and 73 of them on two phones, and a message between the two waited
+  3 min 40 s behind them. A query now goes once to the neighbours in reach,
+  which pass it on as before, and nothing is kept. An answer is still
+  acknowledged and resent, for 60 seconds. Two things follow: a lost query is
+  recovered by asking again, and one asked with nobody in reach is not sent
+  later, so ask when a neighbour appears. Discovery frames an earlier release
+  left in the outbox are dropped at the first launch.
+  See [service discovery](docs/service-discovery.md#gossip-based-discovery).
+
 ## [0.36.0] — 2026-12-24
 
 > **One person's devices link to each other.** A device shows a one-time code,

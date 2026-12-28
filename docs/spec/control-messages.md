@@ -212,6 +212,10 @@ prefix of another, so a `starts_with` test names exactly one frame.
 They are signature-gated like any control frame, and they are **exempt from the
 encryption requirement**. Discovery gossip is always sent in cleartext.
 
+A `__SVC_DISC_Q__` SHOULD be sent with `requires_ack` false and never resent:
+it is a question the next one replaces, and an acknowledged query to a peer
+that has left is resent for as long as the outbox keeps it.
+
 `__SVC_REQ__` and `__SVC_RESP__` MAY instead travel inside `__MLS_ENC__`
 toward a peer that advertised `svc_versions` entry 1
 ([capability negotiation](capability-negotiation.md)), once the 1:1 session

@@ -721,6 +721,8 @@ fn a_sealed_discovery_query_is_dropped_not_forwarded_or_surfaced() {
     establish_confirmed_session(&mut alice, &id("alice"), &mut bob, &id("bob"));
     register(&mut bob, "echo");
     // A third peer bob would forward a routed query to.
+    bob_h.add_connected_peer(id("carol"), -55);
+    alice_h.add_connected_peer(id("bob"), -55);
     bob.on_neighbor_discovered(&id("carol"));
     alice.on_neighbor_discovered(&id("bob"));
 
@@ -918,6 +920,7 @@ fn strict(label: &str) -> (OfflineProtocol, MockTransport, Arc<Mutex<Vec<Event>>
 #[test]
 fn require_encryption_sends_discovery_as_signed_plaintext() {
     let (mut alice, alice_h, _) = strict("alice");
+    alice_h.add_connected_peer(id("bob"), -55);
     alice.on_neighbor_discovered(&id("bob"));
     alice_h.clear_sent_messages();
     alice.discover_services(None).unwrap();

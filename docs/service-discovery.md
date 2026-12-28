@@ -58,11 +58,17 @@ The `capabilities` map lets providers advertise what they support **before** any
 
 Discovery queries propagate through the mesh using **gossip flooding**:
 
-1. The originator sends the query to at most 20 of its known peers.
+1. The originator sends the query to at most 20 of the known peers a carrier reaches now.
 2. Each receiving node checks its local service registry for matches and answers the peer it heard the query from, never the `originator` the payload names: a spoofed originator field would otherwise make every provider leak its service list to an arbitrary peer. A node that receives an answer it did not originate forwards it as a unicast toward the originator and emits no event; only the originator emits `ServiceDiscovered`.
-3. Each receiving node forwards the query to at most 5 of its other known peers (excluding the sender and originator), chosen deterministically from the query id.
+3. Each receiving node forwards the query to at most 5 of its other known peers in reach (excluding the sender and originator), chosen deterministically from the query id.
 4. A **deduplication window** (60 seconds, at most 10,000 remembered ids) prevents query storms: each node tracks query IDs it has already processed.
 5. A **max-hops limit** (default 10) prevents unbounded propagation: each forward decrements the remaining hop counter.
+
+**A query is sent once.** Nobody acknowledges it, and neither the originator nor a forwarder stores or resends it, so a lost query is recovered by asking again. Asking on a timer is safe: nothing accumulates for peers who have left. It still costs one frame per neighbour per round, and each neighbour passes it on, so ask when you need an answer (a neighbour appeared, the user pulled to refresh) or every 30 to 60 seconds, not every second. A query asked with nobody in reach goes to nobody, and is not sent later.
+
+**An answer is acknowledged and resent for 60 seconds**, the time its query is remembered. A provider answers a query id once, so nothing else would repeat a lost answer. After that it is dropped, with no event: an answer that arrives long after the question names a provider that may no longer be there.
+
+Before this, a query was stored, acknowledged and resent like a message, to every peer met in the last half hour. An app that asked every 8 seconds with some of them gone filled the Bluetooth link between two phones with old queries, and a message waited 3 min 40 s behind them.
 
 ```
     A ──── B ──── D
@@ -132,7 +138,7 @@ let query_id: String = protocol.discover_services(None)?;
 let query_id: String = protocol.discover_services(Some("weather.v1"))?;
 ```
 
-This broadcasts the query to all known peers. Responses arrive **asynchronously** as `ServiceDiscovered` events — there is no synchronous return of results.
+This sends the query, once, to the known peers in reach, and they pass it on. Responses arrive **asynchronously** as `ServiceDiscovered` events: there is no synchronous return of results.
 
 The returned `query_id` (UUID) can be used to correlate responses back to a specific discovery query. Multiple providers may respond to the same query.
 
@@ -364,6 +370,8 @@ Service messages use internal control-message prefixes to distinguish them from 
 |-----------|-------|-------------|
 | Dedup TTL | 60 seconds | How long a query ID is remembered to prevent re-processing |
 | Dedup entries | 10,000 | Remembered query ids; the oldest is evicted first |
+| Query sends | 1 | A query is never stored, acknowledged or resent |
+| Answer lifetime | 60 seconds | How long an unacknowledged answer is resent before it is dropped |
 | Max hops | 10 | Maximum gossip forwarding depth for discovery queries |
 | Initial broadcast | 20 peers | How many known peers the originator sends a query to |
 | Gossip fanout | 5 peers | How many known peers each hop forwards a query to, chosen deterministically from the query id |
@@ -380,7 +388,7 @@ These values are compile-time constants in `crates/offline-protocol-services/src
 Service discovery is built on top of existing protocol infrastructure:
 
 - **Transport**: All service messages route through the DORS multi-transport selector (BLE, WiFi Direct, Internet, Reticulum). The best available transport is chosen automatically.
-- **Reliability**: ACK/retry mechanisms from the reliability layer are automatically applied to request/response messages.
+- **Reliability**: ACK/retry mechanisms from the reliability layer are automatically applied to request/response messages, and for 60 seconds to discovery answers. A discovery query is sent once.
 - **Encryption**: Discovery is signed plaintext. Requests and responses are sealed in the 1:1 MLS session toward peers that advertise support once the session is confirmed, and signed plaintext otherwise; see [Encryption Interaction](#encryption-interaction). All are exempt from `require_encryption`.
 - **Routing**: Discovery queries use the existing gossip and message forwarding infrastructure with the same deduplication and hop-counting as other mesh messages.
 - **Events**: Integrated with the existing `EventCallback` system — no separate event subscription needed.

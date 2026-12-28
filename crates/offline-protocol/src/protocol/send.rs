@@ -3834,7 +3834,9 @@ impl OfflineProtocol {
         // nothing, and keeping it would only grow the map.
         self.custody_receipts.remove(message_id);
         if let Some(entry) = self.outbox.remove(message_id) {
-            if !Self::is_confirmation_probe(&entry.message) {
+            if !Self::is_confirmation_probe(&entry.message)
+                && !Self::is_discovery_frame(&entry.message)
+            {
                 self.clear_outbox_entry_from_storage(message_id);
             }
             return Some(entry);

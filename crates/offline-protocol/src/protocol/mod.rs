@@ -25,6 +25,7 @@ mod realtime;
 mod receive;
 mod security;
 mod send;
+mod service_discovery;
 mod service_seal;
 mod service_subscriptions;
 mod session;

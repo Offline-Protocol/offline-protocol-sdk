@@ -316,6 +316,7 @@ impl OfflineProtocol {
         self.cleanup_expired_pending_messages_if_due();
         self.cleanup_outbox();
         self.mesh_services.cleanup_expired();
+        self.drop_stale_discovery_answers(chrono::Utc::now());
         self.prune_superseded();
         self.cleanup_group_message_dedup();
         self.check_epoch_forks();
@@ -433,8 +434,13 @@ impl OfflineProtocol {
         Ok(removed)
     }
 
-    /// Broadcasts a service discovery query to all known peers.
+    /// Sends a service discovery query to the known peers in reach, which
+    /// pass it on to theirs.
     /// Returns a query_id. Responses arrive asynchronously as `ServiceDiscovered` events.
+    ///
+    /// A query is sent once and never stored or resent, so asking again is how
+    /// to recover a lost one, and asking on a timer leaves nothing behind. With
+    /// nobody in reach it goes to nobody: ask again when a neighbour appears.
     ///
     /// A provider more than one hop away answers toward the query's
     /// originator, and each device in between forwards the response on to it
@@ -444,7 +450,7 @@ impl OfflineProtocol {
         // Service discovery messages are internal control messages (not user
         // content), so they are exempt from require_encryption.
 
-        let peers: Vec<String> = self.known_peers.keys().cloned().collect();
+        let peers = self.discovery_targets(None);
         let result = self
             .mesh_services
             .discover_services(&self.local_id, &peers, service_id)
@@ -452,7 +458,7 @@ impl OfflineProtocol {
         let mut send_failures = 0usize;
         for msg in result.messages {
             if self
-                .send_internal_message(&msg.recipient, msg.content, msg.priority)
+                .send_discovery_query(&msg.recipient, msg.content, msg.priority)
                 .is_err()
             {
                 send_failures += 1;

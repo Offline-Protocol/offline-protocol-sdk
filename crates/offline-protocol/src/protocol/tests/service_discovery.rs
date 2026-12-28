@@ -1,0 +1,200 @@
+//! Service discovery on the wire: what a query costs and how far it reaches.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+use chrono::Utc;
+use offline_protocol_core::{Message, MessageId, ServiceDescriptor, ServiceId};
+use offline_protocol_services::{SVC_DISCOVER_QUERY, SVC_DISCOVER_RESPONSE};
+use offline_protocol_transport::{MockTransport, Transport, TransportType};
+
+use super::{create_test_config_for_user, signed_frame, store_outbox_entry};
+use crate::mls::{InMemoryStorage, MlsStorage};
+use crate::protocol::storage_keys;
+use crate::protocol::types::OutboxEntry;
+use crate::protocol::OfflineProtocol;
+use crate::test_identity::id;
+use crate::Event;
+
+const SERVICE: &str = "forest";
+
+fn descriptor(service: &str) -> ServiceDescriptor {
+    ServiceDescriptor {
+        service_id: ServiceId::new(service).unwrap(),
+        version: "1".to_string(),
+        capabilities: HashMap::new(),
+    }
+}
+
+/// A started device with a Bluetooth carrier that, like the real one, refuses
+/// a recipient it holds no link to.
+fn device(label: &str) -> (OfflineProtocol, MockTransport, Arc<Mutex<Vec<Event>>>) {
+    let mut protocol = OfflineProtocol::new(create_test_config_for_user(label)).unwrap();
+    let ble = MockTransport::new(TransportType::BLE);
+    ble.start().unwrap();
+    ble.set_reject_unknown_recipients(true);
+    protocol
+        .transport_manager_mut()
+        .add_transport(TransportType::BLE, Box::new(ble.clone()));
+    let events: Arc<Mutex<Vec<Event>>> = Arc::new(Mutex::new(Vec::new()));
+    let sink = events.clone();
+    protocol.on_event(move |event| sink.lock().unwrap().push(event));
+    protocol.start().unwrap();
+    (protocol, ble, events)
+}
+
+/// Every frame handed to the carrier, straight or for a neighbour to carry.
+fn on_the_air(ble: &MockTransport) -> Vec<Message> {
+    ble.sent_messages()
+        .into_iter()
+        .chain(ble.peer_sends().into_iter().map(|(_, frame)| frame))
+        .collect()
+}
+
+fn query_from(sender: &str) -> Message {
+    signed_frame(
+        &id(sender),
+        &id("alice"),
+        &format!(
+            "{SVC_DISCOVER_QUERY}{}",
+            serde_json::json!({
+                "query_id": MessageId::new().as_str(),
+                "originator": id(sender),
+                "service_id": SERVICE,
+                "remaining_hops": 10
+            })
+        ),
+    )
+}
+
+/// The failure this came from: an app asked every 8 seconds while some of the peers
+/// it had met were gone. Each query was stored, acknowledged and resent to
+/// every one of them, and offered to the neighbour that was there on every
+/// resend, so two phones filled the link between them with old questions.
+#[test]
+fn asking_again_and_again_leaves_nothing_queued_for_peers_who_left() {
+    let (mut alice, ble, _events) = device("alice");
+    let bob = id("bob");
+    ble.add_connected_peer(bob.clone(), -55);
+    alice.on_neighbor_discovered(&bob);
+    for gone in ["carol", "dave", "erin"] {
+        alice.on_neighbor_discovered(&id(gone));
+    }
+    ble.clear_sent_messages();
+    ble.clear_peer_sends();
+
+    for _ in 0..10 {
+        alice.discover_services(Some(SERVICE)).unwrap();
+    }
+
+    assert_eq!(alice.retry_queue_size(), 0, "no query waits to be resent");
+    assert_eq!(alice.pending_ack_count(), 0, "nor for an acknowledgement");
+    assert!(
+        alice
+            .outbox_messages()
+            .all(|frame| !frame.content.starts_with(SVC_DISCOVER_QUERY)),
+        "nor in the outbox"
+    );
+    let asked = on_the_air(&ble);
+    assert_eq!(
+        asked.len(),
+        10,
+        "each round costs the link one frame, for the neighbour that is there"
+    );
+    assert!(asked
+        .iter()
+        .all(|frame| frame.recipient.as_str() == bob && !frame.requires_ack));
+}
+
+/// The same on the way through: a device passing a query on asks the
+/// neighbours it has, once, and keeps nothing for the ones it has not.
+#[test]
+fn a_query_passed_on_goes_once_to_the_neighbours_that_are_there() {
+    let (mut alice, ble, _events) = device("alice");
+    let carol = id("carol");
+    ble.add_connected_peer(id("bob"), -55);
+    ble.add_connected_peer(carol.clone(), -55);
+    for peer in ["bob", "carol", "dave", "erin"] {
+        alice.on_neighbor_discovered(&id(peer));
+    }
+    ble.clear_sent_messages();
+    ble.clear_peer_sends();
+
+    alice.process_internal_message(&query_from("bob"));
+
+    let passed_on = on_the_air(&ble);
+    assert_eq!(passed_on.len(), 1);
+    assert_eq!(passed_on[0].recipient.as_str(), carol);
+    assert!(!passed_on[0].requires_ack);
+    assert_eq!(alice.retry_queue_size(), 0);
+    assert_eq!(alice.pending_ack_count(), 0);
+}
+
+/// An answer is worth resending only while somebody may still be waiting for
+/// it. One kept for its asker to come back reached them days later, naming a
+/// provider that might not be there, and held an outbox slot until then.
+#[test]
+fn an_answer_nobody_took_is_given_up_with_the_query_window() {
+    let (mut alice, ble, events) = device("alice");
+    alice.register_service(descriptor(SERVICE)).unwrap();
+    ble.add_connected_peer(id("bob"), -55);
+
+    // bob asks and walks off before the answer reaches him.
+    alice.process_internal_message(&query_from("bob"));
+    let answer = |alice: &OfflineProtocol| {
+        alice
+            .outbox_messages()
+            .find(|frame| frame.content.starts_with(SVC_DISCOVER_RESPONSE))
+            .map(|frame| frame.id.clone())
+    };
+    let kept = answer(&alice).expect("a lost answer is resent while it is fresh");
+    assert!(alice.ack_manager.is_waiting_for_ack(&kept));
+
+    alice.drop_stale_discovery_answers(Utc::now() + chrono::Duration::seconds(59));
+    assert_eq!(answer(&alice), Some(kept.clone()));
+
+    alice.drop_stale_discovery_answers(Utc::now() + chrono::Duration::seconds(61));
+    assert_eq!(answer(&alice), None);
+    assert!(!alice.ack_manager.is_waiting_for_ack(&kept));
+    assert!(!alice.retry_queue.contains(&kept.as_str()));
+    assert!(
+        !events
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|event| matches!(event, Event::MessageFailed { .. })),
+        "the application never saw this id, so it is told nothing about it"
+    );
+}
+
+/// A device that upgrades with a backlog of queries does not send them again.
+#[test]
+fn a_persisted_discovery_frame_is_not_restored() {
+    let storage = Arc::new(InMemoryStorage::new());
+    let entry = |content: &str| OutboxEntry {
+        message: signed_frame(&id("alice"), &id("bob"), content),
+        attempt_count: 1,
+        first_sent_at: Utc::now(),
+        last_sent_at: Utc::now(),
+        last_transport: None,
+        reseal: None,
+        relay_pushed: false,
+        app_send: false,
+        subscription_frame: false,
+    };
+    store_outbox_entry(&storage, &entry(&format!("{SVC_DISCOVER_QUERY}{{}}")));
+    store_outbox_entry(&storage, &entry(&format!("{SVC_DISCOVER_RESPONSE}{{}}")));
+
+    let mut alice = OfflineProtocol::new(create_test_config_for_user("alice")).unwrap();
+    alice
+        .enable_message_persistence_for_test(storage.clone())
+        .unwrap();
+
+    assert_eq!(alice.outbox_messages().count(), 0);
+    assert!(storage.list_keys(storage_keys::OUTBOX).unwrap().is_empty());
+    alice.persist_outbox_entry(&entry(&format!("{SVC_DISCOVER_RESPONSE}{{}}")));
+    assert!(
+        storage.list_keys(storage_keys::OUTBOX).unwrap().is_empty(),
+        "nor is one written in the first place"
+    );
+}

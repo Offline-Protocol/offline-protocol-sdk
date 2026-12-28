@@ -29,8 +29,9 @@ qualifier is load-bearing: re-seal provenance holds plaintext, so it is never
 persisted, and an entry restored after a restart replays verbatim. See
 [Provenance handling](#provenance-handling).
 
-**S4. Frames that cannot be acknowledged never enter the ladder.** See relay
-hint frames below.
+**S4. Frames that cannot be acknowledged, and questions the next one replaces,
+never enter the ladder.** See
+[Frames that never enter the ladder](#frames-that-never-enter-the-ladder).
 
 **S5. A sender never has more than sixteen frames awaiting acknowledgement from
 one peer over a mesh link.** The next one waits in the outbox and goes out,
@@ -645,6 +646,25 @@ selector, for the reason given in
 
 Their retry policy lives at the application layer: bounded, explicit trackers
 with their own timeouts and their own downgrade paths.
+
+### Discovery queries
+
+**A service discovery query (`__SVC_DISC_Q__`) is sent once, to peers a
+carrier reaches now.** No outbox entry, no acknowledgement, no retry, and no
+hand-off to neighbours for a peer that is out of reach, by the device that
+asks and by each device that passes the query on. The gossip is what reaches
+the devices beyond the neighbours. Asking again is the recovery.
+
+On the ladder, each query to a peer that had left stayed in the outbox for its
+full lifetime and was offered to every neighbour on every resend. An
+application that asked every 8 seconds held 53 and 73 of them on two phones,
+and a message between the two waited 3 min 40 s behind them.
+
+**An answer (`__SVC_DISC_R__`) does enter the ladder, for 60 seconds**, the
+window its query is remembered in. A provider answers a query id once, so a
+lost answer has no other recovery. Then it takes the three-way teardown with
+no event. Neither frame is persisted, and one an older release persisted is
+dropped at restore.
 
 ## Offline push
 

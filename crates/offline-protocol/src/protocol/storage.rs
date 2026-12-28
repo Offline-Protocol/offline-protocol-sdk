@@ -3876,14 +3876,17 @@ impl OfflineProtocol {
     /// restart). No-ops when persistence is not configured or when the entry
     /// belongs to the media outbox — file transfers are not persisted and
     /// resurrected chunks could never complete, so we never write them. Nor
-    /// is a confirmation probe or a service subscription frame: both live in
-    /// memory only (see [`Self::is_subscription_outbox_entry`]).
+    /// is a confirmation probe, a service subscription frame or a discovery
+    /// frame: all three live in memory only (see
+    /// [`Self::is_subscription_outbox_entry`] and
+    /// [`Self::is_discovery_frame`]).
     pub(crate) fn persist_outbox_entry(&self, entry: &OutboxEntry) {
         let Some(storage) = &self.protocol_state_storage else {
             return;
         };
         if Self::is_media_outbox_message(&entry.message)
             || Self::is_confirmation_probe(&entry.message)
+            || Self::is_discovery_frame(&entry.message)
             || Self::is_subscription_outbox_entry(entry)
         {
             return;
@@ -4094,6 +4097,14 @@ impl OfflineProtocol {
                 budget.claim();
                 self.delete_outbox_key(&message_id);
                 legacy_probes_dropped += 1;
+                continue;
+            }
+
+            // Nor are discovery frames (`is_discovery_frame`). The same
+            // charge, for the same reason.
+            if Self::is_discovery_frame(&entry.message) {
+                budget.claim();
+                self.delete_outbox_key(&message_id);
                 continue;
             }
 
