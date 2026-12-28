@@ -41,6 +41,14 @@ Questions about a release, or about upgrading to one? Ask in the
   next is sealed. Before, neither side ever sent a key package, so every
   request and answer between them stayed readable to the devices that carried
   them.
+### Documentation
+
+- **React Native 0.89 needs NDK 28.2 on Android.** With NDK 27 the app builds
+  and dies at launch, unable to load `libfbjni.so`. The SDK sets no NDK
+  version; the [integration guide](docs/react-native-integration.md#12-installation)
+  and [troubleshooting](docs/troubleshooting.md#the-android-app-dies-at-launch-libfbjniso)
+  now say which one to set.
+
 ## [0.36.0] — 2026-12-24
 
 > **One person's devices link to each other.** A device shows a one-time code,
