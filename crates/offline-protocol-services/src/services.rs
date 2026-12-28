@@ -245,7 +245,9 @@ impl MeshServices {
 
     /// Handles an incoming message, returning a `ServiceAction`.
     ///
-    /// `hop_count` is the hop count from the incoming message (used in discovery responses).
+    /// `hop_count` is the hop count of the incoming message. It covers the leg
+    /// from `sender` only; a discovery response adds the legs before it, read
+    /// from the query's hop budget.
     /// `known_peers` should exclude the sender.
     pub fn handle_incoming_message(
         &mut self,
@@ -347,6 +349,14 @@ impl MeshServices {
 
         let mut messages = Vec::new();
 
+        // Each device that passes a query on sends it as a frame of its own,
+        // so `hop_count` covers the last leg only and starts again at zero on
+        // every one. What the earlier legs spent is what the budget has lost
+        // since the originator issued it.
+        let hops_from_originator = DISCOVERY_QUERY_DEFAULT_MAX_HOPS
+            .saturating_sub(payload.remaining_hops)
+            .saturating_add(hop_count);
+
         // Check local services for matches
         let matches: Vec<_> = self
             .local_services
@@ -370,7 +380,7 @@ impl MeshServices {
                 version: svc.version.clone(),
                 provider_peer_id: user_id.to_string(),
                 capabilities: svc.capabilities.clone(),
-                hop_count,
+                hop_count: hops_from_originator,
                 originator: payload.originator.clone(),
             };
             if let Ok(serialized) = serde_json::to_string(&response) {
@@ -386,7 +396,11 @@ impl MeshServices {
         // Forward query to other known peers (gossip) if hops remain
         let forwarded_count = if payload.remaining_hops > 0 {
             let mut fwd_payload = payload.clone();
-            fwd_payload.remaining_hops -= 1;
+            // This device, and every one that carried the frame here: the leg
+            // may itself have crossed the mesh.
+            fwd_payload.remaining_hops = fwd_payload
+                .remaining_hops
+                .saturating_sub(hop_count.saturating_add(1));
             let fwd_content = match serde_json::to_string(&fwd_payload) {
                 Ok(serialized) => format!("{}{}", SVC_DISCOVER_QUERY, serialized),
                 Err(e) => {
@@ -1128,6 +1142,74 @@ mod tests {
             }
             ServiceAction::NotHandled => panic!("Should have been handled"),
         }
+    }
+
+    /// Hands `query` to a fresh device with `hop_count` on the frame, and
+    /// returns the distance its answer states and the query it passes on.
+    fn pass_through(query: &str, hop_count: u8, user_id: &str) -> (u8, String) {
+        let mut svc = MeshServices::new();
+        svc.register_service(make_descriptor("weather")).unwrap();
+        let next = vec!["next".to_string()];
+        let ServiceAction::Consumed {
+            messages_to_send, ..
+        } = svc.handle_incoming_message(query, "previous", hop_count, user_id, &next)
+        else {
+            panic!("a query is consumed");
+        };
+        let answer = messages_to_send
+            .iter()
+            .find_map(|m| m.content.strip_prefix(SVC_DISCOVER_RESPONSE))
+            .expect("an answer");
+        let answer: ServiceDiscoveryResponsePayload = serde_json::from_str(answer).unwrap();
+        let passed_on = messages_to_send
+            .iter()
+            .find(|m| m.content.starts_with(SVC_DISCOVER_QUERY))
+            .map(|m| m.content.clone())
+            .unwrap_or_default();
+        (answer.hop_count, passed_on)
+    }
+
+    /// The distance an answer states counts every device between the two,
+    /// whichever way the query crossed each of them: passed on by a device
+    /// that read it (a new frame, hop count zero) or carried by one that did
+    /// not (the same frame, hop count raised).
+    #[test]
+    fn an_answer_counts_every_device_the_query_crossed() {
+        let mut origin = MeshServices::new();
+        let asked = origin
+            .discover_services("alice", &["bob".to_string()], None)
+            .unwrap();
+        let query = asked.messages[0].content.clone();
+
+        let (hops, query) = pass_through(&query, 0, "bob");
+        assert_eq!(hops, 0, "a direct neighbour");
+        let (hops, query) = pass_through(&query, 0, "carol");
+        assert_eq!(hops, 1, "past bob");
+        // Two devices carry the frame from carol to dave without reading it.
+        let (hops, query) = pass_through(&query, 2, "dave");
+        assert_eq!(hops, 4, "past bob, carol and the two carriers");
+        let (hops, _) = pass_through(&query, 0, "erin");
+        assert_eq!(hops, 5, "and past dave");
+    }
+
+    /// The budget and the hop count are both the sender's word, so neither
+    /// may overflow the arithmetic.
+    #[test]
+    fn a_hop_budget_out_of_range_is_not_a_distance() {
+        let query = |remaining: u8| {
+            format!(
+                "{SVC_DISCOVER_QUERY}{}",
+                serde_json::json!({
+                    "query_id": format!("q-{remaining}"),
+                    "originator": "alice",
+                    "remaining_hops": remaining,
+                })
+            )
+        };
+        assert_eq!(pass_through(&query(255), 0, "bob").0, 0);
+        assert_eq!(pass_through(&query(0), 255, "bob").0, 255);
+        let (_, passed_on) = pass_through(&query(1), 255, "bob");
+        assert!(passed_on.contains("\"remaining_hops\":0"));
     }
 
     #[test]

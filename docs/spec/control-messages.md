@@ -214,7 +214,14 @@ encryption requirement**. Discovery gossip is always sent in cleartext.
 
 A `__SVC_DISC_Q__` SHOULD be sent with `requires_ack` false and never resent:
 it is a question the next one replaces, and an acknowledged query to a peer
-that has left is resent for as long as the outbox keeps it.
+that has left is resent for as long as the outbox keeps it. A device that
+passes one on sends a frame of its own, whose `hop_count` starts at zero, so
+the distance travels in the body: the originator sets `remaining_hops` to 10,
+and each forwarder MUST lower it by at least one and SHOULD lower it by one
+plus the `hop_count` of the frame it received. A provider SHOULD answer with
+`hop_count` set to `10 - remaining_hops` plus the `hop_count` of the frame it
+received. Releases through 0.36.0 lower it by one and answer with the frame's
+own `hop_count` alone, so an answer from one understates the distance.
 
 `__SVC_REQ__` and `__SVC_RESP__` MAY instead travel inside `__MLS_ENC__`
 toward a peer that advertised `svc_versions` entry 1

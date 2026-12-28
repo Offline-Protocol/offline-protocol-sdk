@@ -30,6 +30,12 @@ Questions about a release, or about upgrading to one? Ask in the
   left in the outbox are dropped at the first launch.
   See [service discovery](docs/service-discovery.md#gossip-based-discovery).
 
+### Fixed
+
+- **`service_discovered.hop_count` counts the devices in between.** It was 0
+  for a provider past a device that passed the query on, because each one
+  sends the query as a frame of its own. The provider works the number out, so
+  a provider on 0.36.0 or earlier still reports 0.
 ## [0.36.0] — 2026-12-24
 
 > **One person's devices link to each other.** A device shows a one-time code,

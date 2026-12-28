@@ -62,7 +62,7 @@ Discovery queries propagate through the mesh using **gossip flooding**:
 2. Each receiving node checks its local service registry for matches and answers the peer it heard the query from, never the `originator` the payload names: a spoofed originator field would otherwise make every provider leak its service list to an arbitrary peer. A node that receives an answer it did not originate forwards it as a unicast toward the originator and emits no event; only the originator emits `ServiceDiscovered`.
 3. Each receiving node forwards the query to at most 5 of its other known peers in reach (excluding the sender and originator), chosen deterministically from the query id.
 4. A **deduplication window** (60 seconds, at most 10,000 remembered ids) prevents query storms: each node tracks query IDs it has already processed.
-5. A **max-hops limit** (default 10) prevents unbounded propagation: each forward decrements the remaining hop counter.
+5. A **max-hops limit** (default 10) prevents unbounded propagation: each forward takes itself, and any device that carried the frame to it, off the remaining hop counter.
 
 **A query is sent once.** Nobody acknowledges it, and neither the originator nor a forwarder stores or resends it, so a lost query is recovered by asking again. Asking on a timer is safe: nothing accumulates for peers who have left. It still costs one frame per neighbour per round, and each neighbour passes it on, so ask when you need an answer (a neighbour appeared, the user pulled to refresh) or every 30 to 60 seconds, not every second. A query asked with nobody in reach goes to nobody, and is not sent later.
 
@@ -85,7 +85,7 @@ A calls discover_services():
   E checks local services, responds if match (no more peers to forward to)
 ```
 
-Discovery responses include a `hop_count` field derived from the message's actual hop count, so consumers can reason about **proximity** to the provider. A hop count of 0 means the provider is a direct neighbor.
+Discovery responses include a `hop_count` field, the number of devices the query crossed on its way to the provider, so consumers can reason about **proximity** to the provider. A hop count of 0 means the provider is a direct neighbor. The provider works it out, and one on 0.36.0 or earlier counts only the last leg: past a device that passed the query on it still reports 0.
 
 ### Peer Tracking
 
@@ -188,7 +188,7 @@ Emitted when a provider responds to a discovery query you sent.
 | `version` | `String` | The service version |
 | `provider_peer_id` | `String` | Peer ID of the node offering this service |
 | `capabilities` | `HashMap<String, String>` | Service capabilities metadata |
-| `hop_count` | `u8` | Number of hops from the provider (0 = direct neighbor) |
+| `hop_count` | `u8` | Devices between you and the provider (0 = direct neighbor) |
 
 ```json
 {

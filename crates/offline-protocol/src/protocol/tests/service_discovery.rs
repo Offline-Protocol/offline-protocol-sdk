@@ -1,4 +1,5 @@
-//! Service discovery on the wire: what a query costs and how far it reaches.
+//! Service discovery on the wire: what a query costs, how far it reaches,
+//! and the distance it reports.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -8,6 +9,7 @@ use offline_protocol_core::{Message, MessageId, ServiceDescriptor, ServiceId};
 use offline_protocol_services::{SVC_DISCOVER_QUERY, SVC_DISCOVER_RESPONSE};
 use offline_protocol_transport::{MockTransport, Transport, TransportType};
 
+use super::mesh_session::{strict_config, Line, ALICE, BOB, CAROL};
 use super::{create_test_config_for_user, signed_frame, store_outbox_entry};
 use crate::mls::{InMemoryStorage, MlsStorage};
 use crate::protocol::storage_keys;
@@ -196,5 +198,55 @@ fn a_persisted_discovery_frame_is_not_restored() {
     assert!(
         storage.list_keys(storage_keys::OUTBOX).unwrap().is_empty(),
         "nor is one written in the first place"
+    );
+}
+
+/// Every `(provider, hop_count)` `node` was told of.
+fn discovered(line: &Line, node: usize) -> Vec<(String, u8)> {
+    line.nodes[node]
+        .events
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|event| match event {
+            Event::ServiceDiscovered {
+                provider_peer_id,
+                hop_count,
+                ..
+            } => Some((provider_peer_id.clone(), *hop_count)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// alice and carol share no link. The query still reaches carol, because bob
+/// passes it on, and the distance says so: each device in between sends a
+/// query on as a frame of its own, whose hop count starts again at zero, so
+/// carol used to be reported as a direct neighbour.
+#[test]
+fn a_provider_past_a_relay_is_found_one_hop_away() {
+    let mut line = Line::new(strict_config("bob"));
+    for provider in [BOB, CAROL] {
+        line.nodes[provider]
+            .protocol
+            .register_service(descriptor(SERVICE))
+            .unwrap();
+    }
+    line.run(5);
+
+    line.nodes[ALICE]
+        .protocol
+        .discover_services(Some(SERVICE))
+        .unwrap();
+    line.run(10);
+
+    let mut found = discovered(&line, ALICE);
+    found.sort_by_key(|(_, hops)| *hops);
+    assert_eq!(
+        found,
+        vec![
+            (line.nodes[BOB].address.clone(), 0),
+            (line.nodes[CAROL].address.clone(), 1),
+        ]
     );
 }
