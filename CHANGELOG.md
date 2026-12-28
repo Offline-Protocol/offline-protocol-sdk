@@ -36,6 +36,11 @@ Questions about a release, or about upgrading to one? Ask in the
   for a provider past a device that passed the query on, because each one
   sends the query as a frame of its own. The provider works the number out, so
   a provider on 0.36.0 or earlier still reports 0.
+- **A service request to a provider past a relay starts a secure session**, as
+  a message does. The first request still travels signed and readable, and the
+  next is sealed. Before, neither side ever sent a key package, so every
+  request and answer between them stayed readable to the devices that carried
+  them.
 ## [0.36.0] — 2026-12-24
 
 > **One person's devices link to each other.** A device shows a one-time code,

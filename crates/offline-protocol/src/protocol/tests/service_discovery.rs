@@ -1,6 +1,7 @@
 //! Service discovery on the wire: what a query costs, how far it reaches,
-//! and the distance it reports.
+//! the distance it reports, and the session a request across a relay starts.
 
+use offline_protocol_core::time::Instant;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
@@ -249,4 +250,111 @@ fn a_provider_past_a_relay_is_found_one_hop_away() {
             (line.nodes[CAROL].address.clone(), 1),
         ]
     );
+}
+
+/// `(body, encrypted)` of every request `node` was handed.
+fn requests(line: &Line, node: usize) -> Vec<(String, bool)> {
+    line.nodes[node]
+        .events
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|event| match event {
+            Event::ServiceRequestReceived {
+                body, encrypted, ..
+            } => Some((body.clone(), *encrypted)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The first request to a provider only a relay reaches travels signed, as
+/// the first to any provider does, and starts the session the next one is
+/// sealed in. Nothing else would: no discovery ever names a peer two hops
+/// away, so its key package was never asked for, and an application that only
+/// sent requests stayed readable to the relay for good.
+#[test]
+fn a_request_across_a_relay_starts_the_session_the_next_one_is_sealed_in() {
+    let mut line = Line::new(strict_config("bob"));
+    let carol = line.nodes[CAROL].address.clone();
+    line.nodes[CAROL]
+        .protocol
+        .register_service(descriptor(SERVICE))
+        .unwrap();
+    line.run(5);
+
+    let ask = |line: &mut Line, body: &str| {
+        line.nodes[ALICE]
+            .protocol
+            .send_service_request(&carol, SERVICE, "raid", body)
+            .unwrap();
+        line.run(40);
+    };
+    ask(&mut line, "first");
+    assert!(
+        line.nodes[ALICE]
+            .protocol
+            .confirmed_sessions
+            .contains(&carol),
+        "the request started a session with a device alice has never been next to"
+    );
+    ask(&mut line, "second");
+
+    assert_eq!(
+        requests(&line, CAROL),
+        vec![("first".to_string(), false), ("second".to_string(), true)]
+    );
+}
+
+/// The switch that keeps service bodies unsealed keeps this off too: there is
+/// nothing to start a session for.
+#[test]
+fn a_request_with_sealing_switched_off_starts_no_session() {
+    let mut line = Line::new(strict_config("bob"));
+    let carol = line.nodes[CAROL].address.clone();
+    line.nodes[ALICE]
+        .protocol
+        .config
+        .encryption
+        .encrypt_service_messages = false;
+    line.run(5);
+
+    line.nodes[ALICE]
+        .protocol
+        .send_service_request(&carol, SERVICE, "raid", "first")
+        .unwrap();
+    line.run(20);
+
+    assert!(!line.nodes[ALICE]
+        .protocol
+        .key_package_sent_to
+        .contains_key(&carol));
+}
+
+/// A peer this device cannot name yet gets one key package, not one per
+/// request: the resend waits out the same ladder a waiting message does.
+#[test]
+fn asking_twice_pushes_one_key_package() {
+    let (mut alice, ble, _events) = device("alice");
+    alice
+        .initialize_mls_for_test(Arc::new(InMemoryStorage::new()))
+        .unwrap();
+    ble.add_connected_peer(id("bob"), -55);
+    let before = Instant::now();
+    for body in ["first", "second"] {
+        alice
+            .send_service_request(&id("carol"), SERVICE, "raid", body)
+            .unwrap();
+    }
+    let pushed = on_the_air(&ble)
+        .iter()
+        .filter(|frame| {
+            frame.recipient.as_str() == id("carol")
+                && frame
+                    .content
+                    .starts_with(crate::protocol::prefixes::internal_prefixes::KEY_PACKAGE)
+        })
+        .count();
+    assert_eq!(pushed, 1);
+    assert!(alice.key_package_sent_to[&id("carol")].0 >= before);
 }
