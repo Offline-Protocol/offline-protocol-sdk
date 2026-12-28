@@ -17,8 +17,8 @@
 // stopped advertising, each cancelled and re-armed by the 10 s connect
 // timeout.
 //
-// Four rules, each closing one of those or the failure named on
-// `otherLiveLinks`:
+// Five rules, each closing one of those or the failure named on
+// `otherLiveLinks` or `resolveHello`:
 // - Send on a connected link when the peer has one, whatever else maps to it.
 // - Verifying the peer on one identifier retires every other identifier that
 //   maps to it and is not connected: it is an address the peer has left.
@@ -28,6 +28,8 @@
 // - A peer with another live link is never reported lost when one of its
 //   identifiers drops, and an identifier of such a peer is never dialled. A
 //   subscribed central is a live link only while it is heard from.
+// - An identifier maps to the peer last proved on it. A mapping kept from a
+//   link that has ended is a hint for the redial, and gives way to a proof.
 //
 // Pure functions over snapshots, so the rules are testable without
 // CoreBluetooth.
@@ -137,6 +139,37 @@ enum PeerLinkResolution {
         let centrals = matches(deviceId, in: centralDeviceIds)
             .filter { $0 != excluding && isSubscribed($0) && !peripherals.contains($0) }
         return peripherals + centrals
+    }
+
+    /// What a verified hello does to the link it arrived on.
+    enum HelloResolution: Equatable {
+        /// The link takes the hello's peer. `displacing` is a peer the
+        /// identifier still mapped to from a link that has ended.
+        case bind(displacing: String?)
+        /// The link proved this peer already, so the core has it.
+        case known
+        /// The link is live and belongs to another peer: a hello never
+        /// rebinds one (`docs/spec/ble-framing.md`, "Hello").
+        case refuse(bound: String)
+    }
+
+    /// Resolves a hello proving `peerId` on an identifier that maps to
+    /// `mapped`. `provedOnThisLink` says whether that mapping was proved on a
+    /// link that is still up.
+    ///
+    /// Without that question a mapping outlived its link and beat every later
+    /// proof. A peer that started over with a new identity came back under
+    /// the identifier its old address was kept for, its hello was refused as
+    /// naming a different peer, and this device kept sending to an address
+    /// that no longer existed.
+    static func resolveHello(peerId: String, mapped: String?, provedOnThisLink: Bool) -> HelloResolution {
+        guard let mapped = mapped else { return .bind(displacing: nil) }
+        if mapped == peerId {
+            // A mapping kept from an ended link says who was here, not that the
+            // core still has them: they may have been reported lost since.
+            return provedOnThisLink ? .known : .bind(displacing: nil)
+        }
+        return provedOnThisLink ? .refuse(bound: mapped) : .bind(displacing: mapped)
     }
 
     private static func matches(_ deviceId: String, in map: [UUID: String]) -> [UUID] {

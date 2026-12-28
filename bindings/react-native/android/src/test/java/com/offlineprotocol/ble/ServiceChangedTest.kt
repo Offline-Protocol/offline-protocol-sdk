@@ -1,0 +1,300 @@
+package com.offlineprotocol.ble
+
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothGatt
+import android.bluetooth.BluetoothGattCharacteristic
+import android.bluetooth.BluetoothGattDescriptor
+import android.bluetooth.BluetoothGattService
+import android.bluetooth.BluetoothProfile
+import android.os.Handler
+import android.os.Looper
+import com.offlineprotocol.BleAppTag
+import com.offlineprotocol.mesh.MeshController
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowBluetoothDevice
+import org.robolectric.shadows.ShadowBluetoothGatt
+import uniffi.offline_protocol.OfflineProtocol
+import java.time.Duration
+import java.util.UUID
+
+/**
+ * The app behind a live link quits, restarts, or starts over with a new
+ * identity. The link survives it, and the handshake that named the peer ran
+ * once, so this side kept the old identity until the link happened to drop.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], shadows = [RecordingGatt::class])
+class ServiceChangedTest {
+
+    private val serviceUuid = UUID.fromString("6E400001-B5A3-F393-E0A9-E50E24DCCA9E")
+    private val messageUuid = UUID.fromString("6E400002-B5A3-F393-E0A9-E50E24DCCA9E")
+    private val deviceIdUuid = UUID.fromString("6E400003-B5A3-F393-E0A9-E50E24DCCA9E")
+    private val identityUuid = UUID.fromString("6E400004-B5A3-F393-E0A9-E50E24DCCA9E")
+    private val appTagUuid = UUID.fromString("6E400005-B5A3-F393-E0A9-E50E24DCCA9E")
+    private val address = "AA:BB:CC:DD:EE:01"
+    private val elsewhere = "AA:BB:CC:DD:EE:02"
+    private val host = FakeHost()
+
+    private val client = CentralGattClient(
+        bleHandler = Handler(Looper.getMainLooper()),
+        serviceUuid = serviceUuid,
+        messageCharUuid = messageUuid,
+        deviceIdCharUuid = deviceIdUuid,
+        identityCharUuid = identityUuid,
+        appTagCharUuid = appTagUuid,
+        appTag = BleAppTag.compute("our-app"),
+        host = host,
+    )
+
+    private val gatt: BluetoothGatt = ShadowBluetoothGatt.newInstance(ShadowBluetoothDevice.newInstance(address))
+    private val shadow: RecordingGatt = Shadow.extract(gatt)
+
+    private fun service() = BluetoothGattService(serviceUuid, BluetoothGattService.SERVICE_TYPE_PRIMARY).apply {
+        for (uuid in listOf(messageUuid, deviceIdUuid, identityUuid)) {
+            addCharacteristic(
+                BluetoothGattCharacteristic(
+                    uuid,
+                    BluetoothGattCharacteristic.PROPERTY_READ,
+                    BluetoothGattCharacteristic.PERMISSION_READ,
+                )
+            )
+        }
+    }
+
+    private fun idle() = shadowOf(Looper.getMainLooper()).idle()
+
+    /** Discovery and the MTU exchange, up to the device id read. */
+    private fun discovered() {
+        client.callback.onServicesDiscovered(gatt, BluetoothGatt.GATT_SUCCESS)
+        client.callback.onMtuChanged(gatt, 247, BluetoothGatt.GATT_SUCCESS)
+        idle()
+    }
+
+    private fun subscribed() {
+        val cccd = BluetoothGattDescriptor(PeripheralGattServer.CCCD_UUID, BluetoothGattDescriptor.PERMISSION_WRITE)
+        client.callback.onDescriptorWrite(gatt, cccd, BluetoothGatt.GATT_SUCCESS)
+        idle()
+    }
+
+    /** A link that finished its handshake with `off1old`. */
+    private fun readyLink() {
+        shadow.registered += service()
+        host.connections.registerGatt(address, gatt)
+        host.connections.markClientEstablished(address)
+        discovered()
+        host.connections.setDeviceIdentifier(address, "off1old")
+        subscribed()
+        assertTrue(client.isLinkReady(address))
+        shadow.discoveries = 0
+        shadow.reads.clear()
+        host.drains = 0
+    }
+
+    @Test
+    fun `a ready link whose peer changed its services runs the handshake again`() {
+        readyLink()
+
+        client.callback.onServiceChanged(gatt)
+        idle()
+
+        assertEquals("the platform asks for a new discovery", 1, shadow.discoveries)
+        assertFalse("nothing is written while nobody knows who is there", client.isLinkReady(address))
+
+        discovered()
+        assertEquals("and the identity is read again", listOf(deviceIdUuid), shadow.reads.map { it.uuid })
+        subscribed()
+        assertTrue(client.isLinkReady(address))
+        assertEquals(1, host.drains)
+        assertFalse("the link itself was never dropped", shadow.closed)
+    }
+
+    @Test
+    fun `a change during the handshake is looked at when the handshake ends`() {
+        shadow.registered += service()
+        host.connections.registerGatt(address, gatt)
+        discovered()
+
+        client.callback.onServiceChanged(gatt)
+        idle()
+        assertEquals("one GATT operation at a time", 0, shadow.discoveries)
+
+        subscribed()
+        assertEquals(1, shadow.discoveries)
+        assertFalse(client.isLinkReady(address))
+
+        discovered()
+        subscribed()
+        assertTrue("the second handshake settles it", client.isLinkReady(address))
+        assertEquals(1, shadow.discoveries)
+    }
+
+    @Test
+    fun `a peer whose app is between two runs is redialled, not ignored`() {
+        readyLink()
+        shadow.registered.clear()
+
+        client.callback.onServiceChanged(gatt)
+        idle()
+        client.callback.onServicesDiscovered(gatt, BluetoothGatt.GATT_SUCCESS)
+        idle()
+
+        assertTrue("the link to nobody is dropped", shadow.closed)
+        assertEquals("a device to ignore for five minutes is a stranger", emptyList<String>(), host.nonMesh)
+
+        client.callback.onConnectionStateChange(gatt, 0, BluetoothProfile.STATE_DISCONNECTED)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(6))
+        assertEquals("the redial asks for the device again", 1, host.adapterAsked)
+
+        // The redial finds the app still away: still not a stranger.
+        host.connections.registerGatt(address, gatt)
+        client.callback.onServicesDiscovered(gatt, BluetoothGatt.GATT_SUCCESS)
+        assertEquals(emptyList<String>(), host.nonMesh)
+    }
+
+    @Test
+    fun `a stranger without the service is still ignored`() {
+        host.connections.registerGatt(address, gatt)
+        client.callback.onServicesDiscovered(gatt, BluetoothGatt.GATT_SUCCESS)
+        assertEquals(listOf(address), host.nonMesh)
+    }
+
+    @Test
+    fun `a discovery that cannot start drops the link instead`() {
+        readyLink()
+        shadow.discoverResult = false
+
+        client.callback.onServiceChanged(gatt)
+        idle()
+
+        assertTrue(shadow.closed)
+    }
+
+    @Test
+    fun `a hello naming somebody else makes a ready link read the identity again`() {
+        readyLink()
+        client.readIdentityAgain(address)
+        assertEquals(1, shadow.discoveries)
+        assertFalse(client.isLinkReady(address))
+
+        // A second one while that handshake runs waits for its end.
+        client.readIdentityAgain(address)
+        assertEquals(1, shadow.discoveries)
+        discovered()
+        subscribed()
+        assertTrue("the new discovery settles both", client.isLinkReady(address))
+    }
+
+    @Test
+    fun `a hello naming somebody else on a link we did not dial is dialled back`() {
+        client.readIdentityAgain(address)
+        assertEquals(1, host.adapterAsked)
+        assertEquals(0, shadow.discoveries)
+    }
+
+    @Test
+    fun `a new identity at an address lets the old one go`() {
+        host.connections.registerGatt(address, gatt)
+        host.connections.markClientEstablished(address)
+        host.connections.setDeviceIdentifier(address, "off1old")
+        host.outboundQueue.enqueue("off1old", byteArrayOf(1))
+        host.pendingInbound.enqueue(address, byteArrayOf(2))
+
+        client.releaseDisplacedPeer(address, "off1old", provedNow = "off1new")
+        host.connections.setDeviceIdentifier(address, "off1new")
+
+        assertEquals("the core hears the old peer is lost", 1, host.coreCalls)
+        assertEquals(listOf("off1old"), host.displaced)
+        assertNull("nothing for the old peer goes to whoever is there now", host.connections.addressForDevice("off1old"))
+        assertFalse(host.outboundQueue.hasPending("off1old"))
+        assertTrue("what the new peer wrote is still waiting for its name", host.pendingInbound.hasPending(address))
+        assertEquals(address, host.connections.addressForDevice("off1new"))
+    }
+
+    @Test
+    fun `an old identity with a link elsewhere is not lost`() {
+        host.connections.setDeviceIdentifier(address, "off1old")
+        host.connections.setDeviceIdentifier(elsewhere, "off1old")
+        host.connections.trackServerConnection(elsewhere)
+
+        client.releaseDisplacedPeer(address, "off1old", provedNow = "off1new")
+
+        assertEquals(0, host.coreCalls)
+        assertEquals(elsewhere, host.connections.addressForDevice("off1old"))
+        assertNull(host.connections.deviceIdForAddress(address))
+    }
+
+    @Test
+    fun `a mapping is live only while the link that proved it is up`() {
+        val connections = host.connections
+        connections.setDeviceIdentifier(address, "off1old")
+        assertFalse("kept from an ended link", connections.isMappingLive(address))
+
+        // A new central connects at the same address. That alone proves
+        // nothing: its hello is what says who it is.
+        connections.trackServerConnection(address)
+        assertFalse(connections.isMappingLive(address))
+        connections.markServerLinkProved(address)
+        assertTrue("two SDK apps share one link, and the first to say hello keeps it", connections.isMappingLive(address))
+
+        connections.untrackServerConnection(address)
+        assertFalse(connections.isMappingLive(address))
+        connections.markServerLinkProved(address)
+        assertFalse("there is no server link to prove", connections.isMappingLive(address))
+
+        connections.registerGatt(address, gatt)
+        connections.markClientEstablished(address)
+        assertTrue(connections.isMappingLive(address))
+        connections.removeGatt(address)
+        assertFalse(connections.isMappingLive(address))
+    }
+
+    private class FakeHost : CentralGattClient.Host {
+        var drains = 0
+        var coreCalls = 0
+        var adapterAsked = 0
+        val nonMesh = mutableListOf<String>()
+        val displaced = mutableListOf<String>()
+        override val protocol: OfflineProtocol
+            get() {
+                coreCalls += 1
+                throw IllegalStateException("no core in a JVM test")
+            }
+        override val connections = MeshConnectionRegistry()
+        override val pendingInbound = InboundFragmentBuffer(bleThreadCheck = {})
+        override val outboundQueue = OutboundFragmentQueue(bleThreadCheck = {})
+        override val meshController = MeshController("self", MeshController.MeshConfig(maxConnections = 4))
+        override val bluetoothAdapter: BluetoothAdapter?
+            get() {
+                adapterAsked += 1
+                return null
+            }
+        override val selfDeviceId = "self"
+        override fun isShuttingDown() = false
+        override fun isRunning() = true
+        override fun rssiFor(address: String): Short? = null
+        override fun clearRssi(address: String) {}
+        override fun markNonMeshDevice(address: String) { nonMesh += address }
+        override fun refreshAdvertising(reason: String) {}
+        override fun refreshSelfMetrics() {}
+        override fun maybeHandleRebalance(trigger: String) {}
+        override fun drainAndSendFragments() { drains += 1 }
+        override fun onWriteCompleted(address: String) {}
+        override fun handleInboundFragment(address: String, data: ByteArray) {}
+        override fun onPeerMtuNegotiated(address: String, maxPayload: Int) {}
+        override fun onDeviceIdResolved(address: String, deviceId: String) {}
+        override fun onPeerGivenUp(address: String, peerId: String) {}
+        override fun onPeerDisplaced(peerId: String) { displaced += peerId }
+        override fun onStaleAddressDropped(address: String) {}
+        override fun connectToDevice(device: BluetoothDevice) {}
+    }
+}

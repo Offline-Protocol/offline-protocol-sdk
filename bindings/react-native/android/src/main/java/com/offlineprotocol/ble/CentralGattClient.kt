@@ -177,6 +177,11 @@ internal class CentralGattClient(
          *  BLE thread. */
         fun onPeerLinkDropped(peerId: String) {}
 
+        /** Called on the BLE thread when [peerId] was displaced from its last
+         *  address by a new identity proved there, before the core hears that
+         *  it is lost. Drops what the facade keeps per peer. */
+        fun onPeerDisplaced(peerId: String) {}
+
         /** This device's identity assertion, the value it serves on its own
          *  Identity characteristic, written to a peer's Hello characteristic
          *  so the peer can map our address without dialling it back. Null
@@ -358,12 +363,113 @@ internal class CentralGattClient(
         return gatt.services.firstOrNull { it.uuid == serviceUuid && it.instanceId == bound }
     }
 
+    // Links whose peer changed its services since their last discovery: what
+    // the handshake read may no longer be there. Written on the binder thread
+    // and read on the BLE thread.
+    private val servicesChanged = ConcurrentHashMap.newKeySet<String>()
+
+    // Ready links that are discovering again, so the discovery that lands is
+    // known to be a second look and not a new connection's first.
+    private val rediscovering = ConcurrentHashMap.newKeySet<String>()
+
+    /**
+     * Runs the handshake again on [gatt], whose peer changed its services.
+     *
+     * The app behind the link has quit, restarted, or started over with a new
+     * identity, or another app on the phone changed its own service: Android
+     * does not say which. The first three leave this link naming an address
+     * nobody there answers to, and the handshake otherwise runs once per
+     * connection. Discovering again is what the platform asks for, and the
+     * chain that follows reads whoever is there now; a peer that turns out to
+     * be the same one is announced again and nothing else changes. BLE-thread
+     * only.
+     */
+    private fun handshakeAgain(gatt: BluetoothGatt) {
+        val address = gatt.device.address
+        if (host.connections.getGatt(address) !== gatt) return
+        Log.i(TAG, "$address changed its services; running the handshake again")
+        diagnosticEmitter("info", "BLE peer changed its services; running the handshake again", mapOf("address" to address))
+        servicesChanged.remove(address)
+        linkReady.remove(address)
+        rediscovering.add(address)
+        val started = try {
+            gatt.discoverServices()
+        } catch (e: SecurityException) {
+            Log.w(TAG, "Permission denied rediscovering services on $address", e)
+            false
+        }
+        if (!started) {
+            rediscovering.remove(address)
+            disconnectToRedial(gatt)
+        }
+    }
+
+    /**
+     * A hello from [address] named another peer than the one its live link
+     * proved. Either two SDK apps share the peer's link, or its app started
+     * over with a new identity, and the hello cannot say which: it never
+     * rebinds a link. The peer's own Identity characteristic can, so this side
+     * reads it again, over its own link if it has one and by dialling back if
+     * not. Below Android 12, where [onServiceChanged] does not exist, this is
+     * the only sign of it. BLE-thread only.
+     */
+    fun readIdentityAgain(address: String) {
+        val gatt = host.connections.getGatt(address)
+        if (gatt == null) {
+            host.bluetoothAdapter?.getRemoteDevice(address)?.let(host::connectToDevice)
+            return
+        }
+        servicesChanged.add(address)
+        if (linkReady.contains(address)) handshakeAgain(gatt)
+    }
+
+    /**
+     * [address] still mapped to [displaced] from an earlier link or handshake,
+     * and has just proved to be [provedNow]: the app there started over with a
+     * new identity. Unmaps the old peer, and reports it lost unless a link to
+     * it is up elsewhere. Overwriting the mapping alone left the old peer
+     * resolving to this address, so what was sent to it went to whoever is
+     * here now, and nothing ever reported it lost. What the new link has
+     * staged for the address (its MTU, its waiting fragments) stays.
+     * BLE-thread only.
+     */
+    internal fun releaseDisplacedPeer(address: String, displaced: String, provedNow: String) {
+        Log.i(TAG, "$address is now $provedNow; releasing $displaced")
+        diagnosticEmitter("info", "BLE link proved a new identity", mapOf(
+            "address" to address,
+            "previous" to displaced,
+            "peerId" to provedNow,
+        ))
+        host.connections.removeIdentifiersForAddress(address)
+        if (host.connections.hasEstablishedLink(displaced)) return
+        for (left in host.connections.addressesForDevice(displaced)) {
+            host.connections.removeIdentifiersForAddress(left)
+        }
+        host.connections.removeConnectionRole(displaced)
+        host.outboundQueue.removeAll(displaced)
+        host.meshController.registerDisconnection(displaced)
+        host.refreshSelfMetrics()
+        host.onPeerDisplaced(displaced)
+        try {
+            host.protocol.blePeerLost(displaced)
+        } catch (e: Exception) {
+            Log.e(TAG, "Error notifying peer lost", e)
+            diagnosticEmitter("error", "Error notifying peer lost", mapOf(
+                "exception" to e.javaClass.simpleName,
+                "message" to (e.message ?: "unknown"),
+            ))
+        }
+    }
+
     /** Drops everything selection holds for [address]. A no-op for a link
      *  that never presented several instances. */
     private fun clearServiceInstanceSelection(address: String) {
         serviceInstanceProbes.remove(address)
         appTagReadWatchdogs.remove(address)?.let { bleHandler.removeCallbacks(it) }
         boundServiceInstanceIds.remove(address)
+        // Every caller is a new discovery or the end of the link, and either
+        // one settles a change seen before it.
+        servicesChanged.remove(address)
     }
 
     /** True if a successful CCCD write has been observed for [address]. */
@@ -416,6 +522,8 @@ internal class CentralGattClient(
         helloInFlight.clear()
         boundServiceInstanceIds.clear()
         redialOnDisconnect.clear()
+        servicesChanged.clear()
+        rediscovering.clear()
     }
 
     /**
@@ -479,12 +587,27 @@ internal class CentralGattClient(
             }
         }
 
+        // Delivered from Android 12 (API 31). An older phone hears nothing,
+        // and keeps the link as it was until it drops.
+        override fun onServiceChanged(gatt: BluetoothGatt) {
+            if (host.isShuttingDown()) return
+            val address = gatt.device.address
+            servicesChanged.add(address)
+            // A link still in its handshake is left to finish: the chain is
+            // one GATT op at a time, and [markLinkReady] looks at the mark.
+            bleHandler.post {
+                if (host.isShuttingDown()) return@post
+                if (linkReady.contains(address) && servicesChanged.contains(address)) handshakeAgain(gatt)
+            }
+        }
+
         override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
             if (host.isShuttingDown()) {
                 try { gatt.close() } catch (_: Exception) {}
                 return
             }
             val address = gatt.device.address
+            val secondLook = rediscovering.remove(address)
             Log.i(TAG, "onServicesDiscovered: $address, status=$status (${if (status == BluetoothGatt.GATT_SUCCESS) "SUCCESS" else "FAILED"})")
 
             if (status != BluetoothGatt.GATT_SUCCESS) {
@@ -501,7 +624,15 @@ internal class CentralGattClient(
                     "address" to address,
                     "serviceCount" to gatt.services.size,
                 ))
-                host.markNonMeshDevice(address)
+                if (secondLook) {
+                    // The app is between two runs. The redial's backoff gives
+                    // it time to come back at the address it was at.
+                    disconnectToRedial(gatt)
+                    return
+                }
+                // A peer verified here before is one whose app is not up
+                // again yet, not a device to ignore for the cache's lifetime.
+                if (!host.connections.hasDeviceForAddress(address)) host.markNonMeshDevice(address)
                 closeGattClient(gatt, "no_mesh_service")
                 return
             }
@@ -1004,6 +1135,7 @@ internal class CentralGattClient(
         linkReady.remove(address)
         // A new connection chooses its service instance afresh.
         clearServiceInstanceSelection(address)
+        rediscovering.remove(address)
         try {
             Log.d(TAG, "Starting service discovery for $address")
             val discoveryStarted = gatt.discoverServices()
@@ -1307,6 +1439,10 @@ internal class CentralGattClient(
                 return
             }
             is PeerIdentityBinding.Outcome.Verified -> {
+                // Before anything below reads the mapping.
+                host.connections.deviceIdForAddress(address)
+                    ?.takeIf { it != outcome.peerId }
+                    ?.let { releaseDisplacedPeer(address, it, outcome.peerId) }
                 if (host.connections.hasOtherUsableLink(outcome.peerId, address, host::isCentralSubscribed)) {
                     refuseDuplicateLink(gatt, outcome.peerId)
                     return
@@ -1593,7 +1729,13 @@ internal class CentralGattClient(
 
     private fun markLinkReady(address: String) {
         // The link may have closed while the hello was in flight.
-        if (host.connections.getGatt(address) == null) return
+        val gatt = host.connections.getGatt(address) ?: return
+        if (servicesChanged.contains(address)) {
+            // The peer changed its services during the handshake, so what the
+            // chain just read may belong to an app that is gone.
+            handshakeAgain(gatt)
+            return
+        }
         Log.i(TAG, "BLE link ready for $address")
         diagnosticEmitter("info", "BLE link ready", mapOf("address" to address))
         linkReady.add(address)

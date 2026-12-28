@@ -413,8 +413,14 @@ class RecordingGatt : ShadowBluetoothGatt() {
         return mtuResult
     }
 
+    var discoveries = 0
+    var discoverResult = true
+
     @Implementation
-    override fun discoverServices(): Boolean = true
+    override fun discoverServices(): Boolean {
+        discoveries += 1
+        return discoverResult
+    }
 
     val writes = mutableListOf<Pair<UUID, ByteArray>>()
     var writeResult = android.bluetooth.BluetoothStatusCodes.SUCCESS

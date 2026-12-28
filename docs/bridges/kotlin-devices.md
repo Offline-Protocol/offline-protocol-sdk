@@ -42,6 +42,18 @@ never deliver, and a healthy connect must never trigger it.
    app about 4 seconds later, so the Android phone first links to the old
    iPhone process. Ten times.
 4. **Both restart, iPhone first.** Six times.
+5. **A new identity over a live link.** With the two linked and a message
+   through each way, wipe the identity in one running app (`destroy()`,
+   `wipeAllPersistedState()`, then a new instance) without closing it. The
+   other phone must report `neighbor_lost` for the old address and
+   `neighbor_discovered` for the new one, and a message must cross each way
+   under the new address, within 40 seconds. Five times on each phone.
+
+For 1 and 5, watch the iPhone log for "Service instance vanished", which must
+be followed by a reconnect, and for "Message characteristic not found", which
+must not repeat past 15 seconds. On the Android log, "changed its services;
+running the handshake again" must not repeat on an idle link: each one is a
+whole handshake.
 
 ## Results
 
@@ -55,3 +67,4 @@ outcome of each check.
 | 2026-10-29 | 57578e23 | The same two phones. The Android app rebuilt from this commit's Bluetooth LE sources; the iPhone unchanged on 0.31.0 | 1: 10 of 10, about 1 s from link to message after the first. The first cycle came seconds after the iPhone app relaunched: the iPhone saw neither the subscription nor the hello of Android's first link, the link was dropped as silent 22 s after it was ready, and the message crossed 2.7 s after that. 2: 10 of 10, no silent-link teardown and no duplicate-dial binding. 3: 10 of 10, the message about 9.5 s after the first link. 4: 6 of 6. No silent-link teardown in 2 to 4. The teardown with writes swallowed and inbound dropped until the first one: dropped 21.5 s after the link was ready; a fresh advertisement redialled it 0.1 s later, ahead of the reconnect backoff; ready 3.4 s after the teardown, and the first message 0.7 s after that; no teardown in the 3 minutes after |
 | 2026-10-29 | b3d1b814 | The same two phones, the same way | 1: 10 of 10. The first cycle again came seconds after the iPhone app relaunched; this time the iPhone saw the subscription and the hello and received every write, but answered nothing for 22 s while its own dials to stale addresses timed out. The link was dropped as silent, and the iPhone answered 0.3 s after the redial's subscription. 2: 10 of 10, no silent-link teardown and no duplicate-dial binding. 3: 10 of 10. 4: 6 of 6, the first message about 11 s after the link, as before the change. No silent-link teardown in 2 to 4. The teardown with writes swallowed and inbound dropped until the first one: dropped 21.6 s after the link was ready, ready again 3.5 s after the teardown, and the first message 0.7 s after that; no teardown in the 3 minutes after |
 | 2026-10-29 | a8628ac1 | The same two phones, the same way | 1: 10 of 10, about 1 s from link to message, the first cycle included. 2: 10 of 10, no silent-link teardown and no duplicate-dial binding. 3: 10 of 10. 4: 6 of 6. No silent-link teardown on any of these. The teardown with writes swallowed and inbound dropped until the first one: dropped 21.5 s after the link was ready, ready again 3.4 s after the teardown; 3.3 s later a refused duplicate dial mapped the iPhone's server link, and the first message crossed 0.07 s after that. No teardown in the 3 minutes after |
+| 2026-12-28 | 0f8df3f6 with the identity re-read (K9, S11) | Samsung Galaxy M17 5G, Android 17; iPhone 16, iOS 27.2. The example app with a test screen sending an unacknowledged message each way every 3 s; two other SDK apps running on the iPhone for part of it | 1: 10 of 10, a message each way within 7 s of the relaunch. Before `notifyBlePeerLost` forgot the hello, 9 of 10: the tenth left the Android phone lost on the iPhone while its messages arrived. 5: Android 5 of 5 and iPhone 4 of 5, within 13 s; the fifth took about a minute, because the Android phone linked to another SDK app on the iPhone while the test app had no service registered. Before a refused hello re-read the identity, 0 of 10. Idle for 10 minutes in the foreground: 200 of 200 each way, no reconnect. With the iPhone app in the background the write buffer still stalls and the link is rebuilt, once in 3 minutes here and twice on the code before these changes |

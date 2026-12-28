@@ -54,6 +54,46 @@ final class PeerLinkResolutionTests: XCTestCase {
         )
     }
 
+    /// A peer that started over with a new identity comes back under the
+    /// identifier its old address was kept for. The kept mapping is from a
+    /// link that has ended, so the proof wins and the old peer is let go.
+    func testAHelloReplacesAMappingLeftFromAnEndedLink() {
+        XCTAssertEqual(
+            PeerLinkResolution.resolveHello(peerId: "off1new", mapped: "off1old", provedOnThisLink: false),
+            .bind(displacing: "off1old")
+        )
+    }
+
+    /// Two SDK apps on one phone share its link, and each writes a hello. The
+    /// link carries one peer, so the second never takes it from the first.
+    func testAHelloNeverRebindsALinkThatProvedItsPeer() {
+        XCTAssertEqual(
+            PeerLinkResolution.resolveHello(peerId: "off1second", mapped: "off1first", provedOnThisLink: true),
+            .refuse(bound: "off1first")
+        )
+    }
+
+    /// A peer whose app was killed is reported lost while its mapping stays.
+    /// Its hello has to announce it again, or it stays lost while its messages
+    /// arrive: restart 10 of the 2026-12-28 device run.
+    func testAReturningPeerIsAnnouncedAgain() {
+        XCTAssertEqual(
+            PeerLinkResolution.resolveHello(peerId: peer, mapped: peer, provedOnThisLink: false),
+            .bind(displacing: nil)
+        )
+    }
+
+    func testAHelloBindsAnUnmappedLinkAndLeavesItsOwnAlone() {
+        XCTAssertEqual(
+            PeerLinkResolution.resolveHello(peerId: peer, mapped: nil, provedOnThisLink: false),
+            .bind(displacing: nil)
+        )
+        XCTAssertEqual(
+            PeerLinkResolution.resolveHello(peerId: peer, mapped: peer, provedOnThisLink: true),
+            .known
+        )
+    }
+
     func testVerifyingOnANewIdentifierRetiresTheDisconnectedOnesOnly() {
         let third = UUID()
         let retired = PeerLinkResolution.superseded(

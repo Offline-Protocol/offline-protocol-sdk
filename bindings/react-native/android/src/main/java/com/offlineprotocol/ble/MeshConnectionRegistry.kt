@@ -41,6 +41,14 @@ class MeshConnectionRegistry {
      */
     private val duplicateUntil = ConcurrentHashMap<String, Pair<String, Long>>()
 
+    /**
+     * Addresses whose mapping was proved on the server link that is up at
+     * them now, by a hello or by the dial that named its writer. A clean
+     * disconnect keeps the mapping, so without this a mapping from an ended
+     * link looks the same as one the current link earned.
+     */
+    private val provedServerLinks = Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
+
     fun registerGatt(address: String, gatt: BluetoothGatt) {
         gattClients[address] = gatt
     }
@@ -231,11 +239,30 @@ class MeshConnectionRegistry {
     fun bindUnmappedServerLink(address: String, deviceId: String, writerPending: Boolean): Boolean {
         if (!writerPending || !serverConnections.contains(address) || addressToDevice.containsKey(address)) return false
         setDeviceIdentifier(address, deviceId)
+        markServerLinkProved(address)
         return true
     }
 
+    /** Records that the server link up at [address] proved the peer it maps to. */
+    fun markServerLinkProved(address: String) {
+        if (serverConnections.contains(address)) provedServerLinks.add(address)
+    }
+
+    /**
+     * Whether the mapping of [address] belongs to a link that is up: our
+     * client link there, or a server link that proved it. Such a mapping is
+     * never rebound by a hello (docs/spec/ble-framing.md, "Hello"). Any other
+     * is left from a link that has ended and gives way to a proof: a peer that
+     * started over with a new identity comes back at the address its old one
+     * was kept for, and its hello used to be refused as naming a different
+     * peer for as long as the mapping lasted.
+     */
+    fun isMappingLive(address: String): Boolean =
+        establishedClients.contains(address) || provedServerLinks.contains(address)
+
     fun untrackServerConnection(address: String) {
         serverConnections.remove(address)
+        provedServerLinks.remove(address)
     }
 
     fun serverConnectionCount(): Int = serverConnections.size
@@ -279,6 +306,7 @@ class MeshConnectionRegistry {
         connectionRoles.clear()
         serverConnections.clear()
         establishedClients.clear()
+        provedServerLinks.clear()
         duplicateUntil.clear()
     }
 }
