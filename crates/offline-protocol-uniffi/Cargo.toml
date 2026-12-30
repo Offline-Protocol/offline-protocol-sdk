@@ -41,7 +41,7 @@ zeroize = { workspace = true }
 # logger in `host_log.rs`; see that module for why.
 tracing = { workspace = true, features = ["log"] }
 log = "0.4"
-uniffi = "0.32"
+uniffi = "0.33"
 # The WebRTC Direct listener behind `webrtc_direct_*` (ADR 0039), only with
 # the `webrtc-direct` feature below.
 offline-protocol-webrtc-direct = { workspace = true, optional = true }
@@ -72,7 +72,7 @@ offline-protocol-sealed = { workspace = true }
 str0m = { version = "0.25", default-features = false }
 
 [build-dependencies]
-uniffi = { version = "0.32", features = ["build"] }
+uniffi = { version = "0.33", features = ["build"] }
 
 [lib]
 # No `lib` (rlib) here, on purpose. Cargo runs link-time optimisation on a
