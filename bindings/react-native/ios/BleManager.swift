@@ -3998,6 +3998,11 @@ extension BleManager: CBPeripheralDelegate {
                 }
             } else if instances.count > 1 {
                 beginServiceInstanceSelection(on: peripheral, instances: instances)
+            } else if rehandshaking.contains(peripheral.identifier),
+                      let current = rehandshakingFrom[peripheral.identifier], instances.first !== current {
+                // The app this link was with went while it was choosing, and
+                // another is what is left. A redial gives it time to return.
+                dropLinkForVanishedServiceInstance(peripheral)
             } else {
                 // One instance. A selection still running from an earlier
                 // discovery, when there were more, no longer has a choice to
@@ -4452,7 +4457,11 @@ extension BleManager: CBPeripheralDelegate {
         connections.removePeripheralDeviceId(for: identifier)
         connections.removeCentralDeviceId(for: identifier)
         helloBoundCentrals.removeValue(forKey: identifier)
-        guard otherLiveLinks(of: displaced, excluding: identifier).isEmpty else { return }
+        guard otherLiveLinks(of: displaced, excluding: identifier).isEmpty else {
+            // Its frames go over the link that is left, at that link's size.
+            reflectEgressMtu(forDeviceId: displaced)
+            return
+        }
         cancelCentralLostReport(for: displaced)
         connections.removeConnectionRole(for: displaced)
         outboundFragments.removeAll(displaced)
@@ -5490,6 +5499,11 @@ extension BleManager: CBPeripheralManagerDelegate {
             "remainingSubscribed": subscribedCentralCount()
         ])
         connections.removeCentralDeviceId(for: central.identifier)
+        if !connections.hasAnyDevice(for: central.identifier) {
+            // Nobody is known here any more, so there is nobody to ask after,
+            // and nobody to refuse the next hello for.
+            askedAfter.removeValue(forKey: central.identifier)
+        }
         // The NOTIFY link to this peer is gone: drop anything queued for it and
         // re-report the per-peer MTU (now only a central-write link, if any, binds).
         if let deviceId = deviceId {

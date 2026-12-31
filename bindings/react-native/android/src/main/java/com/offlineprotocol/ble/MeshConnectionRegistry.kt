@@ -275,7 +275,7 @@ class MeshConnectionRegistry {
     /**
      * Records that [address] is dropped or dialled to find out whether the
      * peer it maps to is still there. With several SDK apps on that phone the
-     * choice looks for this peer before our own app, and until [waitUntil]
+     * choice looks for this peer right after our own app, and until [waitUntil]
      * nobody else's hello takes the address: the link's own proof ended with
      * it, and another app's hello would otherwise settle the question before
      * it is asked. Nor is the address dialled before [dialFrom], whoever asks:
@@ -314,7 +314,7 @@ class MeshConnectionRegistry {
     fun isDialHeld(address: String, now: Long): Boolean =
         askedAfter[address]?.let { now < it.dialFrom } ?: false
 
-    /** The peer the next connection to [address] looks for first. */
+    /** The peer the next connection to [address] asks after. */
     fun knownPeerFor(address: String): String? = askedAfter[address]?.peerId
 
     /** The peer [address] is being held for at [now], and until when. */

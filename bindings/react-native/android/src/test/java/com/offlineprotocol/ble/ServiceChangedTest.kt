@@ -434,7 +434,7 @@ class ServiceChangedTest {
         connections.askAfterKnownPeer(address, now = 60, dialFrom = 60, waitUntil = 160)
         assertEquals("asked again, the first question's time holds", "off1old" to 100L, connections.peerWaitedFor(address, now = 99))
         assertNull("not for good", connections.peerWaitedFor(address, now = 100))
-        assertEquals("the next connection still looks for it first", "off1old", connections.knownPeerFor(address))
+        assertEquals("the next connection still asks after it", "off1old", connections.knownPeerFor(address))
         connections.stopAskingAfter(address)
         assertNull(connections.knownPeerFor(address))
 
@@ -614,6 +614,22 @@ class ServiceChangedTest {
         client.callback.onConnectionStateChange(gatt, 0, BluetoothProfile.STATE_DISCONNECTED)
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(6))
         assertEquals(asked + 1, host.adapterAsked)
+    }
+
+    /** The disconnect is handled while the drop is still being decided, so
+     *  nothing takes the mark back, and the link after it cannot be closed. */
+    @Test
+    fun `a redial decided too late does not protect the next link`() {
+        readyLink()
+        client.callback.onConnectionStateChange(gatt, 0, BluetoothProfile.STATE_DISCONNECTED)
+        client.disconnectToRedial(gatt, holdDial = true)
+        idle()
+
+        host.connections.registerGatt(address, gatt)
+        client.callback.onConnectionStateChange(gatt, 0, BluetoothProfile.STATE_CONNECTED)
+        client.callback.onServicesDiscovered(gatt, BluetoothGatt.GATT_FAILURE)
+        idle()
+        assertNull("a first handshake that fails frees its slot", host.connections.getGatt(address))
     }
 
     @Test

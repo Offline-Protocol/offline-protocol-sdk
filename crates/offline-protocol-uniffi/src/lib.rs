@@ -17252,8 +17252,8 @@ mod tests {
                  attemptConnection(to: peripheral, reason: \"hello_conflict\")"
             ) && drop_link.contains("askAfterKnownPeer(identifier, holdDial: true)")
                 && handshake.contains("askedAfter.removeValue(forKey: peripheral.identifier)"),
-            "a connection made to ask after a peer must look for it before our own app, and only \
-             that connection: choosing by tag reports lost a peer that never left"
+            "a connection made to ask after a peer must look for it right after our own app, and only \
+             that connection: with none of ours there, a choice by tag could leave it for a third"
         );
         assert!(
             read_again

@@ -157,7 +157,7 @@ enum PeerLinkResolution {
     ///
     /// A link is dropped, or a peer dialled back, to find out whether it is
     /// still there. With several SDK apps on that phone the choice looks for
-    /// this peer before our own app, and until `waitUntil` nobody else's hello
+    /// this peer right after our own app, and until `waitUntil` nobody else's hello
     /// takes the identifier: the link's own proof ended with it, and another
     /// app's hello would otherwise settle the question before it is asked. Nor
     /// is it dialled before `dialFrom`, whoever asks: a scan result or a

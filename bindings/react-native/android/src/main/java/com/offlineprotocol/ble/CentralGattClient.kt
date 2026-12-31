@@ -1281,6 +1281,10 @@ internal class CentralGattClient(
         // Reset here (not on deviceId read) so a rebound link that races a
         // subsequent disconnect still benefits.
         connectionRetryCount.remove(address)
+        // Set for the link before this one, whose disconnect can be handled
+        // while the drop is being decided: left, it would keep this link from
+        // ever being closed ([closeGattClient]).
+        redialOnDisconnect.remove(address)
         host.connections.markClientEstablished(address)
         negotiatedPayload.remove(address)
         linkReady.remove(address)
@@ -1598,8 +1602,8 @@ internal class CentralGattClient(
                     // app between two runs with another SDK app open beside
                     // it. Taking the link over here would leave it lost when
                     // it came back a moment later. The redial gives it that
-                    // moment, looks for it first, and releases it if it is
-                    // gone (docs/spec/ble-framing.md, "A choice lasts").
+                    // moment, looks for our own app and then for it, and
+                    // releases it if it is gone (docs/spec/ble-framing.md, "A choice lasts").
                     closeGattClient(gatt, "second_handshake_proved_another_peer")
                     return
                 }
