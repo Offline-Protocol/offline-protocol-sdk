@@ -4118,6 +4118,13 @@ extension BleManager: CBPeripheralDelegate {
            recordServiceInstanceDeviceId(from: characteristic, error: error, on: peripheral) {
             return
         }
+        // An answer from an instance the choice passed over, or came too late
+        // for, says nothing about this link.
+        if characteristic.uuid == DEVICE_ID_CHAR_UUID || characteristic.uuid == IDENTITY_CHAR_UUID,
+           let service = characteristic.service,
+           !serviceInstanceCarriesLink(service, on: peripheral) {
+            return
+        }
 
         if let error = error {
             print("[BleManager] Error reading characteristic: \(error)")
@@ -5159,6 +5166,11 @@ extension BleManager: CBPeripheralManagerDelegate {
             self.discoveredPeripherals[identifier] = peripheral
             self.askAfterKnownPeer.insert(identifier)
             self.attemptConnection(to: peripheral, reason: "hello_conflict")
+            // Behind the attempt on the same queue. Refused by a gate, the next
+            // connection here is an ordinary one.
+            DispatchQueue.main.async { [weak self] in
+                if peripheral.state == .disconnected { self?.askAfterKnownPeer.remove(identifier) }
+            }
         }
     }
 
@@ -5222,13 +5234,15 @@ extension BleManager: CBPeripheralManagerDelegate {
             ])
             return
         }
+        // A device this one has dialled already is counted.
+        let alreadyLinked = connections.connectedPeripheral(for: central.identifier) != nil
         guard meshController.connectionBudgetAvailable() || decision.evictPeerId != nil else {
             emitDiagnostic("info", "Inbound rejected due to budget", context: [
                 "central": central.identifier.uuidString
             ])
             return
         }
-        guard currentConnectionCount() < MAX_CONNECTIONS_PER_DEVICE else {
+        guard alreadyLinked || currentConnectionCount() < MAX_CONNECTIONS_PER_DEVICE else {
             emitDiagnostic("info", "Inbound rejected due to device connection cap", context: [
                 "central": central.identifier.uuidString
             ])

@@ -17335,6 +17335,17 @@ mod tests {
             displace < duplicate,
             "a dial refused as a duplicate still proves the old identity gone"
         );
+        let redial = client
+            .find(
+                "if (displaced != null && rehandshaking.containsKey(address)) { \
+                 closeGattClient(gatt, \"second_handshake_proved_another_peer\") return }",
+            )
+            .expect("a second handshake that proves somebody else must redial, not take over");
+        assert!(
+            redial < displace,
+            "taken over in place, a link moves to whichever SDK app is still open while the \
+             linked one restarts, and the linked one stays lost when it is back"
+        );
         let facade = rn_source_code_only(
             "android/src/main/java/com/offlineprotocol/ble/BleTransportFacade.kt",
         );

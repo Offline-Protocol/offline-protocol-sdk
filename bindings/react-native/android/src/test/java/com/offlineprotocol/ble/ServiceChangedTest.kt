@@ -271,6 +271,8 @@ class ServiceChangedTest {
     fun `a dial back finds the peer it asks after before our own app`() {
         host.connections.trackServerConnection(address)
         host.connections.setDeviceIdentifier(address, "off1known")
+        // The dial goes through, so the connection made for it exists.
+        host.onAdapterAsked = { host.connections.registerGatt(address, gatt) }
         client.readIdentityAgain(address)
 
         val ours = service(deviceId = "off1ours", tag = BleAppTag.compute("our-app"))
@@ -301,6 +303,27 @@ class ServiceChangedTest {
         answerLastRead()
         answerLastRead()
         assertEquals(listOf(appTagUuid, appTagUuid, deviceIdUuid), shadow.reads.map { it.uuid })
+        assertEquals(9, client.handshakeService(gatt)?.instanceId)
+    }
+
+    /** Refused by a gate, or closed for good, the next connection here is an
+     *  ordinary one and chooses our own app. */
+    @Test
+    fun `asking after a peer ends with the connection made for it`() {
+        host.connections.trackServerConnection(address)
+        host.connections.setDeviceIdentifier(address, "off1known")
+        client.readIdentityAgain(address)
+
+        val known = service(deviceId = "off1known", tag = BleAppTag.compute("another-app"))
+        val ours = service(deviceId = "off1ours", tag = BleAppTag.compute("our-app"))
+        setInstanceId(known, 7)
+        setInstanceId(ours, 9)
+        shadow.registered += listOf(known, ours)
+        host.connections.registerGatt(address, gatt)
+        discovered()
+        answerLastRead()
+        answerLastRead()
+        assertEquals("no device id is read to choose", listOf(appTagUuid, appTagUuid, deviceIdUuid), shadow.reads.map { it.uuid })
         assertEquals(9, client.handshakeService(gatt)?.instanceId)
     }
 
@@ -442,6 +465,7 @@ class ServiceChangedTest {
         var drains = 0
         var coreCalls = 0
         var adapterAsked = 0
+        var onAdapterAsked: () -> Unit = {}
         val nonMesh = mutableListOf<String>()
         val displaced = mutableListOf<String>()
         override val protocol: OfflineProtocol
@@ -456,6 +480,7 @@ class ServiceChangedTest {
         override val bluetoothAdapter: BluetoothAdapter?
             get() {
                 adapterAsked += 1
+                onAdapterAsked()
                 return null
             }
         override val selfDeviceId = "self"

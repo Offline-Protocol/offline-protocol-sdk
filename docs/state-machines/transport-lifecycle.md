@@ -266,8 +266,11 @@ handshake runs once per connection, so an app that quits, restarts or starts
 over with a new identity leaves the other side holding a link named after
 someone who is gone. The platform reports the change. iOS drops the link and
 redials; Android 12 and later runs the handshake again on the link, and drops
-it only when the service is not there. If the identity proved then is a
-different one, the old peer is reported lost and the new one discovered. The
+it to redial when the service is not there or somebody else answers. The redial
+comes about 5 seconds later and looks for the old peer first. If it proves a
+different identity, the old peer is reported lost and the new one discovered.
+With several SDK apps on that phone, an app that takes longer than that to come
+back loses the link to another one, and is reached again once the link drops. The
 same goes for a hello on a new link: an address remembered from a link that
 has ended gives way to it, and only a mapping a live link proved refuses it.
 A refused hello makes this side read the peer's identity again, dialling back

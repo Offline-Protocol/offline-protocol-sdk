@@ -243,8 +243,8 @@ received the hello that named the central, and a subscription the old one
 held is gone. Three things in the Android central follow, all found by
 restarting the iPhone app beside a linked Android phone
 ([device runs](kotlin-devices.md)). Each one missing left the pair carrying
-nothing, in at least one direction, until the Android app restarted. The two
-after them came from a game that wiped its identity while linked.
+nothing, in at least one direction, until the Android app restarted. The
+ones after them came from a game that wiped its identity while linked.
 
 - **A send goes over any ready client link to the peer.** A hello maps the
   peer at the address it connected to our server from, where this side holds
@@ -287,7 +287,10 @@ after them came from a game that wiped its identity while linked.
   there, because a fresh choice could land on another app and report lost a peer
   that never left. A peer that is still the same one is announced again, so the
   application may see another `neighbor_discovered` for it, and nothing else
-  changes. One that never finishes is redialled after 20 seconds. A redial or
+  changes. If somebody else answers, the link is redialled rather than taken over:
+  the peer may be an app between two runs with another SDK app open beside it,
+  and taken over the link would stay with the other app. One that never
+  finishes is redialled after 20 seconds. A redial or
   dial-back made to ask after a peer looks for that peer's instance before our
   own app's (`askAfterKnownPeer`, reason `known_peer`); an ordinary connection
   chooses by app tag, as before. A change during a handshake is acted on when it ends, because the
