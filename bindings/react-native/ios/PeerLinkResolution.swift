@@ -178,7 +178,9 @@ enum PeerLinkResolution {
 
     /// Resolves a hello proving `peerId` on an identifier that maps to
     /// `mapped`. `provedOnThisLink` says whether that mapping was proved on a
-    /// link that is still up, and `waitedFor` names the peer a pending redial
+    /// link that is still up. `ownLinkUp` says a link this device dialled is up,
+    /// whose handshake reads the identity itself: another peer's hello waits for
+    /// that, but it does not mean the core has the mapped one. `waitedFor` names the peer a pending redial
     /// is holding the identifier for.
     ///
     /// Without that question a mapping outlived its link and beat every later
@@ -190,6 +192,7 @@ enum PeerLinkResolution {
         peerId: String,
         mapped: String?,
         provedOnThisLink: Bool,
+        ownLinkUp: Bool = false,
         waitedFor: String? = nil
     ) -> HelloResolution {
         if let waitedFor = waitedFor, waitedFor != peerId { return .refuse(bound: waitedFor) }
@@ -199,7 +202,7 @@ enum PeerLinkResolution {
             // core still has them: they may have been reported lost since.
             return provedOnThisLink ? .known : .bind(displacing: nil)
         }
-        return provedOnThisLink ? .refuse(bound: mapped) : .bind(displacing: mapped)
+        return provedOnThisLink || ownLinkUp ? .refuse(bound: mapped) : .bind(displacing: mapped)
     }
 
     private static func matches(_ deviceId: String, in map: [UUID: String]) -> [UUID] {

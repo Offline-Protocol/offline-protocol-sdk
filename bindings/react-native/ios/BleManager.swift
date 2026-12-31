@@ -4120,8 +4120,8 @@ extension BleManager: CBPeripheralDelegate {
         // `completePeerHandshake`'s own `announcedPeripherals` guard having
         // changed nothing. `didDisconnectPeripheral` clears the set, so a
         // reconnect still re-reads both halves and re-proves the peer from
-        // scratch; within a single connection an identity that changed under us
-        // is something to refuse, not to adopt. Returning here also keeps the
+        // scratch. Within one connection only a second handshake adopts another
+        // identity (`handshakeAgain`), and it clears the set first. Returning here also keeps the
         // absence checks below from judging an established link on a cache
         // replay that came back partial.
         guard !announcedPeripherals.contains(peripheral.identifier) else { return }
@@ -5175,10 +5175,10 @@ extension BleManager: CBPeripheralManagerDelegate {
                 ?? connections.peripheralDeviceId(for: central.identifier),
             provedOnThisLink: helloBoundCentrals[central.identifier] != nil
                 || announcedPeripherals.contains(central.identifier)
-                || rehandshaking.contains(central.identifier)
-                // Our own link reads the identity itself, if it has not yet:
-                // another app's hello must not settle it first.
-                || connections.connectedPeripheral(for: central.identifier) != nil,
+                || rehandshaking.contains(central.identifier),
+            // Our own link reads the identity itself, if it has not yet:
+            // another app's hello must not settle it first.
+            ownLinkUp: connections.connectedPeripheral(for: central.identifier) != nil,
             waitedFor: askedAfter[central.identifier].flatMap { $0.isWaitedFor(at: Date()) ? $0.peerId : nil }
         )
         switch resolution {

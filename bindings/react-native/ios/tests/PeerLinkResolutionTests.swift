@@ -105,6 +105,26 @@ final class PeerLinkResolutionTests: XCTestCase {
         XCTAssertFalse(known.isWaitedFor(at: now), "not for good")
     }
 
+    /// Our own link is up and its handshake still running. It reads who is
+    /// there, so another app's hello waits. The mapped peer's own hello does
+    /// not: it may have been reported lost, and that handshake can fail.
+    func testAHelloDuringOurOwnHandshakeIsRefusedOnlyForAnotherPeer() {
+        XCTAssertEqual(
+            PeerLinkResolution.resolveHello(
+                peerId: "off1other", mapped: peer, provedOnThisLink: false, ownLinkUp: true
+            ),
+            .refuse(bound: peer)
+        )
+        XCTAssertEqual(
+            PeerLinkResolution.resolveHello(peerId: peer, mapped: peer, provedOnThisLink: false, ownLinkUp: true),
+            .bind(displacing: nil)
+        )
+        XCTAssertEqual(
+            PeerLinkResolution.resolveHello(peerId: peer, mapped: nil, provedOnThisLink: false, ownLinkUp: true),
+            .bind(displacing: nil)
+        )
+    }
+
     func testAHelloBindsAnUnmappedLinkAndLeavesItsOwnAlone() {
         XCTAssertEqual(
             PeerLinkResolution.resolveHello(peerId: peer, mapped: nil, provedOnThisLink: false),

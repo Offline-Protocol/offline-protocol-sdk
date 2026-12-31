@@ -90,15 +90,13 @@ object BleServiceInstanceSelection {
      * the known peer first; else the one naming the known peer, whoever's app
      * it is, because asking after it must not report it lost for a third app;
      * else,
+     * when exactly one handshake-capable instance serves no tag, that one; else
+     * the first handshake-capable instance; else index 0.
      *
      * Our own app comes before a known peer of another. While ours restarts, a
      * link can settle on the other app beside it, which is then the peer it
      * knows: looked for first, it held the link for good, and ours was never
      * reached again (two phones, 2027-01-01).
-     *
-     * And then:
-     * when exactly one handshake-capable instance serves no tag, that one; else
-     * the first handshake-capable instance; else index 0.
      */
     @JvmStatic
     fun select(candidates: List<Candidate>, ownTag: ByteArray): Selection {
