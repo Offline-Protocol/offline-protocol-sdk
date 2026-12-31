@@ -625,6 +625,9 @@ internal class CentralGattClient(
      */
     fun disconnectToRedial(gatt: BluetoothGatt, holdDial: Boolean = false) {
         val address = gatt.device.address
+        // Its disconnect was handled while this was being decided, and has
+        // scheduled the redial: holding the address now would refuse it.
+        if (host.connections.getGatt(address) !== gatt) return
         redialOnDisconnect.add(address)
         askAfterKnownPeer(address, holdDial)
         try {
@@ -1400,6 +1403,11 @@ internal class CentralGattClient(
                 }
                 return
             }
+
+            // Until the redial, nobody else's hello takes the address: the
+            // link's proof ended with it, and with another SDK app on that
+            // phone the peer would be reported lost for a moment's signal.
+            if (host.connections.knownPeerFor(address) == null) askAfterKnownPeer(address, holdDial = false)
 
             // The backoff can take two minutes to give up, and the peer is
             // reported lost only then. The facade bounds that instead.

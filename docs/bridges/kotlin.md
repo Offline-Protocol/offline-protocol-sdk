@@ -298,7 +298,8 @@ ones after them came from a game that wiped its identity while linked.
   address (`isDialHeld` in `connectToDevice`): a scan result or a waiting
   fragment would arrive before the peer's app is back and find only another one.
   A hello naming anyone else is refused until it has asked, for at most 15
-  seconds. With several instances there, it and the second handshake take our
+  seconds, and so it is after an ordinary drop until the redial, which has no
+  5 seconds to wait. With several instances there, it and the second handshake take our
   own app's first, then the known peer's (`BleServiceInstanceSelection`). The
   known peer used to come first, and a link that had settled on another app
   while ours restarted stayed with it through every later restart, because the

@@ -4794,8 +4794,9 @@ class BleTransportFacade(
         when {
             bound == null -> Unit
             bound == peerId -> {
+                // Not a proof that answers a refused hello: that this peer is
+                // still here says nothing about our own app beside it.
                 connections.markServerLinkProved(address)
-                connections.markProved(address, SystemClock.elapsedRealtime())
                 cancelPeerLostGrace(peerId)
                 return
             }

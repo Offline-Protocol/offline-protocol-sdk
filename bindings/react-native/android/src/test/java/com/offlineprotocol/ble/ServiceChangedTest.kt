@@ -631,6 +631,40 @@ class ServiceChangedTest {
         assertEquals(asked + 1, host.adapterAsked)
     }
 
+    /** The phones lost each other for a moment. Another app's hello can come
+     *  before the redial. */
+    @Test
+    fun `an ordinary drop holds the address for its peer until the redial`() {
+        readyLink()
+        client.callback.onConnectionStateChange(gatt, 0, BluetoothProfile.STATE_DISCONNECTED)
+        idle()
+        val now = SystemClock.elapsedRealtime()
+        assertEquals("off1old", host.connections.peerWaitedFor(address, now)?.first)
+        assertFalse("and is dialled as soon as it is seen", host.connections.isDialHeld(address, now))
+    }
+
+    /** A drop to ask keeps its own time: the disconnect must not cut it. */
+    @Test
+    fun `the disconnect of a drop to ask keeps the dial held`() {
+        readyLink()
+        client.disconnectToRedial(gatt, holdDial = true)
+        client.callback.onConnectionStateChange(gatt, 0, BluetoothProfile.STATE_DISCONNECTED)
+        idle()
+        assertTrue(host.connections.isDialHeld(address, SystemClock.elapsedRealtime()))
+    }
+
+    @Test
+    fun `a drop decided after its disconnect leaves the redial alone`() {
+        readyLink()
+        client.callback.onConnectionStateChange(gatt, 0, BluetoothProfile.STATE_DISCONNECTED)
+        client.disconnectToRedial(gatt, holdDial = true)
+        idle()
+        assertFalse(host.connections.isDialHeld(address, SystemClock.elapsedRealtime()))
+        val asked = host.adapterAsked
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(6))
+        assertEquals(asked + 1, host.adapterAsked)
+    }
+
     /** The disconnect is handled while the drop is still being decided, so
      *  nothing takes the mark back, and the link after it cannot be closed. */
     @Test

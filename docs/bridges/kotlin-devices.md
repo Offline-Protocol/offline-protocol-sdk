@@ -61,6 +61,10 @@ never deliver, and a healthy connect must never trigger it.
    phone, linked to the one with our label. Force-stop and relaunch that one
    within 3 seconds, ten times, with messages flowing. The link must come back
    to it, not settle on the other. Both ways round.
+9. **The link drops with nothing restarting, beside another SDK app.** Both open
+   on the peer's phone. Switch that phone's Bluetooth off for 8 seconds and on
+   again, or walk out of range and back, five times. The peer must come back,
+   and the other app's must not be reported in between.
 
 For 1 and 5, watch the iPhone log for "Service instance vanished", which must
 be followed by a reconnect, and for "Message characteristic not found", which

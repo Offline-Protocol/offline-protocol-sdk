@@ -266,7 +266,8 @@ public class BleManager: NSObject, TransportManager {
     private let SERVICE_INSTANCE_SELECTION_TIMEOUT: TimeInterval = 3.0
 
     /// Which instance a multi-instance link talks to. Absent for a link with
-    /// one instance. Written on the main queue by the delegate and read on
+    /// one instance, unless it ran a second handshake, which binds it, or is
+    /// being dropped. Written on the main queue by the delegate and read on
     /// `fragmentQueue` by the send path, hence the lock.
     ///
     /// A binding belongs to one connection: it is dropped on connect,
@@ -3928,7 +3929,14 @@ extension BleManager: CBCentralManagerDelegate {
             }
             
             let backoffInterval = min(MAX_RECONNECT_INTERVAL, MIN_RECONNECT_INTERVAL * pow(2.0, Double(retryCount - 1)))
-            
+
+            // Until the redial, nobody else's hello takes the identifier: the
+            // link's proof ended with it, and with another SDK app on that
+            // phone the peer would be reported lost for a moment's signal.
+            if askedAfter[peripheral.identifier] == nil {
+                askAfterKnownPeer(peripheral.identifier, holdDial: false)
+            }
+
             DispatchQueue.main.asyncAfter(deadline: .now() + backoffInterval) { [weak self] in
                 guard let self = self else { return }
                 if self.state == .running && self.discoveredPeripherals[peripheral.identifier] != nil {
@@ -4748,8 +4756,7 @@ extension BleManager: CBPeripheralDelegate {
 
     /// For a link about to be cancelled: stops any selection and, if the link
     /// presented several instances, parks it at `.dropping` until the
-    /// disconnect clears it. A link with one instance has no binding and keeps
-    /// none, so its behaviour is unchanged.
+    /// disconnect clears it. A link that never had a binding keeps none.
     private func retireServiceInstanceSelection(for identifier: UUID) {
         serviceInstanceDeadlines.removeValue(forKey: identifier)?.cancel()
         serviceInstanceProbes.removeValue(forKey: identifier)
@@ -5191,7 +5198,8 @@ extension BleManager: CBPeripheralManagerDelegate {
             readIdentityAgain(on: central.identifier)
             return
         case .known:
-            markProved(central.identifier)
+            // Not a proof that answers a refused hello: that this peer is still
+            // here says nothing about our own app beside it.
             helloBoundCentrals[central.identifier] = peerId
             return
         case .bind(let displaced):

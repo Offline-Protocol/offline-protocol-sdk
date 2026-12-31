@@ -17259,9 +17259,10 @@ mod tests {
             read_again
                 .contains("self.provedAt[identifier].map { $0 >= question.askedAt } ?? false")
                 && handshake.contains("markProved(peripheral.identifier)")
-                && hello.matches("markProved(central.identifier)").count() == 2,
+                && hello.matches("markProved(central.identifier)").count() == 1,
             "only a proof answers a refused hello: a redial that connects and fails ends the \
-             asking with no answer, and the hello is not repeated"
+             asking with no answer, and the hello is not repeated. Nor does another hello of the \
+             peer the link has: that it is still here says nothing about our own app beside it"
         );
         let again = rn_swift_body(
             &swift,
@@ -17407,6 +17408,11 @@ mod tests {
             .find("connections.registerGatt(device.address, gatt)")
             .expect("connectToDevice dials");
         assert!(held < connect);
+        assert_eq!(
+            facade.matches("connections.markProved(address,").count(),
+            1,
+            "only a hello that binds somebody answers a refused one, not the bound peer's next"
+        );
         assert!(
             facade.contains("centralClient.readIdentityAgain(address) return"),
             "a refused hello must make BleTransportFacade.kt read the identity again"
