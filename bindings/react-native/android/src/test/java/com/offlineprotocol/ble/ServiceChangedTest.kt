@@ -180,6 +180,47 @@ class ServiceChangedTest {
     }
 
     @Test
+    fun `a second handshake that fails partway is redialled`() {
+        val failures = mapOf<String, () -> Unit>(
+            "discovery" to { client.callback.onServicesDiscovered(gatt, BluetoothGatt.GATT_FAILURE) },
+            "the device id read" to {
+                discovered()
+                client.callback.onCharacteristicRead(gatt, service().getCharacteristic(deviceIdUuid), BluetoothGatt.GATT_FAILURE)
+            },
+            "the identity read" to {
+                discovered()
+                client.callback.onCharacteristicRead(gatt, service().getCharacteristic(identityUuid), BluetoothGatt.GATT_FAILURE)
+            },
+        )
+        for ((step, fail) in failures) {
+            shadow.registered.clear()
+            shadow.closed = false
+            readyLink()
+            val asked = host.adapterAsked
+            client.callback.onServiceChanged(gatt)
+            idle()
+            fail()
+            idle()
+            assertTrue("$step: the link is dropped", shadow.closed)
+            assertTrue("$step: and still ours, so its end is seen", host.connections.getGatt(address) === gatt)
+
+            client.callback.onConnectionStateChange(gatt, 0, BluetoothProfile.STATE_DISCONNECTED)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(61))
+            assertEquals("$step: the peer is announced, so it is redialled", asked + 1, host.adapterAsked)
+        }
+    }
+
+    @Test
+    fun `a first handshake that fails is closed for good`() {
+        shadow.registered += service()
+        host.connections.registerGatt(address, gatt)
+        client.callback.onServicesDiscovered(gatt, BluetoothGatt.GATT_FAILURE)
+        idle()
+        assertTrue(shadow.closed)
+        assertNull(host.connections.getGatt(address))
+    }
+
+    @Test
     fun `a hello naming somebody else makes a ready link read the identity again`() {
         readyLink()
         client.readIdentityAgain(address)

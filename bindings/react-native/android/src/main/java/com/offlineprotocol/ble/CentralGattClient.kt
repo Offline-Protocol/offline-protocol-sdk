@@ -197,6 +197,7 @@ internal class CentralGattClient(
 
     companion object {
         private const val TAG = "CentralGattClient"
+        private const val DUPLICATE_IDENTITY = "duplicate_identity"
         private const val MAX_CONNECTION_RETRIES = 5
         private const val MIN_RECONNECT_INTERVAL_MS = 5_000L
         private const val MAX_RECONNECT_INTERVAL_MS = 60_000L
@@ -368,9 +369,10 @@ internal class CentralGattClient(
     // and read on the BLE thread.
     private val servicesChanged = ConcurrentHashMap.newKeySet<String>()
 
-    // Ready links that are discovering again, so the discovery that lands is
-    // known to be a second look and not a new connection's first.
-    private val rediscovering = ConcurrentHashMap.newKeySet<String>()
+    // Links running the handshake a second time, from the discovery that
+    // starts it to [markLinkReady]. Their peer is announced, so one that
+    // fails partway is redialled ([closeGattClient]) and not just closed.
+    private val rehandshaking = ConcurrentHashMap.newKeySet<String>()
 
     /**
      * Runs the handshake again on [gatt], whose peer changed its services.
@@ -391,7 +393,7 @@ internal class CentralGattClient(
         diagnosticEmitter("info", "BLE peer changed its services; running the handshake again", mapOf("address" to address))
         servicesChanged.remove(address)
         linkReady.remove(address)
-        rediscovering.add(address)
+        rehandshaking.add(address)
         val started = try {
             gatt.discoverServices()
         } catch (e: SecurityException) {
@@ -399,7 +401,7 @@ internal class CentralGattClient(
             false
         }
         if (!started) {
-            rediscovering.remove(address)
+            rehandshaking.remove(address)
             disconnectToRedial(gatt)
         }
     }
@@ -523,7 +525,7 @@ internal class CentralGattClient(
         boundServiceInstanceIds.clear()
         redialOnDisconnect.clear()
         servicesChanged.clear()
-        rediscovering.clear()
+        rehandshaking.clear()
     }
 
     /**
@@ -607,7 +609,6 @@ internal class CentralGattClient(
                 return
             }
             val address = gatt.device.address
-            val secondLook = rediscovering.remove(address)
             Log.i(TAG, "onServicesDiscovered: $address, status=$status (${if (status == BluetoothGatt.GATT_SUCCESS) "SUCCESS" else "FAILED"})")
 
             if (status != BluetoothGatt.GATT_SUCCESS) {
@@ -624,12 +625,6 @@ internal class CentralGattClient(
                     "address" to address,
                     "serviceCount" to gatt.services.size,
                 ))
-                if (secondLook) {
-                    // The app is between two runs. The redial's backoff gives
-                    // it time to come back at the address it was at.
-                    disconnectToRedial(gatt)
-                    return
-                }
                 // A peer verified here before is one whose app is not up
                 // again yet, not a device to ignore for the cache's lifetime.
                 if (!host.connections.hasDeviceForAddress(address)) host.markNonMeshDevice(address)
@@ -1135,7 +1130,7 @@ internal class CentralGattClient(
         linkReady.remove(address)
         // A new connection chooses its service instance afresh.
         clearServiceInstanceSelection(address)
-        rediscovering.remove(address)
+        rehandshaking.remove(address)
         try {
             Log.d(TAG, "Starting service discovery for $address")
             val discoveryStarted = gatt.discoverServices()
@@ -1570,7 +1565,7 @@ internal class CentralGattClient(
         )
         host.connections.consumePendingRole(address)
         bindRefusedDialServerLink(address, peerId)
-        closeGattClient(gatt, "duplicate_identity")
+        closeGattClient(gatt, DUPLICATE_IDENTITY)
     }
 
     /**
@@ -1593,9 +1588,11 @@ internal class CentralGattClient(
     /**
      * Closes a link whose peer could not prove the id it advertised.
      *
-     * Nothing needs retracting: no announce happens before
-     * [announceVerifiedPeer], so a refused peer was never visible to the
-     * protocol layer. The link is dropped rather than kept unannounced —
+     * On a first handshake nothing needs retracting: no announce happens
+     * before [announceVerifiedPeer], so a refused peer was never visible to
+     * the protocol layer. On a second one ([handshakeAgain]) the peer is
+     * announced already, and [closeGattClient] redials it, which reports it
+     * lost if it does not come back. The link is dropped rather than kept unannounced —
      * holding a connection we will never address costs a slot on both ends,
      * and closing it lets the ordinary reconnect path retry, which is what
      * recovers a peer that simply had not finished initializing its identity.
@@ -1736,6 +1733,7 @@ internal class CentralGattClient(
             handshakeAgain(gatt)
             return
         }
+        rehandshaking.remove(address)
         Log.i(TAG, "BLE link ready for $address")
         diagnosticEmitter("info", "BLE link ready", mapOf("address" to address))
         linkReady.add(address)
@@ -1744,8 +1742,23 @@ internal class CentralGattClient(
         }
     }
 
+    /**
+     * Closes [gatt] for good, or, when it was running the handshake a second
+     * time, drops it to be redialled. Such a link had a peer, which is still
+     * announced: closed for good it would wait for a fresh advertisement,
+     * which a backgrounded iPhone may never send. A link refused because the
+     * peer has a better one is not redialled either way.
+     */
     private fun closeGattClient(gatt: BluetoothGatt, reason: String) {
         val address = gatt.device.address
+        if (rehandshaking.remove(address) && reason != DUPLICATE_IDENTITY) {
+            Log.i(TAG, "Second handshake on $address failed ($reason); redialling")
+            advertisedDeviceIds.remove(address)
+            cancelMtuWatchdog(address)
+            clearServiceInstanceSelection(address)
+            disconnectToRedial(gatt)
+            return
+        }
         try {
             gatt.disconnect()
             gatt.close()

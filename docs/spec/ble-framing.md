@@ -143,7 +143,8 @@ every fragment the central wrote waits for it. The hello removes the dial:
   reported lost unless it holds a link elsewhere: a device whose application
   started over with a new identity comes back at the same Bluetooth address.
   A peripheral that refuses a hello on a live link SHOULD then read the
-  sender's Identity characteristic, connecting to it if it has to. The link can
+  sender's Identity characteristic, connecting to it if it has to and without
+  dropping the link, which may well be healthy. The link can
   outlive the application that proved it with no sign to the peripheral, and
   the characteristic says who is there now, which the hello does not.
 

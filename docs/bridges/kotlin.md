@@ -293,7 +293,10 @@ after them came from a game that wiped its identity while linked.
   naming another peer than its live link proved is either a second SDK app on
   that phone or the same app under a new identity, and the hello cannot say
   which. So it rebinds nothing, and this side reads the Identity characteristic
-  again, dialling back if the link was not its own. It is the only sign below
+  again, dialling back if the link was not its own. A second handshake that
+  fails partway redials its link: the peer is announced already, and closing
+  for good would leave it to a fresh advertisement, which a backgrounded iPhone
+  may never send. It is the only sign below
   API 31, where `onServiceChanged` does not exist, and on Android 17 that
   callback did not fire in five identity changes on 2026-12-28 either.
 - **An address belongs to the peer last proved on it.** When the handshake, or

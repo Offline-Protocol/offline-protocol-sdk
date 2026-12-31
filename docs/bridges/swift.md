@@ -485,8 +485,13 @@ announced with is known to be true any more, and the link is what has to go.
   live link: `PeerLinkResolution.resolveHello` refuses it only when the
   mapping was proved on a link that is up.
 - **A refused hello makes this side read the identity again**
-  (`readIdentityAgain`): over our own link by dropping it to redial, or by
-  dialling back a peer that dialled us. Android keeps the Bluetooth link when
+  (`readIdentityAgain`): over our own link by running the handshake again in
+  place, or by dialling back a peer that dialled us. The live link is never
+  dropped to ask. With two SDK apps on the peer the answer is that nobody left,
+  every hello of the second app asks again, and a reconnect would bring the next
+  hello: a loop of drops and redials on a healthy link. At most one read runs
+  every 5 seconds, and while it runs the link keeps the peer it has. A read that
+  fails does drop the link, to be redialled. Android keeps the Bluetooth link when
   an app closes its side, so the old identity's central never unsubscribes, and
   the hello of the new one is the only sign of it. The hello itself still
   proves nothing about who left: two SDK apps on one phone share its link.

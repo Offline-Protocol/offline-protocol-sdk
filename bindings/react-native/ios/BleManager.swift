@@ -520,6 +520,13 @@ public class BleManager: NSObject, TransportManager {
     /// Centrals waiting to be dialled back for their identity
     /// (`readIdentityAgain`), so a repeated hello queues one dial. Main only.
     private var identityRereads: Set<UUID> = []
+
+    /// When each identifier was last asked for its identity again. Main only.
+    private var identityReadAgainAt: [UUID: Date] = [:]
+
+    /// Links of ours running the handshake a second time (`handshakeAgain`).
+    /// Their peer stands as proved until it completes. Main only.
+    private var rehandshaking: Set<UUID> = []
     /// Rate limiter for provisional unknown bootstrap attempts
     private var unknownBootstrapAttempts: [UUID: Date] = [:]
     private let NON_MESH_CACHE_TTL: TimeInterval = 300.0 // 5 minutes
@@ -964,6 +971,8 @@ public class BleManager: NSObject, TransportManager {
         helloWritten.removeAll()
         helloBoundCentrals.removeAll()
         identityRereads.removeAll()
+        identityReadAgainAt.removeAll()
+        rehandshaking.removeAll()
         // The mesh counts the same links; without this it stays full.
         meshController.registerAllDisconnected()
         discoveredPeripherals.removeAll()
@@ -1408,7 +1417,9 @@ public class BleManager: NSObject, TransportManager {
         }
 
         // 4. Connection capacity check (atomic with the connect call)
-        if currentConnectionCount() >= MAX_CONNECTIONS_PER_DEVICE {
+        // A peer already subscribed here is counted, and dialling it back adds
+        // no device.
+        if currentConnectionCount() >= MAX_CONNECTIONS_PER_DEVICE, !isSubscribedCentral(peripheral.identifier) {
             if logThrottler.shouldLog(key: "mesh_conn_cap_ios", interval: 10) {
                 print("[BleManager] Connection cap reached, not connecting to \(peripheral.identifier)")
             }
@@ -3757,6 +3768,7 @@ extension BleManager: CBCentralManagerDelegate {
         verifiedPeerAddresses.removeValue(forKey: peripheral.identifier)
         announcedPeripherals.remove(peripheral.identifier)
         helloWritten.remove(peripheral.identifier)
+        rehandshaking.remove(peripheral.identifier)
         clearServiceInstanceSelection(for: peripheral.identifier)
         if logThrottler.shouldLog(key: "disconnect_\(peripheral.identifier.uuidString)", interval: 10) {
             let errorDescription = (error as NSError?)?.localizedDescription ?? "none"
@@ -3928,6 +3940,12 @@ extension BleManager: CBPeripheralDelegate {
                 "identifier": peripheral.identifier.uuidString,
                 "serviceCount": services.count
             ])
+            if rehandshaking.contains(peripheral.identifier) {
+                // The app is between two runs. The redial's backoff gives it
+                // time to come back.
+                dropLinkForVanishedServiceInstance(peripheral)
+                return
+            }
             // A peer verified here before is one whose app is between two
             // runs, not a device to ignore for `NON_MESH_CACHE_TTL`.
             if !connections.hasAnyDevice(for: peripheral.identifier) {
@@ -3947,7 +3965,8 @@ extension BleManager: CBPeripheralDelegate {
             // never handshake. Recording it lets the choice complete now
             // rather than wait out SERVICE_INSTANCE_SELECTION_TIMEOUT for an
             // answer that already came.
-            if !recordServiceInstanceDiscoveryFailure(service, on: peripheral) {
+            if !recordServiceInstanceDiscoveryFailure(service, on: peripheral),
+               serviceInstanceCarriesLink(service, on: peripheral) {
                 // Outside a selection nothing asks again: the service stays in
                 // `peripheral.services` with no characteristics, so the link
                 // is up, never handshakes or sends, and is never redialled.
@@ -4192,6 +4211,7 @@ extension BleManager: CBPeripheralDelegate {
         }
 
         announcedPeripherals.insert(peripheral.identifier)
+        rehandshaking.remove(peripheral.identifier)
         print("[BleManager] ✅ Verified peer \(peerId) for peripheral \(peripheral.identifier)")
 
         // `peerId` is the derived address, not the advertised string. They are
@@ -4372,9 +4392,11 @@ extension BleManager: CBPeripheralDelegate {
     ///
     /// Called for a failed or absent read on either characteristic, a
     /// non-UTF-8 device id, and — the case this all exists for — an advertised
-    /// id that the peer's own key does not derive to. Nothing about the peer
-    /// reaches the protocol layer: no announce has happened yet, by
-    /// construction, so there is nothing to retract.
+    /// id that the peer's own key does not derive to. On a first handshake
+    /// nothing about the peer reaches the protocol layer: no announce has
+    /// happened yet, so there is nothing to retract. On a second one
+    /// (`handshakeAgain`) the peer is announced already, and the link is
+    /// dropped to be redialled, which reports it lost if it does not return.
     ///
     /// The connection is closed rather than left open unannounced. A live link
     /// we will never use still costs a connection slot on both ends, and
@@ -4386,7 +4408,8 @@ extension BleManager: CBPeripheralDelegate {
         // pairing a stale device id with a newly read identity.
         advertisedDeviceIds.removeValue(forKey: peripheral.identifier)
         verifiedPeerAddresses.removeValue(forKey: peripheral.identifier)
-        retireServiceInstanceSelection(for: peripheral.identifier)
+        let again = rehandshaking.contains(peripheral.identifier)
+        if !again { retireServiceInstanceSelection(for: peripheral.identifier) }
 
         print("[BleManager] ⚠️ Refusing peer \(peripheral.identifier): \(reason) (\(detail))")
         emitDiagnostic("warning", "BLE peer refused: unproven identity", context: [
@@ -4395,6 +4418,10 @@ extension BleManager: CBPeripheralDelegate {
             "detail": detail,
         ])
 
+        if again {
+            dropLinkForVanishedServiceInstance(peripheral)
+            return
+        }
         centralManager?.cancelPeripheralConnection(peripheral)
         _ = connections.removePeripheral(peripheral.identifier)
     }
@@ -4467,6 +4494,15 @@ extension BleManager: CBPeripheralDelegate {
         case .bound(let bound)?:
             return service === bound
         }
+    }
+
+    /// Whether `service` is the instance this link talks to: the bound one, or
+    /// the only one on a link that never had to choose. A late failure from an
+    /// instance passed over says nothing about the link.
+    private func serviceInstanceCarriesLink(_ service: CBService, on peripheral: CBPeripheral) -> Bool {
+        guard let binding = serviceInstanceBinding(for: peripheral.identifier) else { return true }
+        if case .bound(let bound) = binding { return bound === service }
+        return false
     }
 
     /// Records an instance whose characteristic discovery failed while its
@@ -4977,6 +5013,7 @@ extension BleManager: CBPeripheralManagerDelegate {
                 ?? connections.peripheralDeviceId(for: central.identifier),
             provedOnThisLink: helloBoundCentrals[central.identifier] != nil
                 || announcedPeripherals.contains(central.identifier)
+                || rehandshaking.contains(central.identifier)
         )
         switch resolution {
         case .refuse(let bound):
@@ -5032,28 +5069,60 @@ extension BleManager: CBPeripheralManagerDelegate {
     /// A hello named another peer than the one this live link proved. Either
     /// two SDK apps share the peer's link, or its app started over with a new
     /// identity, and the hello cannot say which: it never rebinds a link. The
-    /// peer's own Identity characteristic can, so this device dials back and
-    /// reads it, and the handshake releases the old peer if it is gone.
+    /// peer's own Identity characteristic can, so this device reads it, over
+    /// its own link if it has one and by dialling back if not, and the
+    /// handshake releases the old peer if it is gone.
+    ///
+    /// Its own link is read in place and never dropped for this. With two SDK
+    /// apps on the peer the old identity is still there, every hello of the
+    /// second app asks again, and each one cost a working link when the answer
+    /// was a reconnect: both sides redialled, said hello and began again. At
+    /// most one read runs per `MIN_RECONNECT_INTERVAL`, however often it is
+    /// asked for, and one asked for meanwhile runs when that is over.
     ///
     /// Nothing else would tell. Android keeps the Bluetooth link when an app
     /// closes its side, so the old identity's central neither unsubscribes nor
     /// disconnects, and without this the new one was refused for as long as
     /// the link lasted (two phones, 2026-12-28). Main only.
     private func readIdentityAgain(on identifier: UUID) {
-        if let own = connections.connectedPeripheral(for: identifier) {
-            dropLinkForVanishedServiceInstance(own)
-            return
-        }
         guard !identityRereads.contains(identifier) else { return }
         identityRereads.insert(identifier)
         // A dial inside the cooldown is refused, and this hello is not repeated.
-        let since = connectionAttemptTimestamps[identifier].map { Date().timeIntervalSince($0) } ?? MIN_RECONNECT_INTERVAL
+        let last = connectionAttemptTimestamps[identifier] ?? .distantPast
+        let since = Date().timeIntervalSince(max(last, identityReadAgainAt[identifier] ?? .distantPast))
         DispatchQueue.main.asyncAfter(deadline: .now() + max(0, MIN_RECONNECT_INTERVAL - since) + 0.1) { [weak self] in
-            guard let self = self, self.identityRereads.remove(identifier) != nil, self.state == .running,
-                  let peripheral = self.centralManager?.retrievePeripherals(withIdentifiers: [identifier]).first else { return }
+            guard let self = self, self.identityRereads.remove(identifier) != nil, self.state == .running else { return }
+            self.identityReadAgainAt[identifier] = Date()
+            if let own = self.connections.connectedPeripheral(for: identifier) {
+                self.handshakeAgain(on: own)
+                return
+            }
+            guard let peripheral = self.centralManager?.retrievePeripherals(withIdentifiers: [identifier]).first else { return }
             self.discoveredPeripherals[identifier] = peripheral
             self.attemptConnection(to: peripheral, reason: "hello_conflict")
         }
+    }
+
+    /// Runs the whole handshake again on a live link, from service discovery
+    /// to our hello. The link keeps its peer until the reads say otherwise:
+    /// `rehandshaking` stands in for the proof cleared here, so a hello that
+    /// lands meanwhile cannot take the link. A read that fails drops the link
+    /// to be redialled (`rejectPeerHandshake`). Main only.
+    private func handshakeAgain(on peripheral: CBPeripheral) {
+        let identifier = peripheral.identifier
+        // Being dropped already; the redial reads everything afresh.
+        if case .dropping? = serviceInstanceBinding(for: identifier) { return }
+        print("[BleManager] Running the handshake again on \(identifier)")
+        emitDiagnostic("info", "BLE link running the handshake again", context: [
+            "peripheral": identifier.uuidString,
+        ])
+        rehandshaking.insert(identifier)
+        advertisedDeviceIds.removeValue(forKey: identifier)
+        verifiedPeerAddresses.removeValue(forKey: identifier)
+        announcedPeripherals.remove(identifier)
+        helloWritten.remove(identifier)
+        clearServiceInstanceSelection(for: identifier)
+        peripheral.discoverServices([SERVICE_UUID])
     }
 
     //  When a central subscribes to notifications, try to read its device ID

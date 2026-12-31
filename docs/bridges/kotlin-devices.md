@@ -49,6 +49,11 @@ never deliver, and a healthy connect must never trigger it.
    `neighbor_discovered` for the new one, and a message must cross each way
    under the new address, within 40 seconds. Five times on each phone.
 
+6. **Two SDK apps on the Android phone.** Both running, the iPhone linked to
+   the one with its app label and idle for 5 minutes. The iPhone may log "BLE
+   hello names a different peer than this link", followed by the handshake
+   running again; it must not disconnect, and must report no `neighbor_lost`.
+
 For 1 and 5, watch the iPhone log for "Service instance vanished", which must
 be followed by a reconnect, and for "Message characteristic not found", which
 must not repeat past 15 seconds. On the Android log, "changed its services;

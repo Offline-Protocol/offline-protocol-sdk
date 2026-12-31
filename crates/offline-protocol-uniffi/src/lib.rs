@@ -16831,7 +16831,7 @@ mod tests {
             "the refusal must record the peer it duplicated, so it lapses with the kept link"
         );
         assert!(
-            refusal.contains("closeGattClient(gatt, \"duplicate_identity\")"),
+            refusal.contains("closeGattClient(gatt, DUPLICATE_IDENTITY)"),
             "the duplicate link must be closed"
         );
         assert!(
@@ -17177,7 +17177,8 @@ mod tests {
         );
         assert!(
             characteristics.contains(
-                "if !recordServiceInstanceDiscoveryFailure(service, on: peripheral) { \
+                "if !recordServiceInstanceDiscoveryFailure(service, on: peripheral), \
+                 serviceInstanceCarriesLink(service, on: peripheral) { \
                  dropLinkForVanishedServiceInstance(peripheral) }"
             ),
             "a failed characteristic discovery outside a selection must drop the link. \
@@ -17230,6 +17231,31 @@ mod tests {
             hello.contains("readIdentityAgain(on: central.identifier) return"),
             "a refused hello must make this side read the identity again: Android keeps the \
              link when an app closes its side, so nothing else says the old peer is gone"
+        );
+        let read_again = rn_swift_body(
+            &swift,
+            "private func readIdentityAgain(on identifier: UUID) {",
+        );
+        assert!(
+            read_again.contains("handshakeAgain(on: own)")
+                && !read_again.contains("dropLinkForVanishedServiceInstance")
+                && !read_again.contains("cancelPeripheralConnection"),
+            "a refused hello must read the identity over the live link, never drop it: with two \
+             SDK apps on the peer every hello of the second one asks, and a reconnect brings \
+             the next hello"
+        );
+        assert!(
+            hello.contains("|| rehandshaking.contains(central.identifier)"),
+            "a link running the handshake again keeps its peer until the reads say otherwise"
+        );
+        assert!(
+            rn_swift_body(
+                &swift,
+                "private func rejectPeerHandshake(for peripheral: CBPeripheral, reason: String, \
+                 detail: String) {",
+            )
+            .contains("if again { dropLinkForVanishedServiceInstance(peripheral) return }"),
+            "a second handshake that fails has an announced peer, so its link is redialled"
         );
         assert!(
             handshake.contains("connections.centralDeviceId(for: peripheral.identifier)"),
