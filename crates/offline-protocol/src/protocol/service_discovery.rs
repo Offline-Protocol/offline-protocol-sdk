@@ -38,8 +38,7 @@ use offline_protocol_core::time::Instant;
 use offline_protocol_core::{Message, MessageId, MessagePriority};
 use offline_protocol_sealed::EXPIRES_META_KEY;
 use offline_protocol_services::{
-    DISCOVERY_INITIAL_BROADCAST_MAX, DISCOVERY_QUERY_DEDUP_TTL_SECS, SVC_DISCOVER_QUERY,
-    SVC_DISCOVER_RESPONSE,
+    DISCOVERY_QUERY_DEDUP_TTL_SECS, SVC_DISCOVER_QUERY, SVC_DISCOVER_RESPONSE,
 };
 use offline_protocol_transport::TransportType;
 use tracing::debug;
@@ -52,10 +51,6 @@ use crate::{Error, Result};
 /// How many queries sent through a relay are remembered for its verdict. A
 /// round sends at most 20, and a verdict comes back within seconds.
 const MAX_AWAITED_QUERY_VERDICTS: usize = 256;
-
-/// How many refused peers the presence watch looks out for on discovery's
-/// behalf: one round's worth, the latest.
-const MAX_WATCHED_REFUSALS: usize = DISCOVERY_INITIAL_BROADCAST_MAX;
 
 /// How far ahead a query left with a relay expires: its window, and as much
 /// again for a recipient whose clock runs ahead. An answer to a late one is
@@ -120,8 +115,9 @@ impl OfflineProtocol {
     }
 
     /// Whether `carrier` has said it cannot reach `peer`, and `peer` has not
-    /// been heard from since: one that has is back, and nothing else would say
-    /// so before the verdict lapses.
+    /// been heard from since: one that has is back. A presence answer says so
+    /// too, and replaces the refusal: each bridge watches the peers its gateway
+    /// refused, so nothing here has to.
     fn refused_by(&self, peer: &str, carrier: TransportType) -> bool {
         let heard = self.known_peers.get(peer);
         self.reachability
@@ -208,38 +204,15 @@ impl OfflineProtocol {
                 FactSource::GatewayVerdict,
                 Instant::now(),
             );
-            // Out of the outbox, a query leaves nothing for the presence watch
-            // to look out for, and a peer that came back without a word would
-            // go unasked until the verdict lapsed.
-            self.refused_query_peers.retain(|refused| *refused != peer);
-            if self.refused_query_peers.len() >= MAX_WATCHED_REFUSALS {
-                self.refused_query_peers.pop_front();
-            }
-            self.refused_query_peers.push_back(peer);
         }
         true
     }
 
-    /// The peers whose return discovery is waiting to hear of, for
-    /// [`Self::presence_watch_peers`]: refused lately and not heard from since.
-    pub(super) fn discovery_watch_peers(&self) -> impl Iterator<Item = &String> {
-        self.refused_query_peers.iter().filter(|peer| {
-            !self.is_user_blocked(peer)
-                && INFRASTRUCTURE_BY_ANSWER
-                    .into_iter()
-                    .any(|carrier| self.refused_by(peer, carrier))
-        })
-    }
-
-    /// Forgets the queries no verdict came back for, and the refusals nobody
-    /// is waited for over any more.
+    /// Forgets the queries no verdict came back for.
     pub(super) fn prune_awaited_query_verdicts(&mut self) {
         let window = StdDuration::from_secs(DISCOVERY_QUERY_DEDUP_TTL_SECS);
         self.awaited_query_verdicts
             .retain(|_, (_, sent_at)| sent_at.elapsed() < window);
-        let watched: Vec<String> = self.discovery_watch_peers().cloned().collect();
-        self.refused_query_peers
-            .retain(|peer| watched.contains(peer));
     }
 
     /// Whether `message` is a discovery query or answer. Neither is ever

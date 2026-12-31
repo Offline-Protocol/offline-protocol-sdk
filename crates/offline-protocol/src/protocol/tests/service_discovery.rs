@@ -520,30 +520,30 @@ fn a_peer_the_relay_refused_is_asked_over_the_other_carrier() {
     }
 }
 
-/// A refused query leaves nothing in the outbox to wait for its peer, so the
-/// watch has to know, or a peer back without a word goes unasked.
+/// The bridge watches the peers its gateway refused and reports what it hears.
+/// "Offline" says nothing new, and "online" ends the refusal at once.
 #[test]
-fn a_refused_peer_is_watched_for_until_it_is_back() {
+fn a_refused_peer_reported_online_is_asked_again() {
     let (mut alice, _ble, relay) = online_device();
     for _ in 0..4 {
         alice.discover_services(Some(SERVICE)).unwrap();
         answer_queries(&mut alice, &relay, REFUSED);
     }
-    let watched = alice.presence_watch_peers();
-    assert_eq!(watched.len(), 20, "one round's worth, not everybody");
-
-    let back = watched[0].clone();
-    alice.on_peer_presence(&back, true, None);
-    assert!(!alice.presence_watch_peers().contains(&back));
-    relay.clear_sent_messages();
-    alice.discover_services(Some(SERVICE)).unwrap();
-    let asked = queries(&relay);
-    assert_eq!(asked.len(), 1);
-    assert_eq!(asked[0].recipient.as_str(), back);
-
-    alice.reachability = Default::default();
-    alice.prune_awaited_query_verdicts();
-    assert!(alice.refused_query_peers.is_empty(), "nor after it lapses");
+    assert!(
+        alice.presence_watch_peers().is_empty(),
+        "a query is nothing to wait for, and the watch is the bridge's"
+    );
+    for online in [false, true] {
+        alice.on_peer_presence(&id("met-7"), online, None);
+        relay.clear_sent_messages();
+        alice.discover_services(Some(SERVICE)).unwrap();
+        let asked: Vec<String> = queries(&relay)
+            .iter()
+            .map(|query| query.recipient.as_str().to_string())
+            .collect();
+        let expected: Vec<String> = online.then(|| id("met-7")).into_iter().collect();
+        assert_eq!(asked, expected, "online: {online}");
+    }
 }
 
 /// A carrier that never answers fills the record of queries awaiting a
