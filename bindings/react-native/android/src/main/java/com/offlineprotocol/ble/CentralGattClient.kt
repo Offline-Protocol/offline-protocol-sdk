@@ -251,6 +251,8 @@ internal class CentralGattClient(
          *  is best effort: the link goes ready when the write completes,
          *  fails, or this runs out. */
         private const val HELLO_WATCHDOG_MS = 3_000L
+        /** Between two tries of a hello the stack refused as busy. */
+        private const val HELLO_RETRY_MS = 100L
         /** Hard deadline for a `requestMtu` → `onMtuChanged` round-trip,
          *  in milliseconds. Some Android BLE stacks are known to accept
          *  `requestMtu` (returning true) and then never deliver the
@@ -301,9 +303,9 @@ internal class CentralGattClient(
     // so the hello is written only where it fits in one write.
     private val negotiatedPayload = ConcurrentHashMap<String, Int>()
 
-    // Hello writes awaiting their callback, keyed by address, holding the
-    // link the write went out on and the watchdog that goes ready without the
-    // callback. Keyed to the link as well as the address: a link that closes
+    // Hello writes awaiting their callback or their next try, keyed by address,
+    // holding the link and the watchdog that goes ready without the callback,
+    // or the retry. Keyed to the link as well as the address: a link that closes
     // mid-hello and a new one at the same address within the watchdog window
     // must not share an entry, or the old watchdog marks the new link ready
     // mid-handshake and a late callback from the old link does the same.
@@ -1870,11 +1872,20 @@ internal class CentralGattClient(
      *
      * Best effort, never a reason to drop a link: a peer without the
      * characteristic, a link whose MTU cannot carry the value in one write,
-     * an identity not yet primed, a refused write and a missing callback all
-     * go ready as before. Written with response, because a write without one
-     * often reports no completion on Android. BLE-thread only.
+     * an identity not yet primed, a write refused for [HELLO_WATCHDOG_MS] and a
+     * missing callback all go ready as before. Written with response, because a
+     * write without one often reports no completion on Android. BLE-thread only.
+     *
+     * A refused write is tried again until then. Android lets one app at a time
+     * write to a device, so with another SDK app greeting the same phone it
+     * refuses ours as busy. Given up at once, the peer heard only the other
+     * app, did not know ours was there, and took 18 to 49 seconds to find it
+     * (two phones, 2027-01-01).
      */
-    private fun sendHelloThenMarkReady(gatt: BluetoothGatt) {
+    private fun sendHelloThenMarkReady(
+        gatt: BluetoothGatt,
+        giveUpAt: Long = SystemClock.elapsedRealtime() + HELLO_WATCHDOG_MS,
+    ) {
         val address = gatt.device.address
         val hello = helloCharUuid?.let { handshakeService(gatt)?.getCharacteristic(it) }
         val bytes = if (hello != null) host.helloBytes() else null
@@ -1883,6 +1894,7 @@ internal class CentralGattClient(
             markLinkReady(address)
             return
         }
+        var permitted = true
         val started = try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 gatt.writeCharacteristic(
@@ -1900,10 +1912,25 @@ internal class CentralGattClient(
             }
         } catch (e: SecurityException) {
             Log.w(TAG, "Permission denied writing hello to $address", e)
+            permitted = false
             false
         }
         if (!started) {
-            markLinkReady(address)
+            if (!permitted || SystemClock.elapsedRealtime() + HELLO_RETRY_MS > giveUpAt) {
+                diagnosticEmitter("warning", "BLE hello not sent", mapOf("address" to address))
+                markLinkReady(address)
+                return
+            }
+            val retry = object : Runnable {
+                override fun run() {
+                    // Only for this link, as for the watchdog below.
+                    val entry = helloInFlight[address] ?: return
+                    if (entry.second !== this || !helloInFlight.remove(address, entry)) return
+                    if (!host.isShuttingDown()) sendHelloThenMarkReady(gatt, giveUpAt)
+                }
+            }
+            helloInFlight[address] = gatt to retry
+            bleHandler.postDelayed(retry, HELLO_RETRY_MS)
             return
         }
         val watchdog = object : Runnable {

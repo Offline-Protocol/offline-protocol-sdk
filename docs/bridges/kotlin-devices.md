@@ -63,8 +63,10 @@ never deliver, and a healthy connect must never trigger it.
    to it, not settle on the other. Both ways round.
 9. **The link drops with nothing restarting, beside another SDK app.** Both open
    on the peer's phone. Switch that phone's Bluetooth off for 8 seconds and on
-   again, or walk out of range and back, five times. The peer must come back,
-   and the other app's must not be reported in between.
+   again, five times. The peer must come back within 20 seconds. The other
+   app's may be reported in between: the phone returns under a new address, so
+   nothing says who it is until it says hello. The same holds on the iPhone
+   when the phones walk out of range, which it reports as a loss at once.
 
 For 1 and 5, watch the iPhone log for "Service instance vanished", which must
 be followed by a reconnect, and for "Message characteristic not found", which

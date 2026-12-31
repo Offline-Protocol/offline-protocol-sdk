@@ -3932,7 +3932,9 @@ extension BleManager: CBCentralManagerDelegate {
 
             // Until the redial, nobody else's hello takes the identifier: the
             // link's proof ended with it, and with another SDK app on that
-            // phone the peer would be reported lost for a moment's signal.
+            // phone the peer would be reported lost for a moment's signal. Not
+            // so after a connection timeout, above: that peer is reported lost
+            // at once and unmapped, so there is nobody to hold it for.
             if askedAfter[peripheral.identifier] == nil {
                 askAfterKnownPeer(peripheral.identifier, holdDial: false)
             }

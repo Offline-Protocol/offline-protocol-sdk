@@ -36,6 +36,10 @@ Questions about a release, or about upgrading to one? Ask in the
   apps, a link that had settled on another app moves to yours when it is there,
   and `neighbor_lost` for the other app's peer then means that this phone no
   longer reaches it directly, not that its app has stopped.
+- **Bluetooth: an Android phone running two SDK apps introduces both.** Android
+  lets one app at a time write to a device. When the two reached the same phone
+  together, one was refused and never said who it was, and the other phone
+  could take most of a minute to find it. It now tries again.
 
 ## [0.36.0] — 2026-12-24
 
