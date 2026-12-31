@@ -452,6 +452,9 @@ internal class CentralGattClient(
         servicesChanged.remove(address)
         linkReady.remove(address)
         endRehandshake(address)
+        // The last handshake's proof is not this one's: a hello refused before
+        // the identity is read again is answered by that read.
+        host.connections.forgetProof(address)
         // With several instances the choice looks for the peer this link has.
         askAfterKnownPeer(address, holdDial = false)
         val deadline = Runnable {
@@ -1887,6 +1890,9 @@ internal class CentralGattClient(
         giveUpAt: Long = SystemClock.elapsedRealtime() + HELLO_WATCHDOG_MS,
     ) {
         val address = gatt.device.address
+        // Closed since this was posted, or since the last try: going ready
+        // would mark whichever link has the address now, mid-handshake.
+        if (host.connections.getGatt(address) !== gatt) return
         val hello = helloCharUuid?.let { handshakeService(gatt)?.getCharacteristic(it) }
         val bytes = if (hello != null) host.helloBytes() else null
         val fits = bytes != null && bytes.size <= (negotiatedPayload[address] ?: 0)

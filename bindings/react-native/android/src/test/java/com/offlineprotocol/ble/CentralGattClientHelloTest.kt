@@ -199,6 +199,26 @@ class CentralGattClientHelloTest {
         assertEquals(0, host.drains)
     }
 
+    /** The disconnect is handled on a binder thread, before the posted hello
+     *  runs. Its tries then ended by marking the next link ready. */
+    @Test
+    fun `a hello whose link closed before it was written leaves the next link alone`() {
+        val first = link(withHello = true)
+        client.callback.onServicesDiscovered(first.gatt, BluetoothGatt.GATT_SUCCESS)
+        client.callback.onMtuChanged(first.gatt, 247, BluetoothGatt.GATT_SUCCESS)
+        idle()
+        first.shadow.writeResult = BluetoothStatusCodes.ERROR_GATT_WRITE_REQUEST_BUSY
+        val cccd = BluetoothGattDescriptor(PeripheralGattServer.CCCD_UUID, BluetoothGattDescriptor.PERMISSION_WRITE)
+        client.callback.onDescriptorWrite(first.gatt, cccd, BluetoothGatt.GATT_SUCCESS)
+        client.callback.onConnectionStateChange(first.gatt, 19, android.bluetooth.BluetoothProfile.STATE_DISCONNECTED)
+        idle()
+
+        link(withHello = true)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(4))
+        assertEquals(emptyList<UUID>(), first.shadow.writes.map { it.first })
+        assertEquals("it has not even found its services", false, client.isLinkReady(address))
+    }
+
     @Test
     fun `a link reopened at the same address keeps its own hello`() {
         // Link one sends its hello and closes before the callback. Link two

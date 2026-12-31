@@ -481,6 +481,24 @@ class ServiceChangedTest {
         assertEquals(asked + 1, host.adapterAsked)
     }
 
+    /** The first handshake's proof does not say the second is past its read. */
+    @Test
+    fun `a hello refused before a second handshake reads the identity costs no third`() {
+        readyLink()
+        host.connections.markProved(address, SystemClock.elapsedRealtime())
+        // The hello comes later: a proof as new as the hello answers it.
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+        client.callback.onServiceChanged(gatt)
+        idle()
+        discovered()
+        client.readIdentityAgain(address)
+        idle()
+        host.connections.markProved(address, SystemClock.elapsedRealtime())
+        subscribed()
+        assertTrue(client.isLinkReady(address))
+        assertEquals(1, shadow.discoveries)
+    }
+
     /** The read fails because the link dropped, and is handled after it. */
     @Test
     fun `a failure handled after the disconnect does not end the asking`() {
