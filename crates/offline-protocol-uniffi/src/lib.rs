@@ -4394,7 +4394,7 @@ impl OfflineProtocol {
             .map_err(ProtocolError::from)
     }
 
-    /// Broadcasts a service discovery query. Returns a query_id.
+    /// Sends a service discovery query, once, to the peers in reach. Returns a query_id.
     pub(crate) fn svc_discover_services(
         &self,
         service_id: Option<String>,
@@ -8951,7 +8951,7 @@ impl MeshServices {
         self.protocol.svc_unregister_service(service_id)
     }
 
-    /// Broadcasts a service discovery query. Returns a query_id.
+    /// Sends a service discovery query, once, to the peers in reach. Returns a query_id.
     pub fn discover_services(&self, service_id: Option<String>) -> Result<String, ProtocolError> {
         self.protocol.svc_discover_services(service_id)
     }

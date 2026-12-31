@@ -25,6 +25,7 @@ mod realtime;
 mod receive;
 mod security;
 mod send;
+mod service_discovery;
 mod service_seal;
 mod service_subscriptions;
 mod session;
@@ -339,12 +340,18 @@ pub struct OfflineProtocol {
     pub(crate) key_package_sent_to: HashMap<String, (Instant, u32)>,
 
     /// All discovered/connected peers, tracked independently of encryption.
-    /// Used by service discovery to know who to broadcast queries to.
+    /// Used by service discovery to know who else to ask besides linked peers.
     /// Values are last-seen instants: refreshed on every discovery signal,
     /// swept by [`Self::prune_stale_known_peers`] after `KNOWN_PEER_TTL_SECS`,
     /// and used to pick the least-recently-seen victim when an insert hits
     /// `MAX_KNOWN_PEERS`.
     known_peers: HashMap<String, Instant>,
+
+    /// Discovery queries sent to peers with no link here, by message id, with
+    /// the peer and the time: a relay's "not reachable" names only the id, and
+    /// a query has no outbox entry to look it up in. Bounded, and pruned on
+    /// the tick (`Self::prune_awaited_query_verdicts`).
+    awaited_query_verdicts: HashMap<MessageId, (String, Instant)>,
 
     /// Sessions confirmed established (received Welcome or successful decrypt).
     /// Only encrypt messages when the session is confirmed to avoid race conditions.
@@ -1412,6 +1419,7 @@ impl OfflineProtocol {
             pending_key_packages: HashMap::new(),
             key_package_sent_to: HashMap::new(),
             known_peers: HashMap::new(),
+            awaited_query_verdicts: HashMap::new(),
             confirmed_sessions: std::collections::HashSet::new(),
             encryption_capable_peers: std::collections::HashSet::new(),
             peer_compact_envelope: std::collections::HashSet::new(),
@@ -2836,6 +2844,7 @@ impl OfflineProtocol {
     fn flush_outbox_for_peer_via(&mut self, peer_id: &str, unpark_via: Option<TransportType>) {
         // A peer can appear long after the last tick (a suspended app).
         self.expire_due_messages();
+        self.drop_stale_discovery_answers(chrono::Utc::now());
         // Probe ACKs first: with a live park counter, the peer's DMs may be
         // mid-probe — awaiting a probe ACK that may never arrive (never, over
         // a mesh carrier) — and the awaiting-ACK filter below would skip
@@ -2926,6 +2935,7 @@ impl OfflineProtocol {
     pub fn flush_outbox_all(&mut self) {
         // `start()` comes here before the first tick.
         self.expire_due_messages();
+        self.drop_stale_discovery_answers(chrono::Utc::now());
         // Acknowledgements we owe first: they are what stop peers re-sending
         // to us, and they have no outbox entry for the walk below to find.
         self.flush_unrouted_acks();
@@ -4048,6 +4058,7 @@ impl OfflineProtocol {
 
         // First, so nothing below sends a message whose time has passed.
         self.expire_due_messages();
+        self.drop_stale_discovery_answers(chrono::Utc::now());
 
         // Transmit forwards whose hold has elapsed. Runs early and before the
         // retry ladders: other people's traffic is time-sensitive in a way our

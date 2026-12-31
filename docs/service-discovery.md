@@ -9,7 +9,7 @@ Service discovery turns an Offline Protocol mesh into a decentralized service ma
 The system has three phases:
 
 1. **Registration**: a node declares what services it offers locally.
-2. **Discovery**: a node broadcasts a query that gossips through the mesh; a provider answers the peer it heard the query from, and each hop forwards the answer toward the originator.
+2. **Discovery**: a node sends a query to the peers in reach, and it gossips through the mesh; a provider answers the peer it heard the query from, and each hop forwards the answer toward the originator.
 3. **Request/Response**: the consumer sends a typed request to a chosen provider and receives a response.
 
 On a LAN there is a fourth path beside the mesh: a node can publish its registrations as DNS-SD instances and read its neighbours', under the [DNS-SD mapping](spec/dns-sd-mapping.md). A LAN import is unsigned and arrives as a `service_discovered` event with `source: "lan"`; the Python binding ships the bridge (`dnssd_bridge.py`).
@@ -58,11 +58,17 @@ The `capabilities` map lets providers advertise what they support **before** any
 
 Discovery queries propagate through the mesh using **gossip flooding**:
 
-1. The originator sends the query to at most 20 of its known peers.
+1. The originator sends the query to at most 20 of the known peers a carrier reaches now: the ones it holds a link to first, then ones an online relay may reach. A peer the relay says it cannot reach is not asked through it again while that answer stands (10 minutes, or 5 from the latest presence answer that says "offline"), or until it is heard from or a presence answer says it is back.
 2. Each receiving node checks its local service registry for matches and answers the peer it heard the query from, never the `originator` the payload names: a spoofed originator field would otherwise make every provider leak its service list to an arbitrary peer. A node that receives an answer it did not originate forwards it as a unicast toward the originator and emits no event; only the originator emits `ServiceDiscovered`.
-3. Each receiving node forwards the query to at most 5 of its other known peers (excluding the sender and originator), chosen deterministically from the query id.
+3. Each receiving node forwards the query to at most 5 of its other known peers in reach, linked ones first (excluding the sender and originator). Among more links than that the choice follows from the query id; the places a relay's peers fill are drawn at random.
 4. A **deduplication window** (60 seconds, at most 10,000 remembered ids) prevents query storms: each node tracks query IDs it has already processed.
-5. A **max-hops limit** (default 10) prevents unbounded propagation: each forward decrements the remaining hop counter.
+5. A **max-hops limit** (default 10) prevents unbounded propagation: each forward takes itself, and any device that carried the frame to it, off the remaining hop counter.
+
+**A query is sent once.** Nobody acknowledges it, and neither the originator nor a forwarder stores or resends it, so a lost query is recovered by asking again. Asking on a timer is safe: nothing accumulates for peers who have left. It still costs one frame per neighbour per round, and each neighbour passes it on, so ask when you need an answer (a neighbour appeared, the user pulled to refresh) or every 30 to 60 seconds, not every second. A query asked with nobody in reach goes to nobody, and is not sent later. One sent through a relay expires after 2 minutes, so a relay that keeps it for an absent peer does not have it answered when they return (releases before 0.36.0 ignore the expiry, and a device whose clock runs more than 2 minutes ahead drops every query it gets that way).
+
+**An answer is acknowledged and resent for 60 seconds**, the time its query is remembered. A provider answers a query id once, so nothing else would repeat a lost answer. After that it is dropped, with no event, and the asker, like each device an answer comes back through, ignores one to a question not asked in the last 60 seconds, wherever it was kept: an answer that arrives long after the question names a provider that may no longer be there.
+
+Before this, a query was stored, acknowledged and resent like a message, to every peer met in the last half hour. An app that asked every 8 seconds with some of them gone filled the Bluetooth link between two phones with old queries, and a message waited 3 min 40 s behind them.
 
 ```
     A ──── B ──── D
@@ -79,11 +85,11 @@ A calls discover_services():
   E checks local services, responds if match (no more peers to forward to)
 ```
 
-Discovery responses include a `hop_count` field derived from the message's actual hop count, so consumers can reason about **proximity** to the provider. A hop count of 0 means the provider is a direct neighbor.
+Discovery responses include a `hop_count` field, the number of devices the query crossed on its way to the provider, so consumers can reason about **proximity** to the provider. A hop count of 0 means the provider is a direct neighbor. The provider works it out, and one on 0.36.0 or earlier counts only the last leg: past a device that passed the query on it still reports 0.
 
 ### Peer Tracking
 
-Service discovery broadcasts to **known peers**, not just those with established MLS encryption sessions. Peers are tracked independently of encryption state: any peer the engine learns of through `on_neighbor_discovered()` or as the sender of a message is eligible for service discovery messages, until it has not been seen for the known-peer lifetime. This means service discovery works even when encryption is disabled or before key exchange completes.
+Service discovery asks **known peers**, not just those with established MLS encryption sessions. Peers are tracked independently of encryption state: any peer the engine learns of through `on_neighbor_discovered()` or as the sender of a message is eligible for a query while a carrier can reach it, until it has not been seen for the known-peer lifetime. This means service discovery works even when encryption is disabled or before key exchange completes.
 
 ### Encryption Interaction
 
@@ -91,7 +97,7 @@ Service frames are internal control messages, not user content, so they are **ex
 
 - **Discovery** (`discover_services` and its answers) is always **signed plaintext** (Ed25519 control-message signing, not MLS). Every hop reads it to match the service and forward the query, and there is no single recipient whose session could seal it. Do not put anything sensitive in a service descriptor.
 - **Requests and responses** are **sealed inside the recipient's 1:1 MLS session** when `encryption.encryptServiceMessages` is on (the default), the recipient runs a release that advertises support, and the session with the recipient is confirmed. The provider's `service_request_received.sender` is then the MLS-authenticated requester.
-- Otherwise a request or response leaves as **signed plaintext**. That covers a peer on an older release, the switch off on either side, and any request sent before the session confirms, which includes **the first request to a provider this device has never met**. The attempt to seal that first request is what starts the session, so the next one is sealed.
+- Otherwise a request or response leaves as **signed plaintext**. That covers a peer on an older release, the switch off on either side, and any request sent before the session confirms, which includes **the first request to a provider this device has never met**. That first request is what starts the session, so the next one is sealed. This holds for a provider past a relay too: the request sends it our key package over the mesh (when a relay is up, as soon as the relay says it cannot reach the provider; the provider's own relay has to say the same about you, which can add about 15 seconds before the session is up), and a repeated request sends the package again only after the wait a waiting message would keep.
 - Once a peer has sent this device a sealed request or response, its bodies stay sealed even if a later (or replayed) key package stops advertising support. That proof is durable.
 - If sealing fails on a confirmed session, `send_service_request` and `respond_to_service_request` return the error. The body is never sent in plaintext instead.
 
@@ -132,7 +138,7 @@ let query_id: String = protocol.discover_services(None)?;
 let query_id: String = protocol.discover_services(Some("weather.v1"))?;
 ```
 
-This broadcasts the query to all known peers. Responses arrive **asynchronously** as `ServiceDiscovered` events — there is no synchronous return of results.
+This sends the query, once, to the known peers in reach, and they pass it on. Responses arrive **asynchronously** as `ServiceDiscovered` events: there is no synchronous return of results.
 
 The returned `query_id` (UUID) can be used to correlate responses back to a specific discovery query. Multiple providers may respond to the same query.
 
@@ -182,7 +188,7 @@ Emitted when a provider responds to a discovery query you sent.
 | `version` | `String` | The service version |
 | `provider_peer_id` | `String` | Peer ID of the node offering this service |
 | `capabilities` | `HashMap<String, String>` | Service capabilities metadata |
-| `hop_count` | `u8` | Number of hops from the provider (0 = direct neighbor) |
+| `hop_count` | `u8` | Devices between you and the provider (0 = direct neighbor) |
 
 ```json
 {
@@ -344,7 +350,7 @@ Service messages use internal control-message prefixes to distinguish them from 
 
 | Prefix | Message Type | Direction |
 |--------|-------------|-----------|
-| `__SVC_DISC_Q__` | Discovery query | Broadcast + gossip forwarded |
+| `__SVC_DISC_Q__` | Discovery query | Sent once to peers in reach + gossip forwarded |
 | `__SVC_DISC_R__` | Discovery response | To the peer the query came from; each hop forwards it toward the originator |
 | `__SVC_REQ__` | Service request | Direct to provider |
 | `__SVC_RESP__` | Service response | Direct to requester |
@@ -364,9 +370,11 @@ Service messages use internal control-message prefixes to distinguish them from 
 |-----------|-------|-------------|
 | Dedup TTL | 60 seconds | How long a query ID is remembered to prevent re-processing |
 | Dedup entries | 10,000 | Remembered query ids; the oldest is evicted first |
+| Query sends | 1 | A query is never stored, acknowledged or resent |
+| Answer lifetime | 60 seconds | How long an unacknowledged answer is resent before it is dropped |
 | Max hops | 10 | Maximum gossip forwarding depth for discovery queries |
-| Initial broadcast | 20 peers | How many known peers the originator sends a query to |
-| Gossip fanout | 5 peers | How many known peers each hop forwards a query to, chosen deterministically from the query id |
+| Initial fan-out | 20 peers | How many known peers the originator sends a query to |
+| Gossip fanout | 5 peers | How many known peers each hop forwards a query to, linked ones first |
 | Service payload | 128 KiB | A control frame over this is dropped unparsed |
 | Request or response body | 64 KiB | Refused on send, dropped on receipt |
 | Method name | 256 bytes | Refused on send, dropped on receipt |
@@ -379,8 +387,8 @@ These values are compile-time constants in `crates/offline-protocol-services/src
 
 Service discovery is built on top of existing protocol infrastructure:
 
-- **Transport**: All service messages route through the DORS multi-transport selector (BLE, WiFi Direct, Internet, Reticulum). The best available transport is chosen automatically.
-- **Reliability**: ACK/retry mechanisms from the reliability layer are automatically applied to request/response messages.
+- **Transport**: All service messages route through the DORS multi-transport selector (BLE, WiFi Direct, Internet, Reticulum). The best available transport is chosen automatically. A discovery query is the exception: it goes over a direct link, or else over the first of Internet, Reticulum and Nostr that is up and has not refused its recipient, whatever `prefer_online` says, because only a carrier that says no can send the next round elsewhere.
+- **Reliability**: ACK/retry mechanisms from the reliability layer are automatically applied to request/response messages, and for 60 seconds to discovery answers. A discovery query is sent once.
 - **Encryption**: Discovery is signed plaintext. Requests and responses are sealed in the 1:1 MLS session toward peers that advertise support once the session is confirmed, and signed plaintext otherwise; see [Encryption Interaction](#encryption-interaction). All are exempt from `require_encryption`.
 - **Routing**: Discovery queries use the existing gossip and message forwarding infrastructure with the same deduplication and hop-counting as other mesh messages.
 - **Events**: Integrated with the existing `EventCallback` system — no separate event subscription needed.

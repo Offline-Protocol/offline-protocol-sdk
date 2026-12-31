@@ -160,8 +160,9 @@ class Services:
     # -- the calls that carry no state -----------------------------------------
 
     def discover(self, service_id: str | None = None) -> str:
-        """Broadcast a discovery query; returns the query id the
-        ``service_discovered`` events will carry."""
+        """Send a discovery query, once, to the peers in reach; returns the
+        query id the ``service_discovered`` events will carry. Ask again to
+        recover a lost one."""
         return str(self._mesh.discover_services(service_id))
 
     def request(self, provider: str, service_id: str, method: str, body: str) -> str:

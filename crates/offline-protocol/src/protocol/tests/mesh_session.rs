@@ -23,18 +23,18 @@ use crate::protocol::{OfflineProtocol, TestProtocolStateStorage};
 use crate::test_identity::id;
 use crate::{Event, ProtocolConfig};
 
-struct Node {
-    protocol: OfflineProtocol,
+pub(super) struct Node {
+    pub(super) protocol: OfflineProtocol,
     transport: MockTransport,
     /// An internet carrier that accepts every frame and delivers none: a
     /// relay the peer at the other end of the line is not on.
     internet: Option<MockTransport>,
-    address: String,
-    events: Arc<Mutex<Vec<Event>>>,
+    pub(super) address: String,
+    pub(super) events: Arc<Mutex<Vec<Event>>>,
     inbox: Vec<String>,
 }
 
-fn strict_config(label: &str) -> ProtocolConfig {
+pub(super) fn strict_config(label: &str) -> ProtocolConfig {
     let mut config = create_test_config_for_user(label);
     config.encryption.enabled = true;
     config.encryption.require_encryption = true;
@@ -111,8 +111,8 @@ impl Node {
 }
 
 /// alice and carol, each in range of bob only.
-struct Line {
-    nodes: Vec<Node>,
+pub(super) struct Line {
+    pub(super) nodes: Vec<Node>,
     /// Every frame that crossed a link, as `(from, to, frame)`.
     carried: Vec<(usize, usize, Message)>,
     /// A one-way link that is down: frames put on it are lost.
@@ -124,18 +124,18 @@ struct Line {
     held: Vec<(usize, String, Message)>,
 }
 
-const ALICE: usize = 0;
-const BOB: usize = 1;
-const CAROL: usize = 2;
+pub(super) const ALICE: usize = 0;
+pub(super) const BOB: usize = 1;
+pub(super) const CAROL: usize = 2;
 
 impl Line {
-    fn new(bob: ProtocolConfig) -> Self {
+    pub(super) fn new(bob: ProtocolConfig) -> Self {
         Self::with_relay_on_the_ends(bob, false)
     }
 
     /// The line, with alice and carol also online on a relay that has told
     /// each of them it cannot reach the other.
-    fn with_relay_on_the_ends(bob: ProtocolConfig, relay: bool) -> Self {
+    pub(super) fn with_relay_on_the_ends(bob: ProtocolConfig, relay: bool) -> Self {
         let mut line = Self {
             nodes: vec![
                 Node::new("alice", strict_config("alice"), relay),
@@ -235,7 +235,30 @@ impl Line {
         moved
     }
 
-    fn run(&mut self, rounds: usize) {
+    /// The relay answers every frame `node` gave it with `verdict`.
+    pub(super) fn relay_answers_everything(&mut self, node: usize, verdict: &str) {
+        let node = &mut self.nodes[node];
+        let relay = node.internet.as_ref().expect("the node is online");
+        let refused = relay.sent_messages();
+        relay.clear_sent_messages();
+        for frame in &refused {
+            node.protocol
+                .on_transport_send_failed_via(
+                    &frame.id.as_str(),
+                    Some(verdict.to_string()),
+                    Some(TransportType::Internet),
+                )
+                .expect("a verdict");
+        }
+    }
+
+    /// Every verdict `node` holds lapses, as one does ten minutes after it was
+    /// given.
+    pub(super) fn verdicts_lapse(&mut self, node: usize) {
+        self.nodes[node].protocol.reachability = Default::default();
+    }
+
+    pub(super) fn run(&mut self, rounds: usize) {
         for _ in 0..rounds {
             self.step();
         }

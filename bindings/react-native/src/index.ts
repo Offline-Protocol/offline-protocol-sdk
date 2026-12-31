@@ -5629,8 +5629,15 @@ export class MeshServices {
   }
 
   /**
-   * Broadcasts a service discovery query to the mesh.
+   * Sends a service discovery query to the neighbors in reach, which pass it
+   * on through the mesh.
    * Responses arrive asynchronously as `service_discovered` events.
+   *
+   * A query is sent once and never stored, so asking again is how to recover
+   * a lost one. With nobody in reach it goes to nobody: ask when
+   * `neighbor_discovered` fires rather than only at startup. Asking on a
+   * timer leaves nothing queued, but every round crosses the mesh, so every
+   * 30 to 60 seconds is often enough.
    *
    * @param serviceId - Optional service ID to filter by (null discovers all)
    * @returns Query ID for correlating responses

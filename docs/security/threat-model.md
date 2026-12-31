@@ -467,9 +467,9 @@ requester. A body still travels as signed plaintext:
 - toward a peer on a release from before this capability, or with the switch
   off,
 - toward a capable peer before the session confirms, which includes **the
-  first request to a provider this device has never met**: the attempt to
-  seal it is what starts the session, and the request goes out signed rather
-  than being held or dropped,
+  first request to a provider this device has never met**: that request is
+  what starts the session, past a relay as beside a neighbour, and it goes
+  out signed rather than being held or dropped,
 - toward a peer that has **never sent us a sealed service frame**, after an
   attacker strips `svc_versions` from its key package in transit or replays
   an older signed package from before it upgraded, until a genuine package or

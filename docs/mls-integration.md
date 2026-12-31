@@ -147,7 +147,7 @@ Queued encrypted messages received before session readiness use bounded storage 
 When auto-encryption is enabled:
 
 1. **On peer discovery**: Key packages are automatically exchanged via BLE/WiFi Direct
-   (a peer no carrier reaches directly, such as one two hops away that is never discovered, is sent this device's key package through mesh neighbors while a message waits for it, and its Welcome comes back the same way; see [Starting a session across the mesh](mesh.md#starting-a-session-across-the-mesh))
+   (a peer no carrier reaches directly, such as one two hops away that is never discovered, is sent this device's key package through mesh neighbors while a message waits for it or when a service request is sent to it, and its Welcome comes back the same way; see [Starting a session across the mesh](mesh.md#starting-a-session-across-the-mesh))
 2. **On first message**: If no session exists but we have the recipient's key package, a session is created and a Welcome message is sent automatically
 3. **On send**: Messages are encrypted before transmission
 4. **On receive**: 

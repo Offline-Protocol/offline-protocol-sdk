@@ -122,6 +122,17 @@ online device. A neighbour taking it counts as sending it, so the peer is
 recorded and the re-push ladder above takes over from there; a push no
 neighbour took is tried on the next tick.
 
+**A service request to such a peer pushes too, from the send itself.** A
+request does not wait for the session: it leaves signed, so no queued message
+stands behind it and the tick never sees it. Without the push, an application
+that only sent requests never got a session with a provider past a relay, and
+every one of its requests stayed readable there. A relay that is up counts as
+reaching the peer until it says otherwise, and it says so after the request has
+left, so its verdict on a request pushes as well. It takes the same function
+and so the same conditions and the same ladder, whatever the number of
+requests. It is not made when the request is sealed, when
+`encrypt_service_messages` is off, or when the peer's package is already here.
+
 The recipient's side has three rules of its own:
 
 - **The Welcome is handed to neighbours when no carrier is known to reach the

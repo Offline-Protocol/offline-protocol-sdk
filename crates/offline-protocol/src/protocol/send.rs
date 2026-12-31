@@ -3834,7 +3834,9 @@ impl OfflineProtocol {
         // nothing, and keeping it would only grow the map.
         self.custody_receipts.remove(message_id);
         if let Some(entry) = self.outbox.remove(message_id) {
-            if !Self::is_confirmation_probe(&entry.message) {
+            if !Self::is_confirmation_probe(&entry.message)
+                && !Self::is_discovery_frame(&entry.message)
+            {
                 self.clear_outbox_entry_from_storage(message_id);
             }
             return Some(entry);
@@ -5487,7 +5489,9 @@ impl OfflineProtocol {
             None => match self.media_outbox.get(&parsed_id) {
                 Some(entry) => (entry, true),
                 None => {
-                    if !self.note_superseded_probe_verdict(&parsed_id, carrier) {
+                    if !self.note_superseded_probe_verdict(&parsed_id, carrier)
+                        && !self.note_discovery_query_verdict(&parsed_id, carrier)
+                    {
                         debug!(
                             message_id = %message_id,
                             "Unreachable verdict for message without outbox entry, dropping"
@@ -5525,6 +5529,14 @@ impl OfflineProtocol {
         // to happen here instead. Cloned while the entry is still borrowed;
         // only on a verdict, so not a per-chunk cost.
         let media_frame = is_media.then(|| entry.message.clone());
+        // A request asked for its session as it left, but while the relay was
+        // thought to reach the peer nothing was pushed over the mesh. This is
+        // the first moment it is known that the mesh is the only way.
+        let request = entry
+            .message
+            .content
+            .starts_with(offline_protocol_services::SVC_REQUEST)
+            .then(|| entry.message.content.clone());
         let file_id = self
             .outbound_media_chunks
             .get(&parsed_id)
@@ -5535,6 +5547,9 @@ impl OfflineProtocol {
         // targets (e.g. an ordinary DM to a confirmed peer). Done here, after
         // the `entry` borrow of `self.outbox` has ended.
         self.note_confirmation_probe_unreachable(&recipient);
+        if let Some(content) = request {
+            self.start_session_for_request(&recipient, &content);
+        }
         if relay_pushed {
             debug!(
                 message_id = %message_id,
@@ -5648,7 +5663,9 @@ impl OfflineProtocol {
             return;
         };
         if !self.is_parkable_plain_dm(&parsed_id) {
-            self.note_superseded_probe_verdict(&parsed_id, carrier);
+            if !self.note_superseded_probe_verdict(&parsed_id, carrier) {
+                self.note_discovery_query_verdict(&parsed_id, carrier);
+            }
             return;
         }
         let Some(entry) = self.outbox.get_mut(&parsed_id) else {
@@ -5656,6 +5673,12 @@ impl OfflineProtocol {
         };
         let recipient = entry.message.recipient.as_str().to_string();
         let attempt_count = entry.attempt_count;
+        // As in `handle_recipient_unreachable_for_message`.
+        let request = entry
+            .message
+            .content
+            .starts_with(offline_protocol_services::SVC_REQUEST)
+            .then(|| entry.message.content.clone());
         let newly_pushed = !entry.relay_pushed;
         entry.relay_pushed = true;
         if newly_pushed {
@@ -5679,6 +5702,9 @@ impl OfflineProtocol {
             );
         }
         self.note_confirmation_probe_unreachable(&recipient);
+        if let Some(content) = request {
+            self.start_session_for_request(&recipient, &content);
+        }
         debug!(
             message_id = %message_id,
             stored = stored,

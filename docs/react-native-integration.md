@@ -28,7 +28,12 @@ npm install @offline-protocol/mesh-sdk
   manual `pod` entry is needed, and device and simulator builds both work (the
   native binary ships as an XCFramework, so CocoaPods picks the matching slice).
   Upgrading from below 0.20.0: delete any manual `pod 'MeshSdk', ...` line first.
-- **Android**: Ensure `minSdkVersion ≥ 24` and Kotlin 1.8+.
+- **Android**: Ensure `minSdkVersion ≥ 24` and Kotlin 1.8+. Set `ndkVersion` in
+  `android/build.gradle` to the one your React Native release was built with
+  (`ndkVersion` in `node_modules/react-native/gradle/libs.versions.toml`;
+  `28.2.13676358` for 0.89). With an older one the app builds and then dies at
+  launch: see [troubleshooting](troubleshooting.md#the-android-app-dies-at-launch-libfbjniso).
+  The SDK itself needs no particular NDK.
 
 See `bindings/react-native/README.md` for existing native projects.
 

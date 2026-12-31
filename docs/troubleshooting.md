@@ -27,6 +27,7 @@ Not on this page, or still stuck after it? Ask in the
 | Extra neighbors while dogfooding another team's app | Relay + shared discovery | Same section |
 | Wi‑Fi Direct group never forms between two phones that each run several SDK apps | Your app holds port 8988 on neither phone, so neither creates a group | [LAN / peer-stream port](#lan--peer-stream-port-android) |
 | No `neighbor_discovered` events | Permissions, range, or not started | [No peers](#no-peers-discovered) |
+| Android app dies at launch, `couldn't find DSO to load: libfbjni.so` | The app's NDK is older than its React Native | [Dies at launch](#the-android-app-dies-at-launch-libfbjniso) |
 
 ---
 
@@ -162,6 +163,32 @@ Details: [changelog 0.32](changelog/0.32.md),
 5. Run `npx mesh-sdk-doctor` for linking and Expo issues.
 6. Still nothing? Post the platform, SDK version and event log in the
    [developer Discord](https://discord.gg/9TQGrxaPJk).
+
+---
+
+## The Android app dies at launch: `libfbjni.so`
+
+The app compiles, then stops at launch with `couldn't find DSO to load:
+libfbjni.so`, and further down `cannot locate symbol
+"__cxa_init_primary_exception"`.
+
+This is React Native and the NDK, not the SDK. An app carries one copy of the
+C++ runtime (`libc++_shared.so`), and it comes from the NDK the app is built
+with. React Native 0.89's own libraries call `__cxa_init_primary_exception`,
+which the runtime in NDK 28.2 has and the one in every NDK 27 does not. The
+SDK's native library does not use that runtime at all.
+
+Set the NDK React Native was built with, in `android/build.gradle`:
+
+```gradle
+ext {
+    ndkVersion = "28.2.13676358" // React Native 0.89
+}
+```
+
+For another release, read `ndkVersion` in
+`node_modules/react-native/gradle/libs.versions.toml`. Then clean the build
+(`cd android && ./gradlew clean`), or the old runtime can stay in it.
 
 ---
 

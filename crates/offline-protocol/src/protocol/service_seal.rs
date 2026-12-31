@@ -47,7 +47,10 @@ impl OfflineProtocol {
         content: String,
         priority: MessagePriority,
     ) -> Result<MessageId> {
+        // Before a key package can leave for a request that will not.
+        self.ensure_running()?;
         if !self.should_seal_service_frame(recipient, &content) {
+            self.start_session_for_request(recipient, &content);
             return self.send_internal_message(recipient, content, priority);
         }
 
@@ -70,6 +73,7 @@ impl OfflineProtocol {
                     recipient = %recipient,
                     "Session with a sealed-service peer not confirmed yet; service frame sent signed"
                 );
+                self.start_session_for_request(recipient, &content);
                 self.send_internal_message(recipient, content, priority)
             }
             Err(err) if self.confirmed_sessions.contains(recipient) => {
@@ -92,6 +96,39 @@ impl OfflineProtocol {
                 );
                 self.send_internal_message(recipient, content, priority)
             }
+        }
+    }
+
+    /// Asks for the session that the next request to `recipient` can be
+    /// sealed in, when this one cannot be.
+    ///
+    /// Invariant: a request starts a session over any path that carries it,
+    /// as a direct message does. A message waits for its session, and the
+    /// reconciliation tick pushes a key package to every peer one waits for.
+    /// A request leaves at once, so nothing waits and the tick never sees it.
+    /// Beside a direct neighbour that costs nothing, because discovery has
+    /// pushed already. A provider past a relay is never discovered, so
+    /// without this neither side ever sent a package, and every request and
+    /// response between them stayed readable to the relay.
+    ///
+    /// Called as the request leaves, and again when a relay reports it could
+    /// not deliver it: until then a relay that is up counts as reaching the
+    /// peer, and nothing is pushed over the mesh to somebody it may reach.
+    ///
+    /// Only for a request, which names a peer the application chose; the
+    /// provider answers the package it is sent. Not for a peer whose package
+    /// is already here: either it advertises sealing, and the attempt to seal
+    /// created the session, or it does not, and a session would seal nothing.
+    /// Repeats wait out the re-push ladder
+    /// ([`Self::rearm_key_package_for_peer`]), so a provider that never
+    /// answers costs one package per rung and not one per request.
+    pub(super) fn start_session_for_request(&mut self, recipient: &str, content: &str) {
+        if content.starts_with(SVC_REQUEST)
+            && self.config.encryption.encrypt_service_messages
+            && self.should_auto_encrypt()
+            && !self.pending_key_packages.contains_key(recipient)
+        {
+            self.rearm_key_package_for_peer(recipient);
         }
     }
 
