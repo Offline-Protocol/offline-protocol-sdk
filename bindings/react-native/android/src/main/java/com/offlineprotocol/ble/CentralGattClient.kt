@@ -370,6 +370,7 @@ internal class CentralGattClient(
         val now = SystemClock.elapsedRealtime()
         host.connections.askAfterKnownPeer(
             address,
+            now = now,
             dialFrom = if (holdDial) now + MIN_RECONNECT_INTERVAL_MS else now,
             waitUntil = now + KNOWN_PEER_WAIT_MS,
         )
@@ -494,13 +495,17 @@ internal class CentralGattClient(
         val linked = host.connections.getGatt(address) != null
         val redial = if (linked) null else host.connections.peerWaitedFor(address, now)?.second
         if (!linked && redial == null) askAfterKnownPeer(address, holdDial = true)
-        val asking = !linked && host.connections.knownPeerFor(address) != null
         val wait = maxOf(interval, if (linked) 0L else redial?.minus(now) ?: MIN_RECONNECT_INTERVAL_MS)
 
         val read = Runnable {
             if (!identityRereads.remove(address) || host.isShuttingDown()) return@Runnable
-            // Answered meanwhile.
-            if (asking && host.connections.knownPeerFor(address) == null) return@Runnable
+            // Answered meanwhile, or nobody is known there any more: the
+            // address was given up, and dialling it would undo that.
+            if (host.connections.isProvedSince(address, now) ||
+                host.connections.deviceIdForAddress(address) == null
+            ) {
+                return@Runnable
+            }
             val ranAt = SystemClock.elapsedRealtime()
             if (linked && host.connections.getGatt(address) == null &&
                 host.connections.peerWaitedFor(address, ranAt) != null
@@ -524,8 +529,12 @@ internal class CentralGattClient(
             if (host.connections.getGatt(address) == null) host.connections.stopAskingAfter(address)
             return
         }
-        servicesChanged.add(address)
-        if (linkReady.contains(address)) handshakeAgain(gatt, "refused_hello")
+        if (linkReady.contains(address)) {
+            handshakeAgain(gatt, "refused_hello")
+        } else if (host.connections.hasProof(address)) {
+            servicesChanged.add(address)
+        }
+        // Otherwise the first handshake is still to read the identity.
     }
 
     /**
@@ -613,6 +622,7 @@ internal class CentralGattClient(
         cancelHelloWatchdog(address, null)
         clearServiceInstanceSelection(address)
         endRehandshake(address)
+        identityRereads.remove(address)
         host.connections.stopAskingAfter(address)
         redialOnDisconnect.remove(address)
     }
@@ -1258,6 +1268,7 @@ internal class CentralGattClient(
         // A new connection chooses its service instance afresh.
         clearServiceInstanceSelection(address)
         endRehandshake(address)
+        host.connections.forgetProof(address)
         try {
             Log.d(TAG, "Starting service discovery for $address")
             val discoveryStarted = gatt.discoverServices()
@@ -1573,6 +1584,7 @@ internal class CentralGattClient(
                     closeGattClient(gatt, "second_handshake_proved_another_peer")
                     return
                 }
+                host.connections.markProved(address, SystemClock.elapsedRealtime())
                 // Before anything below reads the mapping.
                 displaced?.let { releaseDisplacedPeer(address, it, outcome.peerId) }
                 // Not for a second handshake that proves the same peer: this

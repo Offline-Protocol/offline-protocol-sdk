@@ -17179,8 +17179,8 @@ mod tests {
             characteristics.contains(
                 "if !recordServiceInstanceDiscoveryFailure(service, on: peripheral), \
                  serviceInstanceCarriesLink(service, on: peripheral) { \
-                 dropLinkForVanishedServiceInstance(peripheral) }"
-            ),
+                 guard connections.hasAnyDevice(for: peripheral.identifier) else {"
+            ) && characteristics.contains("dropLinkForVanishedServiceInstance(peripheral)"),
             "a failed characteristic discovery outside a selection must drop the link. \
              CoreBluetooth leaves the service listed with no characteristics, and nothing \
              asks for them again"
@@ -17252,6 +17252,14 @@ mod tests {
                 && handshake.contains("askedAfter.removeValue(forKey: peripheral.identifier)"),
             "a connection made to ask after a peer must look for it before our own app, and only \
              that connection: choosing by tag reports lost a peer that never left"
+        );
+        assert!(
+            read_again
+                .contains("if let proved = self.provedAt[identifier], proved >= now { return }")
+                && handshake.contains("markProved(peripheral.identifier)")
+                && hello.matches("markProved(central.identifier)").count() == 2,
+            "only a proof answers a refused hello: a redial that connects and fails ends the \
+             asking with no answer, and the hello is not repeated"
         );
         let again = rn_swift_body(
             &swift,

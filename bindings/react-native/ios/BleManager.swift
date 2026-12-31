@@ -233,11 +233,25 @@ public class BleManager: NSObject, TransportManager {
         guard let peerId = connections.peripheralDeviceId(for: identifier)
             ?? connections.centralDeviceId(for: identifier) else { return }
         let now = Date()
+        // Asked again, the first question's time still bounds the wait.
+        let asked = askedAfter[identifier].flatMap { $0.peerId == peerId && $0.isWaitedFor(at: now) ? $0 : nil }
         askedAfter[identifier] = PeerLinkResolution.KnownPeer(
             peerId: peerId,
             dialFrom: holdDial ? now.addingTimeInterval(MIN_RECONNECT_INTERVAL) : now,
-            waitUntil: now.addingTimeInterval(PeerLinkResolution.KnownPeer.wait)
+            waitUntil: asked?.waitUntil ?? now.addingTimeInterval(PeerLinkResolution.KnownPeer.wait)
         )
+    }
+
+    /// When a handshake or a hello last proved who is at an identifier. That,
+    /// and not the end of the asking, is what answers a question: a redial that
+    /// connects and then fails ends it with no answer. Main only.
+    private var provedAt: [UUID: Date] = [:]
+
+    private func markProved(_ identifier: UUID) {
+        let now = Date()
+        // Read only by a question asked before it, and none waits this long.
+        provedAt = provedAt.filter { now.timeIntervalSince($0.value) < 4 * PeerLinkResolution.KnownPeer.wait }
+        provedAt[identifier] = now
     }
 
     /// Pending loss reports, by peer, for a peer whose last link was a
@@ -997,6 +1011,7 @@ public class BleManager: NSObject, TransportManager {
         identityRereads.removeAll()
         identityReadAgainAt.removeAll()
         askedAfter.removeAll()
+        provedAt.removeAll()
         rehandshaking.removeAll()
         // The mesh counts the same links; without this it stays full.
         meshController.registerAllDisconnected()
@@ -4011,6 +4026,14 @@ extension BleManager: CBPeripheralDelegate {
             // answer that already came.
             if !recordServiceInstanceDiscoveryFailure(service, on: peripheral),
                serviceInstanceCarriesLink(service, on: peripheral) {
+                guard connections.hasAnyDevice(for: peripheral.identifier) else {
+                    // Nobody was ever proved here, so there is nobody to
+                    // redial for, and a connect that succeeds starts the
+                    // retry count over: it would go on without end.
+                    centralManager?.cancelPeripheralConnection(peripheral)
+                    _ = connections.removePeripheral(peripheral.identifier)
+                    return
+                }
                 // Outside a selection nothing asks again: the service stays in
                 // `peripheral.services` with no characteristics, so the link
                 // is up, never handshakes or sends, and is never redialled.
@@ -4268,6 +4291,7 @@ extension BleManager: CBPeripheralDelegate {
         announcedPeripherals.insert(peripheral.identifier)
         rehandshaking.remove(peripheral.identifier)
         askedAfter.removeValue(forKey: peripheral.identifier)
+        markProved(peripheral.identifier)
         print("[BleManager] ✅ Verified peer \(peerId) for peripheral \(peripheral.identifier)")
 
         // `peerId` is the derived address, not the advertised string. They are
@@ -5112,6 +5136,7 @@ extension BleManager: CBPeripheralManagerDelegate {
             readIdentityAgain(on: central.identifier)
             return
         case .known:
+            markProved(central.identifier)
             helloBoundCentrals[central.identifier] = peerId
             return
         case .bind(let displaced):
@@ -5120,6 +5145,7 @@ extension BleManager: CBPeripheralManagerDelegate {
                 releaseDisplacedPeer(displaced, on: central.identifier, provedNow: peerId)
             }
         }
+        markProved(central.identifier)
         helloBoundCentrals[central.identifier] = peerId
         let alreadyAnnounced = !otherLiveLinks(of: peerId, excluding: central.identifier).isEmpty
         print("[BleManager] ✅ Hello from central \(central.identifier) verified as \(peerId)")
@@ -5193,11 +5219,12 @@ extension BleManager: CBPeripheralManagerDelegate {
                 wait = max(wait, MIN_RECONNECT_INTERVAL)
             }
         }
-        let asking = !linked && askedAfter[identifier] != nil
         DispatchQueue.main.asyncAfter(deadline: .now() + wait + 0.1) { [weak self] in
             guard let self = self, self.identityRereads.remove(identifier) != nil, self.state == .running else { return }
-            // Answered meanwhile.
-            if asking, self.askedAfter[identifier] == nil { return }
+            // Answered meanwhile, or nobody is known there any more: the
+            // identifier was given up, and dialling it would undo that.
+            if let proved = self.provedAt[identifier], proved >= now { return }
+            guard self.connections.hasAnyDevice(for: identifier) else { return }
             if linked, self.connections.connectedPeripheral(for: identifier) == nil,
                self.askedAfter[identifier]?.isWaitedFor(at: Date()) == true {
                 // The link was dropped to ask while this waited.

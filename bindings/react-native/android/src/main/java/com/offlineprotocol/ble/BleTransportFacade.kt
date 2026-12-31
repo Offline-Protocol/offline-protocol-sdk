@@ -4795,6 +4795,7 @@ class BleTransportFacade(
             bound == null -> Unit
             bound == peerId -> {
                 connections.markServerLinkProved(address)
+                connections.markProved(address, SystemClock.elapsedRealtime())
                 cancelPeerLostGrace(peerId)
                 return
             }
@@ -4816,6 +4817,7 @@ class BleTransportFacade(
         Log.i(TAG, "Hello from $address verified as $peerId")
         connections.setDeviceIdentifier(address, peerId)
         connections.markServerLinkProved(address)
+        connections.markProved(address, SystemClock.elapsedRealtime())
         cancelPeerLostGrace(peerId)
         val role = connections.consumePendingRole(address) ?: MeshRole.MEMBER
         meshController.registerConnection(peerId, role)

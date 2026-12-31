@@ -59,8 +59,8 @@ never deliver, and a healthy connect must never trigger it.
    Both ways round.
 8. **The linked app restarts beside another SDK app.** Both open on the peer's
    phone, linked to the one with our label. Force-stop and relaunch that one
-   within 3 seconds, ten times. The link must come back to it, not settle on the
-   other. Both ways round.
+   within 3 seconds, ten times, with messages flowing. The link must come back
+   to it, not settle on the other. Both ways round.
 
 For 1 and 5, watch the iPhone log for "Service instance vanished", which must
 be followed by a reconnect, and for "Message characteristic not found", which

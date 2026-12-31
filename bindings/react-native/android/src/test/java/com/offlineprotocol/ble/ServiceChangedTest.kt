@@ -369,7 +369,7 @@ class ServiceChangedTest {
     @Test
     fun `the redial releases a peer that is gone`() {
         host.connections.setDeviceIdentifier(address, "off1old")
-        host.connections.askAfterKnownPeer(address, dialFrom = 0, waitUntil = Long.MAX_VALUE)
+        host.connections.askAfterKnownPeer(address, now = 0, dialFrom = 0, waitUntil = Long.MAX_VALUE)
         shadow.registered += service(deviceId = "off1new")
         host.connections.registerGatt(address, gatt)
         host.connections.markClientEstablished(address)
@@ -402,25 +402,85 @@ class ServiceChangedTest {
     @Test
     fun `an address is held for the peer a redial asks after`() {
         val connections = host.connections
-        connections.askAfterKnownPeer(address, dialFrom = 50, waitUntil = 100)
+        connections.askAfterKnownPeer(address, now = 0, dialFrom = 50, waitUntil = 100)
         assertNull("nobody was there", connections.knownPeerFor(address))
         assertFalse(connections.isDialHeld(address, now = 49))
 
         connections.setDeviceIdentifier(address, "off1old")
-        connections.askAfterKnownPeer(address, dialFrom = 50, waitUntil = 100)
+        connections.askAfterKnownPeer(address, now = 0, dialFrom = 50, waitUntil = 100)
         assertTrue("its app is given time to come back", connections.isDialHeld(address, now = 49))
         assertFalse(connections.isDialHeld(address, now = 50))
         assertEquals("off1old" to 100L, connections.peerWaitedFor(address, now = 99))
+        connections.askAfterKnownPeer(address, now = 60, dialFrom = 60, waitUntil = 160)
+        assertEquals("asked again, the first question's time holds", "off1old" to 100L, connections.peerWaitedFor(address, now = 99))
         assertNull("not for good", connections.peerWaitedFor(address, now = 100))
         assertEquals("the next connection still looks for it first", "off1old", connections.knownPeerFor(address))
         connections.stopAskingAfter(address)
         assertNull(connections.knownPeerFor(address))
 
         // Given up and unmapped, nobody is asked after it any more.
-        connections.askAfterKnownPeer(address, dialFrom = 50, waitUntil = 100)
+        connections.askAfterKnownPeer(address, now = 0, dialFrom = 50, waitUntil = 100)
         connections.removeIdentifiersForAddress(address)
         assertNull(connections.knownPeerFor(address))
         assertFalse(connections.isDialHeld(address, now = 49))
+    }
+
+    /** The redial connects, and its handshake fails. The end of the asking is
+     *  not an answer, and the hello that was refused is not repeated. */
+    @Test
+    fun `a redial that fails after connecting leaves the question open`() {
+        readyLink()
+        host.onAdapterAsked = { host.connections.registerGatt(address, gatt) }
+        client.disconnectToRedial(gatt, holdDial = true)
+        client.callback.onConnectionStateChange(gatt, 0, BluetoothProfile.STATE_DISCONNECTED)
+        idle()
+        client.readIdentityAgain(address)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(6))
+        val asked = host.adapterAsked
+        client.callback.onConnectionStateChange(gatt, 0, BluetoothProfile.STATE_CONNECTED)
+        client.callback.onServicesDiscovered(gatt, BluetoothGatt.GATT_FAILURE)
+        idle()
+        assertNull("closed for good, as a first handshake is", host.connections.getGatt(address))
+
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(12))
+        assertEquals(asked + 1, host.adapterAsked)
+    }
+
+    @Test
+    fun `an answer ends the question`() {
+        host.connections.setDeviceIdentifier(address, "off1old")
+        client.readIdentityAgain(address)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+        host.connections.markProved(address, SystemClock.elapsedRealtime())
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(20))
+        assertEquals(0, host.adapterAsked)
+    }
+
+    /** Evicted to free a slot, an address is not dialled for an old hello. */
+    @Test
+    fun `a peer given up is not dialled for a question still waiting`() {
+        host.connections.setDeviceIdentifier(address, "off1old")
+        client.readIdentityAgain(address)
+        client.forgetLink(address)
+        host.connections.removeIdentifiersForAddress(address)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(20))
+        assertEquals(0, host.adapterAsked)
+    }
+
+    /** The first handshake reads the identity anyway. */
+    @Test
+    fun `a hello refused during the first handshake costs no second one`() {
+        shadow.registered += service(deviceId = "off1old")
+        host.connections.setDeviceIdentifier(address, "off1old")
+        host.connections.registerGatt(address, gatt)
+        client.callback.onConnectionStateChange(gatt, 0, BluetoothProfile.STATE_CONNECTED)
+        idle()
+        client.readIdentityAgain(address)
+        val before = shadow.discoveries
+        handshake()
+        subscribed()
+        assertTrue(client.isLinkReady(address))
+        assertEquals(before, shadow.discoveries)
     }
 
     /** The link was up when the hello asked, and dropped before its turn. */

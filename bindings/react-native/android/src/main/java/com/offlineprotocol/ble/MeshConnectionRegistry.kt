@@ -82,6 +82,7 @@ class MeshConnectionRegistry {
         val deviceId = addressToDevice.remove(address)
         // Nobody is known there any more, so there is nobody to ask after.
         askedAfter.remove(address)
+        provedAt.remove(address)
         if (deviceId != null) {
             // Only if it still points here: a peer that came back from a new
             // address (iOS rotates its random address across a Bluetooth
@@ -282,9 +283,32 @@ class MeshConnectionRegistry {
      * between two runs, and find only the other one. Does nothing for an
      * unmapped address.
      */
-    fun askAfterKnownPeer(address: String, dialFrom: Long, waitUntil: Long) {
-        addressToDevice[address]?.let { askedAfter[address] = KnownPeer(it, dialFrom, waitUntil) }
+    fun askAfterKnownPeer(address: String, now: Long, dialFrom: Long, waitUntil: Long) {
+        val peerId = addressToDevice[address] ?: return
+        // Asked again, the first question's time still bounds the wait.
+        val asked = askedAfter[address]?.takeIf { it.peerId == peerId && now < it.waitUntil }
+        askedAfter[address] = KnownPeer(peerId, dialFrom, asked?.waitUntil ?: waitUntil)
     }
+
+    private val provedAt = ConcurrentHashMap<String, Long>()
+
+    /** A handshake or a hello proved who is at [address]. */
+    fun markProved(address: String, now: Long) {
+        provedAt[address] = now
+    }
+
+    /** A new link to [address] has proved nobody yet. */
+    fun forgetProof(address: String) {
+        provedAt.remove(address)
+    }
+
+    /** Whether somebody has been proved on the link to [address]. */
+    fun hasProof(address: String): Boolean = provedAt.containsKey(address)
+
+    /** Whether [address] proved somebody at or after [since]. That, and not
+     *  the end of the asking, is what answers a question: a redial that
+     *  connects and then fails ends it with no answer. */
+    fun isProvedSince(address: String, since: Long): Boolean = provedAt[address]?.let { it >= since } ?: false
 
     /** Whether [address] is not to be dialled yet at [now]. */
     fun isDialHeld(address: String, now: Long): Boolean =
@@ -350,6 +374,7 @@ class MeshConnectionRegistry {
         establishedClients.clear()
         provedServerLinks.clear()
         askedAfter.clear()
+        provedAt.clear()
         duplicateUntil.clear()
     }
 }
