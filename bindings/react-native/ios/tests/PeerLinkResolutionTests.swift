@@ -54,6 +54,88 @@ final class PeerLinkResolutionTests: XCTestCase {
         )
     }
 
+    /// A peer that started over with a new identity comes back under the
+    /// identifier its old address was kept for. The kept mapping is from a
+    /// link that has ended, so the proof wins and the old peer is let go.
+    func testAHelloReplacesAMappingLeftFromAnEndedLink() {
+        XCTAssertEqual(
+            PeerLinkResolution.resolveHello(peerId: "off1new", mapped: "off1old", provedOnThisLink: false),
+            .bind(displacing: "off1old")
+        )
+    }
+
+    /// Two SDK apps on one phone share its link, and each writes a hello. The
+    /// link carries one peer, so the second never takes it from the first.
+    func testAHelloNeverRebindsALinkThatProvedItsPeer() {
+        XCTAssertEqual(
+            PeerLinkResolution.resolveHello(peerId: "off1second", mapped: "off1first", provedOnThisLink: true),
+            .refuse(bound: "off1first")
+        )
+    }
+
+    /// A peer whose app was killed is reported lost while its mapping stays.
+    /// Its hello has to announce it again, or it stays lost while its messages
+    /// arrive: restart 10 of the 2026-12-28 device run.
+    func testAReturningPeerIsAnnouncedAgain() {
+        XCTAssertEqual(
+            PeerLinkResolution.resolveHello(peerId: peer, mapped: peer, provedOnThisLink: false),
+            .bind(displacing: nil)
+        )
+    }
+
+    /// The link was dropped to ask after its peer. Its proof went with it, and
+    /// another app on that phone says hello before the redial.
+    func testAnIdentifierIsHeldForThePeerARedialAsksAfter() {
+        XCTAssertEqual(
+            PeerLinkResolution.resolveHello(
+                peerId: "off1other", mapped: peer, provedOnThisLink: false, waitedFor: peer
+            ),
+            .refuse(bound: peer)
+        )
+        XCTAssertEqual(
+            PeerLinkResolution.resolveHello(peerId: peer, mapped: peer, provedOnThisLink: false, waitedFor: peer),
+            .bind(displacing: nil),
+            "the peer itself is back"
+        )
+        let now = Date()
+        let known = PeerLinkResolution.KnownPeer(peerId: peer, dialFrom: now, waitUntil: now)
+        XCTAssertTrue(known.isDialHeld(at: now.addingTimeInterval(-1)), "its app is given time to come back")
+        XCTAssertFalse(known.isDialHeld(at: now))
+        XCTAssertTrue(known.isWaitedFor(at: now.addingTimeInterval(-1)))
+        XCTAssertFalse(known.isWaitedFor(at: now), "not for good")
+    }
+
+    /// Our own link is up and its handshake still running. It reads who is
+    /// there, so another app's hello waits. The mapped peer's own hello does
+    /// not: it may have been reported lost, and that handshake can fail.
+    func testAHelloDuringOurOwnHandshakeIsRefusedOnlyForAnotherPeer() {
+        XCTAssertEqual(
+            PeerLinkResolution.resolveHello(
+                peerId: "off1other", mapped: peer, provedOnThisLink: false, ownLinkUp: true
+            ),
+            .refuse(bound: peer)
+        )
+        XCTAssertEqual(
+            PeerLinkResolution.resolveHello(peerId: peer, mapped: peer, provedOnThisLink: false, ownLinkUp: true),
+            .bind(displacing: nil)
+        )
+        XCTAssertEqual(
+            PeerLinkResolution.resolveHello(peerId: peer, mapped: nil, provedOnThisLink: false, ownLinkUp: true),
+            .bind(displacing: nil)
+        )
+    }
+
+    func testAHelloBindsAnUnmappedLinkAndLeavesItsOwnAlone() {
+        XCTAssertEqual(
+            PeerLinkResolution.resolveHello(peerId: peer, mapped: nil, provedOnThisLink: false),
+            .bind(displacing: nil)
+        )
+        XCTAssertEqual(
+            PeerLinkResolution.resolveHello(peerId: peer, mapped: peer, provedOnThisLink: true),
+            .known
+        )
+    }
+
     func testVerifyingOnANewIdentifierRetiresTheDisconnectedOnesOnly() {
         let third = UUID()
         let retired = PeerLinkResolution.superseded(

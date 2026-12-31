@@ -244,7 +244,8 @@ new process writing to our server would count as an answer anyway. The rule
 covers a link that came up and was never answered, the shape of the 2026-10-29
 log. A link answered before the restart recovers through the egress fallback
 and the duplicate-dial binding where they apply
-([K9](../bridges/kotlin.md#k9-a-bluetooth-le-link-outlives-the-app-on-the-other-end));
+([K9](../bridges/kotlin.md#k9-a-bluetooth-le-link-outlives-the-app-on-the-other-end)),
+and on Android 12 and later through the next rule;
 past those, it needs the peripheral to handshake its restored links again, or
 delivery evidence from the core, which the transport does not see. A peer
 whose replies come back over another carrier while Android sends over this one
@@ -259,6 +260,31 @@ when it holds none.
 Without the bound, on 2026-10-29, an Android phone wrote to a restarted iPhone
 for more than 90 seconds, and the pair carried nothing until the Android app
 was restarted.
+
+**A central asks again who a peer is when the peer's service changes.** The
+handshake runs once per connection, so an app that quits, restarts or starts
+over with a new identity leaves the other side holding a link named after
+someone who is gone. The platform reports the change. iOS drops the link and
+redials; Android 12 and later runs the handshake again on the link, and drops
+it to redial when the service is not there or somebody else answers. The redial
+comes about 5 seconds later. If it proves a different identity, the old peer is
+reported lost and the new one discovered.
+
+With several SDK apps on that phone the redial takes our own app's service
+first, then the old peer's. An app that is not back within those 5 seconds loses
+the link to another one. When it does come back its hello is refused, which makes
+this side look again, find it, and move to it on a new link: about 9 seconds in
+the device run of 2027-01-01.
+
+A hello on a new link settles who is there too: an address remembered from a
+link that has ended gives way to it. A mapping a live link proved refuses it,
+and so does an address held for the redial above.
+A refused hello makes this side read the peer's identity again, dialling back
+if it has to, because a link can outlive the app that proved it with no sign to
+the other end.
+Until this rule, seen on two phones on 2026-12-28, a phone whose app wiped its
+identity stayed a neighbour under the old address, and one whose app restarted
+could no longer be written to.
 
 ## What "sent" means at each layer
 

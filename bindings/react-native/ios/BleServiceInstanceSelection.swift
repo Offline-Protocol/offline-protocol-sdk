@@ -38,6 +38,9 @@ enum BleServiceInstanceSelection {
     /// Stable diagnostic reasons, shared with the Kotlin mirror so a trace
     /// reads the same on both platforms.
     enum Reason {
+        /// An instance named the peer the link was already mapped to, on a
+        /// redial made to ask whether that peer is still there.
+        static let knownPeer = "known_peer"
         /// An instance served this app's tag.
         static let sameApp = "same_app"
         /// No instance served this app's tag, and exactly one served none: a
@@ -60,6 +63,10 @@ enum BleServiceInstanceSelection {
         /// Whether the instance exposes both DEVICE_ID and IDENTITY. One that
         /// lacks either can never complete the handshake.
         let canHandshake: Bool
+        /// Whether its DEVICE_ID named the peer a redial was made to ask
+        /// about. Never set on an ordinary connection. A claim like the tag:
+        /// the handshake proves it or refuses the link.
+        var namesKnownPeer = false
     }
 
     struct Selection: Equatable {
@@ -72,13 +79,25 @@ enum BleServiceInstanceSelection {
     /// Chooses an instance. `candidates` is never empty at the call sites; an
     /// empty list returns index 0 with `noneCanHandshake`.
     ///
-    /// In order: the first handshake-capable instance serving `ownTag`; else,
-    /// when exactly one handshake-capable instance serves no tag, that one;
-    /// else the first handshake-capable instance; else index 0.
+    /// In order: a handshake-capable instance serving `ownTag`, the one naming
+    /// the known peer first; else the one naming the known peer, whoever's app
+    /// it is, because asking after it must not report it lost for a third app;
+    /// else, when exactly one handshake-capable instance serves no tag, that
+    /// one; else the first handshake-capable instance; else index 0.
+    ///
+    /// Our own app comes before a known peer of another. While ours restarts, a
+    /// link can settle on the other app beside it, which is then the peer it
+    /// knows: looked for first, it held the link for good, and ours was never
+    /// reached again (two phones, 2027-01-01).
     static func select(_ candidates: [Candidate], ownTag: Data) -> Selection {
         let usable = candidates.indices.filter { candidates[$0].canHandshake }
 
-        if let sameApp = usable.first(where: { candidates[$0].tag == ownTag }) {
+        let ours = usable.filter { candidates[$0].tag == ownTag }
+        if let known = (ours.isEmpty ? usable : ours).first(where: { candidates[$0].namesKnownPeer }) {
+            return Selection(index: known, reason: Reason.knownPeer)
+        }
+
+        if let sameApp = ours.first {
             return Selection(index: sameApp, reason: Reason.sameApp)
         }
 

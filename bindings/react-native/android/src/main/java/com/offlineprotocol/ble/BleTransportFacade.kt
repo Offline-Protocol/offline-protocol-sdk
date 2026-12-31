@@ -639,6 +639,13 @@ class BleTransportFacade(
                     schedulePeerLostGrace(peerId)
                 }
 
+                override fun onPeerDisplaced(peerId: String) {
+                    cancelPeerLostGrace(peerId)
+                    // The per-device slots only: the address now belongs to
+                    // the peer that displaced it, with an MTU of its own.
+                    dropStagedPeerMtu(null, peerId)
+                }
+
                 // The same value the Identity characteristic serves.
                 override fun helloBytes(): ByteArray? = cachedSignedIdentity?.encode()
 
@@ -3023,6 +3030,13 @@ class BleTransportFacade(
         try {
             // Atomic check-and-connect to prevent race conditions
             synchronized(connectionLock) {
+                // Dropped to give the peer's app time to come back. The redial
+                // that asks after it comes when the time is over.
+                if (connections.isDialHeld(device.address, SystemClock.elapsedRealtime())) {
+                    connections.consumePendingRole(device.address)
+                    return
+                }
+
                 // Check RSSI threshold - don't connect to devices with weak signals
                 val rssi = lastSeenRssi[device.address]?.toInt() ?: -60
                 if (rssi < MINIMUM_RSSI_TO_CONNECT) {
@@ -4753,9 +4767,11 @@ class BleTransportFacade(
      * (docs/spec/ble-framing.md, "The identity assertion"). A value that
      * fails is ignored and the link resolves as before; so is one for a link
      * already bound to another address, because a hello never rebinds a
-     * link. Like every assertion it is static, so a device that copied a
-     * peer's can label its own link with that peer's address and gain a
-     * link it cannot use (threat model R16).
+     * link. A mapping kept from a link that has ended is not such a binding
+     * ([MeshConnectionRegistry.isMappingLive]) and gives way. Like every
+     * assertion it is static, so a device that copied a peer's can label its
+     * own link with that peer's address and gain a link it cannot use (threat
+     * model R16).
      *
      * The peer is announced to the core only when no other link has
      * announced it already; a second announce adds nothing but another
@@ -4773,24 +4789,36 @@ class BleTransportFacade(
             ))
             return
         }
-        when (val bound = connections.deviceIdForAddress(address)) {
-            peerId -> {
+        val waitedFor = connections.peerWaitedFor(address, SystemClock.elapsedRealtime())?.first
+        val bound = waitedFor?.takeIf { it != peerId } ?: connections.deviceIdForAddress(address)
+        when {
+            bound == null -> Unit
+            bound == peerId -> {
+                // Not a proof that answers a refused hello: that this peer is
+                // still here says nothing about our own app beside it.
+                connections.markServerLinkProved(address)
                 cancelPeerLostGrace(peerId)
                 return
             }
-            null -> Unit
+            waitedFor != bound && !connections.isMappingLive(address) -> {
+                connections.stopAskingAfter(address)
+                centralClient.releaseDisplacedPeer(address, bound, peerId)
+            }
             else -> {
                 emitDiagnostic("warning", "BLE hello names a different peer than this link", mapOf(
                     "address" to address,
                     "bound" to bound,
                     "hello" to peerId,
                 ))
+                centralClient.readIdentityAgain(address)
                 return
             }
         }
         val alreadyAnnounced = connections.addressesForDevice(peerId).isNotEmpty()
         Log.i(TAG, "Hello from $address verified as $peerId")
         connections.setDeviceIdentifier(address, peerId)
+        connections.markServerLinkProved(address)
+        connections.markProved(address, SystemClock.elapsedRealtime())
         cancelPeerLostGrace(peerId)
         val role = connections.consumePendingRole(address) ?: MeshRole.MEMBER
         meshController.registerConnection(peerId, role)

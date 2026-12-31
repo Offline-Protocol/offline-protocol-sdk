@@ -14,6 +14,33 @@ archived by series under [docs/changelog/](docs/changelog/); see the
 Questions about a release, or about upgrading to one? Ask in the
 [developer Discord](https://discord.gg/9TQGrxaPJk).
 
+## [Unreleased]
+
+### Fixed
+
+- **Bluetooth: a link recovers when the other phone's app restarts.** An
+  iPhone could keep a link it could no longer send on ("Message characteristic
+  not found") until Bluetooth was switched off and on in the app. It now drops
+  the link when the peer's service goes away, when reading its characteristics
+  fails, and after 15 seconds without anywhere to write, and reconnects. A
+  peer whose app is not up again yet is no longer ignored for five minutes, on
+  either platform, and one the iPhone had reported lost is reported found again
+  when it returns: it used to stay lost while its messages arrived.
+- **Bluetooth: a peer that starts over with a new identity is recognised over
+  a live link.** Wiping the identity in a running app and starting again left
+  linked phones bound to the old address. The old one is now reported lost and
+  the new one discovered: a phone that is told a new name on a live link reads
+  the other's identity again instead of refusing it for good. That check can
+  repeat `neighbor_discovered` for a peer that never left, so treat the event as
+  "is here", not "has just arrived". Where the other phone runs several SDK
+  apps, a link that had settled on another app moves to yours when it is there,
+  and `neighbor_lost` for the other app's peer then means that this phone no
+  longer reaches it directly, not that its app has stopped.
+- **Bluetooth: an Android phone running two SDK apps introduces both.** Android
+  lets one app at a time write to a device. When the two reached the same phone
+  together, one was refused and never said who it was, and the other phone
+  could take most of a minute to find it. It now tries again.
+
 ## [0.36.0] — 2026-12-24
 
 > **One person's devices link to each other.** A device shows a one-time code,

@@ -148,6 +148,7 @@ class CentralGattClientHelloTest {
         val refused = link(withHello = true)
         refused.shadow.writeResult = BluetoothStatusCodes.ERROR_GATT_WRITE_REQUEST_BUSY
         cccdAcked(refused)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(3))
         assertEquals("refused at the stack", 1, host.drains)
 
         host.drains = 0
@@ -161,6 +162,61 @@ class CentralGattClientHelloTest {
         client.callback.onCharacteristicWrite(silent.gatt, silent.hello!!, BluetoothGatt.GATT_SUCCESS)
         idle()
         assertEquals(1, host.drains)
+    }
+
+    /** Android lets one app at a time write to a device. */
+    @Test
+    fun `a hello refused as busy is written again before the link goes ready`() {
+        val link = link(withHello = true)
+        link.shadow.writeResult = BluetoothStatusCodes.ERROR_GATT_WRITE_REQUEST_BUSY
+        cccdAcked(link)
+        assertEquals("no Message write may overtake the hello", 0, host.drains)
+
+        link.shadow.writeResult = BluetoothStatusCodes.SUCCESS
+        link.shadow.writes.clear()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(150))
+        assertEquals(listOf(helloUuid), link.shadow.writes.map { it.first })
+        assertEquals(0, host.drains)
+
+        client.callback.onCharacteristicWrite(link.gatt, link.hello!!, BluetoothGatt.GATT_SUCCESS)
+        idle()
+        assertEquals(1, host.drains)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(4))
+        assertEquals("once", 1, link.shadow.writes.size)
+        assertEquals(1, host.drains)
+    }
+
+    @Test
+    fun `a link that closes while its hello waits to be tried again stops trying`() {
+        val link = link(withHello = true)
+        link.shadow.writeResult = BluetoothStatusCodes.ERROR_GATT_WRITE_REQUEST_BUSY
+        cccdAcked(link)
+        client.callback.onConnectionStateChange(link.gatt, 19, android.bluetooth.BluetoothProfile.STATE_DISCONNECTED)
+        idle()
+        link.shadow.writes.clear()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(4))
+        assertEquals(emptyList<UUID>(), link.shadow.writes.map { it.first })
+        assertEquals(0, host.drains)
+    }
+
+    /** The disconnect is handled on a binder thread, before the posted hello
+     *  runs. Its tries then ended by marking the next link ready. */
+    @Test
+    fun `a hello whose link closed before it was written leaves the next link alone`() {
+        val first = link(withHello = true)
+        client.callback.onServicesDiscovered(first.gatt, BluetoothGatt.GATT_SUCCESS)
+        client.callback.onMtuChanged(first.gatt, 247, BluetoothGatt.GATT_SUCCESS)
+        idle()
+        first.shadow.writeResult = BluetoothStatusCodes.ERROR_GATT_WRITE_REQUEST_BUSY
+        val cccd = BluetoothGattDescriptor(PeripheralGattServer.CCCD_UUID, BluetoothGattDescriptor.PERMISSION_WRITE)
+        client.callback.onDescriptorWrite(first.gatt, cccd, BluetoothGatt.GATT_SUCCESS)
+        client.callback.onConnectionStateChange(first.gatt, 19, android.bluetooth.BluetoothProfile.STATE_DISCONNECTED)
+        idle()
+
+        link(withHello = true)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(4))
+        assertEquals(emptyList<UUID>(), first.shadow.writes.map { it.first })
+        assertEquals("it has not even found its services", false, client.isLinkReady(address))
     }
 
     @Test

@@ -129,11 +129,35 @@ class BleServiceInstanceSelectionTest {
     }
 
     /**
+     * A link that settled on another app while ours restarted comes back to
+     * ours, though the other is the peer it knows by then.
+     */
+    @Test
+    fun `our own app comes before a known peer of another`() {
+        val known = BleServiceInstanceSelection.Candidate(chat, canHandshake = true, namesKnownPeer = true)
+        assertEquals(Selection(1, Reason.SAME_APP), select(known, candidate(ours)))
+        assertEquals(
+            Selection(1, Reason.KNOWN_PEER),
+            select(candidate(ours), BleServiceInstanceSelection.Candidate(ours, canHandshake = true, namesKnownPeer = true)),
+        )
+        assertEquals(
+            "with none of ours there, the known one is not left for a third",
+            Selection(1, Reason.KNOWN_PEER),
+            select(candidate(null), known),
+        )
+        assertEquals(
+            Selection(0, Reason.SAME_APP),
+            select(candidate(ours), BleServiceInstanceSelection.Candidate(chat, canHandshake = false, namesKnownPeer = true)),
+        )
+    }
+
+    /**
      * The reason strings are shared with Swift; a rename on one side only would
      * split the diagnostics.
      */
     @Test
     fun `reason strings are stable`() {
+        assertEquals("known_peer", Reason.KNOWN_PEER)
         assertEquals("same_app", Reason.SAME_APP)
         assertEquals("sole_untagged", Reason.SOLE_UNTAGGED)
         assertEquals("first_instance", Reason.FIRST_INSTANCE)

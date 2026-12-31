@@ -137,7 +137,22 @@ every fragment the central wrote waits for it. The hello removes the dial:
   announced it already.
 - A value that fails verification is ignored, and the link is resolved as it
   would have been without one. So is a hello on a link already bound to a
-  different address: a hello never rebinds a link.
+  different address: a hello never rebinds a link. A binding belongs to the
+  link that proved it. One a peripheral remembers from a link that has ended
+  MUST give way to a hello on a new one, and the peer it named is then
+  reported lost unless it holds a link elsewhere: a device whose application
+  started over with a new identity comes back at the same Bluetooth address.
+  The exception is an address this device is about to redial after a link to it
+  dropped, or dials to ask whether that peer is still there: until it has asked, and for at most 15 seconds, a hello
+  naming another peer is refused, or another application on the same phone would
+  settle the question before the peer had time to return. Where
+  the device dropped the link itself because the application may be restarting,
+  it SHOULD NOT dial that address for the first 5 seconds either.
+  A peripheral that refuses a hello on a live link SHOULD then read the
+  sender's Identity characteristic, connecting to it if it has to and without
+  dropping the link, which may well be healthy. The link can
+  outlive the application that proved it with no sign to the peripheral, and
+  the characteristic says who is there now, which the hello does not.
 
 A hello names a link for the life of the peripheral process that verified
 it, which can be shorter than the life of the link. An iPhone restores its
@@ -230,7 +245,20 @@ A choice lasts one connection. If the chosen instance disappears while the link
 is up, because its application quit or re-registered, a central SHOULD drop the
 link and handshake again rather than move to another instance: the link was
 announced under the chosen instance's identity, and another instance belongs to
-another application.
+another application. The same holds for a link that had one instance and
+nothing to choose. The application that comes back may hold a new identity, and
+one that holds the old one was never told who this central is, so a central
+SHOULD either drop the link or run the whole handshake again on it, Hello
+included. If the identity read then proves a different address, the one before it
+is no longer this link's peer.
+
+Both that second handshake and a connection made to learn whether a known peer
+is still there choose with one rule added. Among the instances serving the
+central's own tag, the one whose DEVICE_ID names the known peer comes first; with
+none serving it, the one naming the known peer comes before rules 2 and 3. So a
+central that finds its own application back beside another it had settled on
+SHOULD go to its own, on a new link. A DEVICE_ID is a claim like the tag, and
+IDENTITY proves it as always.
 
 App tag is not signed. Any identity key could sign any tag, so a signature would
 prove nothing the Identity characteristic does not. An application on the peer's

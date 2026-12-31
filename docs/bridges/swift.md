@@ -453,6 +453,70 @@ again, so events are handled in order and never inside one another.
 the code, on a fake engine over loopback sockets. A page dialling a phone is
 covered only by a device run (C9).
 
+## S11. A link does not keep an identity its peer no longer has
+
+A Bluetooth LE link outlives the app on the other end
+([K9](kotlin.md#k9-a-bluetooth-le-link-outlives-the-app-on-the-other-end)), and
+the handshake that names the peer runs once per connection. So when the peer's
+app quits, restarts, or starts over with a new identity, nothing the link was
+announced with is known to be true any more, and the link is what has to go.
+
+- **`didModifyServices` drops the link when the instance it talks to goes**,
+  whether or not there were several to choose from, and the reconnect path
+  handshakes afresh. CoreBluetooth has already taken the service out of
+  `peripheral.services` by then. A link with one instance used to be left as
+  it was: the new process was never told who we are, and a new identity was
+  never read. Another app on the peer's phone changing its own GATT service
+  may cause this too, and it then costs one reconnect, about 5 seconds.
+- **A failed characteristic discovery drops the link.** CoreBluetooth leaves
+  the service listed with no characteristics, so the check that asks again for
+  an empty service list never fires, and the link stays up unable to send.
+- **A link with no message characteristic counts toward the write stall**, as
+  a full write buffer does, and is torn down after 15 seconds of refusing
+  everything (`BleWriteStallPolicy`). It is the floor under the two above: on
+  2026-12-28 an iPhone kept such a link for minutes after the Android app
+  restarted, every send expiring with "Message characteristic not found", and
+  which path led there was not recorded.
+- **A verified peer is not put on the list of devices to ignore** when the
+  redial finds its app not up again yet. That list lasts five minutes.
+- **An identifier belongs to the peer last proved on it.** When a dial or a
+  hello proves a different one, `releaseDisplacedPeer` unmaps the old peer and
+  reports it lost unless it is linked elsewhere. A hello still never rebinds a
+  live link: `PeerLinkResolution.resolveHello` refuses it only when the
+  mapping was proved on a link that is up.
+- **A refused hello makes this side read the identity again**
+  (`readIdentityAgain`): over our own link by running the handshake again in
+  place, or by dialling back a peer that dialled us. The live link is never
+  dropped to ask. With two SDK apps on the peer the answer is that nobody left,
+  every hello of the second app asks again, and a reconnect would bring the next
+  hello: a loop of drops and redials on a healthy link. At most one read runs
+  every 5 seconds, and while it runs the link keeps the peer it has. The hello is
+  not repeated, so the question stays open until somebody has been proved there,
+  for at most three tries in two minutes. A second handshake that never finishes
+  is redialled after 20 seconds. With several instances our own app's
+  comes first and then the one of the peer the link has, on a second handshake
+  as on a redial; another instance winning drops the link, and so does a step
+  that fails or an instance that is gone. The redial that follows, and a
+  dial-back, give the peer 5 seconds to come back, during which nothing dials it
+  (`performConnectionAttempt`), and until it has asked, for at most 15 seconds,
+  a hello naming anyone else is refused (`askAfterKnownPeer`). The known peer
+  used to come before our own app, and a link that had settled on another app
+  while ours restarted never came back (device run of 2027-01-01). Only the link the hello came in on is
+  asked: a peer that wiped its identity while it held a second link stays
+  mapped on that one until it drops. Android keeps the Bluetooth link when
+  an app closes its side, so the old identity's central never unsubscribes, and
+  the hello of the new one is the only sign of it. The hello itself still
+  proves nothing about who left: two SDK apps on one phone share its link.
+- **A peer reported lost is announced by its next hello.** A killed app never
+  unsubscribes, so its central stays here with its mapping, and the hello of
+  its next run comes in on the same identifier. `notifyBlePeerLost` therefore
+  forgets which hellos proved that peer. Taken for a peer already announced, it
+  stayed lost to the application while its messages arrived (2026-12-28).
+
+The rule for hellos is tested in `PeerLinkResolutionTests`. The rest sits in
+`BleManager`, out of a unit test's reach (C9), and its wiring is pinned by
+`react_native_ble_reads_the_identity_again_when_the_peers_service_goes`.
+
 ## Testing
 
 ```bash

@@ -41,6 +41,14 @@ class MeshConnectionRegistry {
      */
     private val duplicateUntil = ConcurrentHashMap<String, Pair<String, Long>>()
 
+    /**
+     * Addresses whose mapping was proved on the server link that is up at
+     * them now, by a hello or by the dial that named its writer. A clean
+     * disconnect keeps the mapping, so without this a mapping from an ended
+     * link looks the same as one the current link earned.
+     */
+    private val provedServerLinks = Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
+
     fun registerGatt(address: String, gatt: BluetoothGatt) {
         gattClients[address] = gatt
     }
@@ -72,6 +80,9 @@ class MeshConnectionRegistry {
 
     fun removeIdentifiersForAddress(address: String) {
         val deviceId = addressToDevice.remove(address)
+        // Nobody is known there any more, so there is nobody to ask after.
+        askedAfter.remove(address)
+        provedAt.remove(address)
         if (deviceId != null) {
             // Only if it still points here: a peer that came back from a new
             // address (iOS rotates its random address across a Bluetooth
@@ -202,6 +213,8 @@ class MeshConnectionRegistry {
         connectionRoles[deviceId] = role
     }
 
+    fun connectionRole(deviceId: String): MeshRole? = connectionRoles[deviceId]
+
     fun removeConnectionRole(deviceId: String) {
         connectionRoles.remove(deviceId)
     }
@@ -231,11 +244,91 @@ class MeshConnectionRegistry {
     fun bindUnmappedServerLink(address: String, deviceId: String, writerPending: Boolean): Boolean {
         if (!writerPending || !serverConnections.contains(address) || addressToDevice.containsKey(address)) return false
         setDeviceIdentifier(address, deviceId)
+        markServerLinkProved(address)
         return true
+    }
+
+    /** Records that the server link up at [address] proved the peer it maps to. */
+    fun markServerLinkProved(address: String) {
+        if (serverConnections.contains(address)) provedServerLinks.add(address)
+    }
+
+    /**
+     * Whether the mapping of [address] belongs to a link that is up: our
+     * client link there, which reads the identity itself even if it has not
+     * yet, or a server link that proved it. Such a mapping is
+     * never rebound by a hello (docs/spec/ble-framing.md, "Hello"). Any other
+     * is left from a link that has ended and gives way to a proof: a peer that
+     * started over with a new identity comes back at the address its old one
+     * was kept for, and its hello used to be refused as naming a different
+     * peer for as long as the mapping lasted.
+     */
+    fun isMappingLive(address: String): Boolean =
+        establishedClients.contains(address) || provedServerLinks.contains(address)
+
+    /** The peer a redial asks after, when the address may be dialled, and
+     *  until when it is waited for. */
+    private class KnownPeer(val peerId: String, val dialFrom: Long, val waitUntil: Long)
+
+    private val askedAfter = ConcurrentHashMap<String, KnownPeer>()
+
+    /**
+     * Records that [address] is dropped or dialled to find out whether the
+     * peer it maps to is still there. With several SDK apps on that phone the
+     * choice looks for this peer right after our own app, and until [waitUntil]
+     * nobody else's hello takes the address: the link's own proof ended with
+     * it, and another app's hello would otherwise settle the question before
+     * it is asked. Nor is the address dialled before [dialFrom], whoever asks:
+     * a scan result or a waiting fragment would reach a phone whose app is
+     * between two runs, and find only the other one. Does nothing for an
+     * unmapped address.
+     */
+    fun askAfterKnownPeer(address: String, now: Long, dialFrom: Long, waitUntil: Long) {
+        val peerId = addressToDevice[address] ?: return
+        // Asked again, the first question's time still bounds the wait.
+        val asked = askedAfter[address]?.takeIf { it.peerId == peerId && now < it.waitUntil }
+        askedAfter[address] = KnownPeer(peerId, dialFrom, asked?.waitUntil ?: waitUntil)
+    }
+
+    private val provedAt = ConcurrentHashMap<String, Long>()
+
+    /** A handshake or a hello proved who is at [address]. */
+    fun markProved(address: String, now: Long) {
+        provedAt[address] = now
+    }
+
+    /** A new link to [address] has proved nobody yet. */
+    fun forgetProof(address: String) {
+        provedAt.remove(address)
+    }
+
+    /** Whether somebody has been proved on the link to [address]. */
+    fun hasProof(address: String): Boolean = provedAt.containsKey(address)
+
+    /** Whether [address] proved somebody at or after [since]. That, and not
+     *  the end of the asking, is what answers a question: a redial that
+     *  connects and then fails ends it with no answer. */
+    fun isProvedSince(address: String, since: Long): Boolean = provedAt[address]?.let { it >= since } ?: false
+
+    /** Whether [address] is not to be dialled yet at [now]. */
+    fun isDialHeld(address: String, now: Long): Boolean =
+        askedAfter[address]?.let { now < it.dialFrom } ?: false
+
+    /** The peer the next connection to [address] asks after. */
+    fun knownPeerFor(address: String): String? = askedAfter[address]?.peerId
+
+    /** The peer [address] is being held for at [now], and until when. */
+    fun peerWaitedFor(address: String, now: Long): Pair<String, Long>? =
+        askedAfter[address]?.takeIf { now < it.waitUntil }?.let { it.peerId to it.waitUntil }
+
+    /** The question is answered, or the connection made for it is over. */
+    fun stopAskingAfter(address: String) {
+        askedAfter.remove(address)
     }
 
     fun untrackServerConnection(address: String) {
         serverConnections.remove(address)
+        provedServerLinks.remove(address)
     }
 
     fun serverConnectionCount(): Int = serverConnections.size
@@ -279,6 +372,9 @@ class MeshConnectionRegistry {
         connectionRoles.clear()
         serverConnections.clear()
         establishedClients.clear()
+        provedServerLinks.clear()
+        askedAfter.clear()
+        provedAt.clear()
         duplicateUntil.clear()
     }
 }

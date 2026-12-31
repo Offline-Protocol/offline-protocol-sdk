@@ -243,7 +243,8 @@ received the hello that named the central, and a subscription the old one
 held is gone. Three things in the Android central follow, all found by
 restarting the iPhone app beside a linked Android phone
 ([device runs](kotlin-devices.md)). Each one missing left the pair carrying
-nothing, in at least one direction, until the Android app restarted.
+nothing, in at least one direction, until the Android app restarted. The
+ones after them came from a game that wiped its identity while linked.
 
 - **A send goes over any ready client link to the peer.** A hello maps the
   peer at the address it connected to our server from, where this side holds
@@ -274,9 +275,58 @@ nothing, in at least one direction, until the Android app restarted.
   advertisement. A link is judged only until the peer first answers on it,
   and a peer is redialled once until it is heard from again. A link dead in
   one direction only, while the peer still writes to our server, is not
-  caught, and neither is a link the peer answered before it restarted. The
-  rule, its bounds and those gaps are in
+  caught, and neither is a link the peer answered before it restarted; the
+  next rule catches the second on Android 12 and later. The rule, its bounds and those gaps are in
   [the transport lifecycle](../state-machines/transport-lifecycle.md#per-transport-constraints).
+
+- **A peer that changes its services is asked who it is again.**
+  `onServiceChanged` (API 31 and later) says that an app on the peer's phone
+  quit, came back, or changed its own service, and not which. The link then
+  runs the whole handshake again in place: discovery, identity, subscription,
+  hello. A peer that is still the same one is announced again, so the
+  application may see another `neighbor_discovered` for it, and nothing else
+  changes. If somebody else answers, the link is redialled rather than taken
+  over: the peer may be an app between two runs with another SDK app open beside
+  it. A handshake that never finishes is redialled after 20 seconds. A change
+  during a handshake is acted on when it ends, because the chain is one GATT
+  operation at a time. When the service is not there, the app is between two
+  runs, so the link is dropped and redialled, and the address is not put on the
+  five-minute list of devices that are not ours (`ServiceChangedTest`).
+- **A connection that asks after a peer gives it time, and prefers our own
+  app.** A redial or a dial-back made to learn whether a peer is still there
+  (`askAfterKnownPeer`) comes after 5 seconds, and until then nothing dials the
+  address (`isDialHeld` in `connectToDevice`): a scan result or a waiting
+  fragment would arrive before the peer's app is back and find only another one.
+  A hello naming anyone else is refused until it has asked, for at most 15
+  seconds, and so it is after an ordinary drop until the redial, which has no
+  5 seconds to wait. With several instances there, it and the second handshake take our
+  own app's first, then the known peer's (`BleServiceInstanceSelection`). The
+  known peer used to come first, and a link that had settled on another app
+  while ours restarted stayed with it through every later restart, because the
+  other app was the known peer by then (device run of 2027-01-01).
+- **A refused hello asks the same question** (`readIdentityAgain`). A hello
+  naming another peer than its live link proved is either a second SDK app on
+  that phone or the same app under a new identity, and the hello cannot say
+  which. So it rebinds nothing, and this side reads the Identity characteristic
+  again, dialling back if the link was not its own. The hello is the only sign
+  below API 31, where `onServiceChanged` does not exist, and on Android 17 that
+  callback did not fire in five identity changes on 2026-12-28 either. The hello
+  is not repeated, so the question stays open until a handshake or a hello has
+  proved somebody there, for at most three tries in two minutes: a dial can time
+  out and a handshake can fail. A link carries nothing while its handshake runs,
+  so an address is asked at most once every 5 seconds. A second handshake that
+  fails partway redials its link: the peer is announced already, and closing
+  for good would leave it to a fresh advertisement, which a backgrounded iPhone
+  may never send.
+- **An address belongs to the peer last proved on it.** When the handshake, or
+  a hello on a new link, proves a different peer at an address,
+  `releaseDisplacedPeer` unmaps the old one and reports it lost unless it is
+  linked elsewhere. A clean disconnect keeps the mapping for the redial, and a
+  hello used to be refused against it, so a peer that started over with a new
+  identity stayed bound to an address that no longer existed.
+  `isMappingLive` is what tells a kept mapping from one a live link proved,
+  which a hello still never rebinds: two SDK apps on one phone share its link,
+  and each writes its own.
 
 ## K10. A stream a page dialled is a row in the one stream table
 

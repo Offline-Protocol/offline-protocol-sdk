@@ -36,6 +36,12 @@ object BleServiceInstanceSelection {
      * the same on both platforms.
      */
     object Reason {
+        /**
+         * An instance named the peer the link was already mapped to, on a
+         * redial made to ask whether that peer is still there.
+         */
+        const val KNOWN_PEER = "known_peer"
+
         /** An instance served this app's tag. */
         const val SAME_APP = "same_app"
 
@@ -64,8 +70,11 @@ object BleServiceInstanceSelection {
      *   build that predates the tag) or the read failed or timed out.
      * @property canHandshake whether the instance exposes both DEVICE_ID and
      *   IDENTITY. One that lacks either can never complete the handshake.
+     * @property namesKnownPeer whether its DEVICE_ID named the peer a redial
+     *   was made to ask about. Never set on an ordinary connection. A claim
+     *   like the tag: the handshake proves it or refuses the link.
      */
-    class Candidate(val tag: ByteArray?, val canHandshake: Boolean)
+    class Candidate(val tag: ByteArray?, val canHandshake: Boolean, val namesKnownPeer: Boolean = false)
 
     /**
      * @property index index into the candidates passed to [select].
@@ -77,17 +86,27 @@ object BleServiceInstanceSelection {
      * Chooses an instance. [candidates] is never empty at the call sites; an
      * empty list returns index 0 with [Reason.NONE_CAN_HANDSHAKE].
      *
-     * In order: the first handshake-capable instance serving [ownTag]; else,
+     * In order: a handshake-capable instance serving [ownTag], the one naming
+     * the known peer first; else the one naming the known peer, whoever's app
+     * it is, because asking after it must not report it lost for a third app;
+     * else,
      * when exactly one handshake-capable instance serves no tag, that one; else
      * the first handshake-capable instance; else index 0.
+     *
+     * Our own app comes before a known peer of another. While ours restarts, a
+     * link can settle on the other app beside it, which is then the peer it
+     * knows: looked for first, it held the link for good, and ours was never
+     * reached again (two phones, 2027-01-01).
      */
     @JvmStatic
     fun select(candidates: List<Candidate>, ownTag: ByteArray): Selection {
         val usable = candidates.indices.filter { candidates[it].canHandshake }
 
-        usable.firstOrNull { candidates[it].tag?.contentEquals(ownTag) == true }?.let {
-            return Selection(it, Reason.SAME_APP)
+        val ours = usable.filter { candidates[it].tag?.contentEquals(ownTag) == true }
+        (ours.ifEmpty { usable }).firstOrNull { candidates[it].namesKnownPeer }?.let {
+            return Selection(it, Reason.KNOWN_PEER)
         }
+        ours.firstOrNull()?.let { return Selection(it, Reason.SAME_APP) }
 
         val untagged = usable.filter { candidates[it].tag == null }
         if (untagged.size == 1) {

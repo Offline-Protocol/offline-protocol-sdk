@@ -15935,6 +15935,29 @@ mod tests {
             "peripheral.writeValue(data, for: characteristic, type: .withoutResponse) writeStallPolicy.noteWritable(peripheral.identifier)"
         ));
         assert_eq!(swift.matches("writeStallPolicy.noteRefused(").count(), 1);
+        // Both refusals count toward it: a full write buffer, and a link with
+        // no message characteristic to write to.
+        let send = rn_swift_body(
+            &swift,
+            "private func sendFragmentData(recipientId: String, data: Data) -> Bool {",
+        );
+        let missing = send
+            .find("Message characteristic not found")
+            .expect("the send path reports a missing message characteristic");
+        let buffer = send
+            .find("if !peripheral.canSendWriteWithoutResponse {")
+            .expect("the send path checks the write buffer");
+        assert!(missing < buffer);
+        for (name, refusal) in [
+            ("a missing characteristic", &send[missing..buffer]),
+            ("a full write buffer", &send[buffer..]),
+        ] {
+            assert!(
+                refusal.contains("noteRefusedWrite(on: peripheral, recipientId: recipientId,"),
+                "{name} must count toward the link's stall, or a link in that state for good \
+                 is never torn down"
+            );
+        }
         assert!(
             swift.contains("writeStallPolicy.reset()"),
             "stop must reset every link's stall"
@@ -16785,7 +16808,7 @@ mod tests {
             .expect("handleIdentityRead must have a verified arm");
         let check = identity
             .find(
-                "if (host.connections.hasOtherUsableLink(outcome.peerId, address, host::isCentralSubscribed)) {",
+                "if (!alreadyOurs && host.connections.hasOtherUsableLink(outcome.peerId, address, host::isCentralSubscribed) ) {",
             )
             .expect(
                 "the verified arm must check for another usable link to the peer: a client \
@@ -17102,6 +17125,297 @@ mod tests {
                 .count(),
             1,
             "CentralGattClient.kt must choose an instance in exactly one place"
+        );
+    }
+
+    /// A link does not keep an identity its peer no longer has.
+    ///
+    /// A Bluetooth LE link outlives the app on the other end, and the
+    /// handshake that names the peer runs once per connection. When that app
+    /// quits, restarts, or starts over with a new identity, the platform says
+    /// so ("services changed"), and both bridges used to do nothing with it on
+    /// a link with one service instance, which is almost every link. Two
+    /// failures came of it, both seen on two phones: an iPhone whose sends all
+    /// expired with "Message characteristic not found" after the Android app
+    /// restarted, and a peer kept under an address that no longer existed.
+    ///
+    /// What each platform does is tested where it can be
+    /// (`PeerLinkResolutionTests`, `ServiceChangedTest`). `BleManager` and
+    /// `BleTransportFacade` are out of a unit test's reach, so the wiring is
+    /// pinned here.
+    #[test]
+    fn react_native_ble_reads_the_identity_again_when_the_peers_service_goes() {
+        // --- iOS ------------------------------------------------------------
+        let swift = rn_source_code_only("ios/BleManager.swift");
+        let modified = rn_swift_body(
+            &swift,
+            "public func peripheral(_ peripheral: CBPeripheral, didModifyServices \
+             invalidatedServices: [CBService]) {",
+        );
+        assert!(
+            modified.contains(
+                "if serviceInstanceBinding(for: identifier) == nil, \
+                 invalidatedServices.contains(where: { $0.uuid == SERVICE_UUID }) { \
+                 dropLinkForVanishedServiceInstance(peripheral) }"
+            ),
+            "didModifyServices must drop a link with one instance too, once that instance goes"
+        );
+        let drop_link = rn_swift_body(
+            &swift,
+            "private func dropLinkForVanishedServiceInstance(_ peripheral: CBPeripheral) {",
+        );
+        assert!(
+            drop_link.contains("setServiceInstanceBinding(.dropping, for: identifier)")
+                && drop_link.contains("centralManager?.cancelPeripheralConnection(peripheral)"),
+            "the link must be parked and cancelled: a discovery that lands before the \
+             disconnect must not handshake on it"
+        );
+        let characteristics = rn_swift_body(
+            &swift,
+            "public func peripheral(_ peripheral: CBPeripheral, \
+             didDiscoverCharacteristicsFor service: CBService, error: Error?) {",
+        );
+        assert!(
+            characteristics.contains(
+                "if !recordServiceInstanceDiscoveryFailure(service, on: peripheral), \
+                 serviceInstanceCarriesLink(service, on: peripheral) { \
+                 guard connections.hasAnyDevice(for: peripheral.identifier) else {"
+            ) && characteristics.contains("dropLinkForVanishedServiceInstance(peripheral)"),
+            "a failed characteristic discovery outside a selection must drop the link. \
+             CoreBluetooth leaves the service listed with no characteristics, and nothing \
+             asks for them again"
+        );
+        let services = rn_swift_body(
+            &swift,
+            "public func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {",
+        );
+        assert!(
+            services.contains(
+                "if !connections.hasAnyDevice(for: peripheral.identifier) { \
+                 verifiedNonMeshDevices[peripheral.identifier] = Date() }"
+            ),
+            "a verified peer whose app is not up again yet must not be ignored for the \
+             non-mesh cache's five minutes"
+        );
+
+        let handshake = rn_swift_body(
+            &swift,
+            "private func completePeerHandshake(for peripheral: CBPeripheral) {",
+        );
+        let release = handshake
+            .find("releaseDisplacedPeer(displaced, on: peripheral.identifier, provedNow: peerId)")
+            .expect("a verified dial must release the peer its identifier mapped to before");
+        let remap = handshake
+            .find("connections.setPeripheralDeviceId(peerId, for: peripheral.identifier)")
+            .expect("a verified dial maps the identifier");
+        assert!(
+            release < remap,
+            "released after the remap, it would unmap the new peer"
+        );
+        let hello = rn_swift_body(
+            &swift,
+            "private func handleInboundHello(_ value: Data, from central: CBCentral) {",
+        );
+        assert!(
+            hello.contains("PeerLinkResolution.resolveHello(")
+                && hello.contains(
+                    "provedOnThisLink: helloBoundCentrals[central.identifier] != nil || \
+                     announcedPeripherals.contains(central.identifier)"
+                )
+                && hello.contains(
+                    "releaseDisplacedPeer(displaced, on: central.identifier, provedNow: peerId)"
+                ),
+            "a hello must be refused only by a mapping this link proved"
+        );
+        assert!(
+            hello.contains("readIdentityAgain(on: central.identifier) return"),
+            "a refused hello must make this side read the identity again: Android keeps the \
+             link when an app closes its side, so nothing else says the old peer is gone"
+        );
+        let read_again = [
+            "private func queueIdentityRead(on identifier: UUID, minWait: TimeInterval) {",
+            "private func readIdentityNow(on identifier: UUID, over own: CBPeripheral?) {",
+        ]
+        .map(|signature| rn_swift_body(&swift, signature))
+        .join(" ");
+        assert!(
+            read_again.contains("handshakeAgain(on: own)")
+                && !read_again.contains("dropLinkForVanishedServiceInstance")
+                && !read_again.contains("cancelPeripheralConnection"),
+            "a refused hello must read the identity over the live link, never drop it: with two \
+             SDK apps on the peer every hello of the second one asks, and a reconnect brings \
+             the next hello"
+        );
+        assert!(
+            read_again.contains(
+                "askAfterKnownPeer(identifier, holdDial: false) \
+                 attemptConnection(to: peripheral, reason: \"hello_conflict\")"
+            ) && drop_link.contains("askAfterKnownPeer(identifier, holdDial: true)")
+                && handshake.contains("askedAfter.removeValue(forKey: peripheral.identifier)"),
+            "a connection made to ask after a peer must look for it right after our own app, and only \
+             that connection: with none of ours there, a choice by tag could leave it for a third"
+        );
+        assert!(
+            read_again
+                .contains("self.provedAt[identifier].map { $0 >= question.askedAt } ?? false")
+                && handshake.contains("markProved(peripheral.identifier)")
+                && hello.matches("markProved(central.identifier)").count() == 1,
+            "only a proof answers a refused hello: a redial that connects and fails ends the \
+             asking with no answer, and the hello is not repeated. Nor does another hello of the \
+             peer the link has: that it is still here says nothing about our own app beside it"
+        );
+        let again = rn_swift_body(
+            &swift,
+            "private func handshakeAgain(on peripheral: CBPeripheral) {",
+        );
+        assert!(
+            again.contains("setServiceInstanceBinding(.bound(only), for: identifier)")
+                && !again.contains("clearServiceInstanceSelection"),
+            "a second handshake keeps its binding until the discovery is in: with none, what is \
+             sent meanwhile goes to whichever app is listed first"
+        );
+        let finish = rn_swift_body(
+            &swift,
+            "private func finishServiceInstanceSelection(on peripheral: CBPeripheral, timedOut: Bool) {",
+        );
+        assert!(
+            services.contains(
+                "else if instances.count > 1, rehandshaking.contains(peripheral.identifier) { \
+                 beginServiceInstanceSelection(on: peripheral, instances: instances) }"
+            ) && finish.contains(
+                "current !== chosen { dropLinkForVanishedServiceInstance(peripheral) return }"
+            ),
+            "a second handshake must find our own app back beside the one its link settled on, \
+             and reach it on a new link"
+        );
+        assert!(
+            services.contains(
+                "if rehandshaking.contains(peripheral.identifier) { \
+                 dropLinkForVanishedServiceInstance(peripheral) return } \
+                 centralManager?.cancelPeripheralConnection(peripheral)"
+            ),
+            "a second handshake whose service discovery fails must redial, not close for good"
+        );
+        assert!(
+            hello.contains("|| rehandshaking.contains(central.identifier)")
+                && hello.contains(
+                    "ownLinkUp: connections.connectedPeripheral(for: central.identifier) != nil,"
+                ),
+            "a link running the handshake again keeps its peer until the reads say otherwise"
+        );
+        let attempt = rn_swift_body(
+            &swift,
+            "private func performConnectionAttempt(to peripheral: CBPeripheral, reason: String, \
+             rssi: Int16? = nil, desiredRole: MeshController.MeshRole? = nil) {",
+        );
+        assert!(
+            attempt.contains(
+                "if askedAfter[peripheral.identifier]?.isDialHeld(at: Date()) == true { return }"
+            ),
+            "every dial goes through here, and one ahead of the redial finds only the other app"
+        );
+        assert!(
+            hello.contains("waitedFor: askedAfter[central.identifier]"),
+            "a pending redial holds the identifier for the peer it asks after"
+        );
+        assert!(
+            rn_swift_body(
+                &swift,
+                "private func rejectPeerHandshake(for peripheral: CBPeripheral, reason: String, \
+                 detail: String) {",
+            )
+            .contains("if again { dropLinkForVanishedServiceInstance(peripheral) return }"),
+            "a second handshake that fails has an announced peer, so its link is redialled"
+        );
+        assert!(
+            handshake.contains("connections.centralDeviceId(for: peripheral.identifier)"),
+            "a peer known only by its hello is mapped as a central, and must be released too"
+        );
+        let released = rn_swift_body(
+            &swift,
+            "private func releaseDisplacedPeer(_ displaced: String, on identifier: UUID, \
+             provedNow: String) {",
+        );
+        assert!(
+            released.contains("notifyBlePeerLost(deviceId: displaced)"),
+            "the core must hear that the old address is gone"
+        );
+        let unsubscribed = rn_swift_body(
+            &swift,
+            "public func peripheralManager(_ peripheral: CBPeripheralManager, central: CBCentral, \
+             didUnsubscribeFrom characteristic: CBCharacteristic) {",
+        );
+        assert!(
+            unsubscribed.contains("helloBoundCentrals.removeValue(forKey: central.identifier)")
+                && rn_swift_body(&swift, "private func clearLinkState() {")
+                    .contains("helloBoundCentrals.removeAll()"),
+            "a hello's binding ends with the link it was written on"
+        );
+        assert!(
+            rn_swift_body(&swift, "private func notifyBlePeerLost(deviceId: String) {").contains(
+                "helloBoundCentrals = helloBoundCentrals.filter { $0.value != deviceId }"
+            ),
+            "a peer reported lost must be announced by its next hello: an app that was killed \
+             never unsubscribed, and it stayed lost while its messages arrived"
+        );
+
+        // --- Android --------------------------------------------------------
+        let client = rn_source_code_only(
+            "android/src/main/java/com/offlineprotocol/ble/CentralGattClient.kt",
+        );
+        assert!(
+            client.contains("override fun onServiceChanged(gatt: BluetoothGatt) {"),
+            "CentralGattClient.kt must listen for the peer changing its services"
+        );
+        let displace = client
+            .find("releaseDisplacedPeer(address, it, outcome.peerId)")
+            .expect("the identity read must release the peer the address mapped to before");
+        let duplicate = client
+            .find(
+                "if (!alreadyOurs && host.connections.hasOtherUsableLink(outcome.peerId, address,",
+            )
+            .expect("the identity read checks for a duplicate link");
+        assert!(
+            displace < duplicate,
+            "a dial refused as a duplicate still proves the old identity gone"
+        );
+        let redial = client
+            .find(
+                "if (displaced != null && rehandshaking.containsKey(address)) { \
+                 closeGattClient(gatt, \"second_handshake_proved_another_peer\") return }",
+            )
+            .expect("a second handshake that proves somebody else must redial, not take over");
+        assert!(
+            redial < displace,
+            "taken over in place, a link moves to whichever SDK app is still open while the \
+             linked one restarts, and the linked one stays lost when it is back"
+        );
+        let facade = rn_source_code_only(
+            "android/src/main/java/com/offlineprotocol/ble/BleTransportFacade.kt",
+        );
+        assert!(
+            facade.contains(
+                "waitedFor != bound && !connections.isMappingLive(address) -> { \
+                 connections.stopAskingAfter(address) \
+                 centralClient.releaseDisplacedPeer(address, bound, peerId) }"
+            ),
+            "BleTransportFacade.kt must refuse a hello only by a mapping whose link is up"
+        );
+        let held = facade
+            .find("if (connections.isDialHeld(device.address, SystemClock.elapsedRealtime())) {")
+            .expect("connectToDevice must refuse an address held for a redial, whoever asks");
+        let connect = facade
+            .find("connections.registerGatt(device.address, gatt)")
+            .expect("connectToDevice dials");
+        assert!(held < connect);
+        assert_eq!(
+            facade.matches("connections.markProved(address,").count(),
+            1,
+            "only a hello that binds somebody answers a refused one, not the bound peer's next"
+        );
+        assert!(
+            facade.contains("centralClient.readIdentityAgain(address) return"),
+            "a refused hello must make BleTransportFacade.kt read the identity again"
         );
     }
 
