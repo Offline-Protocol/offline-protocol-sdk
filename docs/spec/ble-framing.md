@@ -243,7 +243,9 @@ another application. The same holds for a link that had one instance and
 nothing to choose. The application that comes back may hold a new identity, and
 one that holds the old one was never told who this central is, so a central
 SHOULD either drop the link or run the whole handshake again on it, Hello
-included. If the identity read then proves a different address, the one before
+included. Run again on the same link, it asks the chosen instance first while
+that instance is still there: another application coming up beside it is not a
+reason to leave it. If the identity read then proves a different address, the one before
 it is no longer this link's peer.
 
 App tag is not signed. Any identity key could sign any tag, so a signature would

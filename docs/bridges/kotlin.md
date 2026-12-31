@@ -283,8 +283,11 @@ after them came from a game that wiped its identity while linked.
   `onServiceChanged` (API 31 and later) says that an app on the peer's phone
   quit, came back, or changed its own service, and not which. The link then
   runs the whole handshake again in place: discovery, identity, subscription,
-  hello. A peer that is still the same one is announced again and nothing else
-  changes. A change during a handshake is acted on when it ends, because the
+  hello. The instance the link was talking to is asked first when it is still
+  there, because a fresh choice could land on another app and report lost a peer
+  that never left. A peer that is still the same one is announced again, so the
+  application may see another `neighbor_discovered` for it, and nothing else
+  changes. One that never finishes is redialled after 20 seconds. A change during a handshake is acted on when it ends, because the
   chain is one GATT operation at a time. When the service is not there, the
   app is between two runs, so the link is dropped and redialled, and the
   address is not put on the five-minute list of devices that are not ours
@@ -293,7 +296,11 @@ after them came from a game that wiped its identity while linked.
   naming another peer than its live link proved is either a second SDK app on
   that phone or the same app under a new identity, and the hello cannot say
   which. So it rebinds nothing, and this side reads the Identity characteristic
-  again, dialling back if the link was not its own. A second handshake that
+  again, dialling back if the link was not its own. A link carries nothing
+  while its handshake runs, so an address is asked at most once every 5 seconds
+  and the last hello inside the interval is served at its end. The dial goes
+  through the ordinary gates, and one they refuse (a weak signal, a full
+  phone) is not repeated: the peer's next link asks again. A second handshake that
   fails partway redials its link: the peer is announced already, and closing
   for good would leave it to a fresh advertisement, which a backgrounded iPhone
   may never send. It is the only sign below

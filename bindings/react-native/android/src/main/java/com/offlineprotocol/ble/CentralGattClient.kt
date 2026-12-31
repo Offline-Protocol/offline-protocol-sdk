@@ -197,6 +197,8 @@ internal class CentralGattClient(
 
     companion object {
         private const val TAG = "CentralGattClient"
+        /** Well past a slow handshake (about 5 s on a busy link). */
+        private const val SECOND_HANDSHAKE_DEADLINE_MS = 20_000L
         private const val DUPLICATE_IDENTITY = "duplicate_identity"
         private const val MAX_CONNECTION_RETRIES = 5
         private const val MIN_RECONNECT_INTERVAL_MS = 5_000L
@@ -372,7 +374,30 @@ internal class CentralGattClient(
     // Links running the handshake a second time, from the discovery that
     // starts it to [markLinkReady]. Their peer is announced, so one that
     // fails partway is redialled ([closeGattClient]) and not just closed.
-    private val rehandshaking = ConcurrentHashMap.newKeySet<String>()
+    // The value is the deadline that redials a handshake which never ends: a
+    // discovery the stack accepted and never answered would otherwise leave a
+    // working link not ready for good.
+    private val rehandshaking = ConcurrentHashMap<String, Runnable>()
+
+    // The instance a link was talking to when its second handshake began.
+    private val keptInstanceIds = ConcurrentHashMap<String, Int>()
+
+    // Links whose second handshake is asking the instance they had, with
+    // others there to choose from.
+    private val askingKeptInstance = ConcurrentHashMap.newKeySet<String>()
+
+    // When each address was last asked for its identity because of a hello,
+    // and the ones with a request waiting for the interval to pass.
+    private val identityReadAgainAt = ConcurrentHashMap<String, Long>()
+    private val identityRereads = ConcurrentHashMap.newKeySet<String>()
+
+    /** Ends the second handshake on [address]. Whether one was running. */
+    private fun endRehandshake(address: String): Boolean {
+        keptInstanceIds.remove(address)
+        val deadline = rehandshaking.remove(address) ?: return false
+        bleHandler.removeCallbacks(deadline)
+        return true
+    }
 
     /**
      * Runs the handshake again on [gatt], whose peer changed its services.
@@ -383,8 +408,11 @@ internal class CentralGattClient(
      * nobody there answers to, and the handshake otherwise runs once per
      * connection. Discovering again is what the platform asks for, and the
      * chain that follows reads whoever is there now; a peer that turns out to
-     * be the same one is announced again and nothing else changes. BLE-thread
-     * only.
+     * be the same one is announced again and nothing else changes.
+     *
+     * The instance the link was talking to is asked first when it is still
+     * there. Choosing afresh could pick another app that has come up beside
+     * it, and report lost a peer that never left. BLE-thread only.
      */
     private fun handshakeAgain(gatt: BluetoothGatt) {
         val address = gatt.device.address
@@ -393,7 +421,13 @@ internal class CentralGattClient(
         diagnosticEmitter("info", "BLE peer changed its services; running the handshake again", mapOf("address" to address))
         servicesChanged.remove(address)
         linkReady.remove(address)
-        rehandshaking.add(address)
+        endRehandshake(address)
+        handshakeService(gatt)?.let { keptInstanceIds[address] = it.instanceId }
+        val deadline = Runnable {
+            if (rehandshaking.containsKey(address)) closeGattClient(gatt, "second_handshake_stalled")
+        }
+        rehandshaking[address] = deadline
+        bleHandler.postDelayed(deadline, SECOND_HANDSHAKE_DEADLINE_MS)
         val started = try {
             gatt.discoverServices()
         } catch (e: SecurityException) {
@@ -401,7 +435,7 @@ internal class CentralGattClient(
             false
         }
         if (!started) {
-            rehandshaking.remove(address)
+            endRehandshake(address)
             disconnectToRedial(gatt)
         }
     }
@@ -413,9 +447,25 @@ internal class CentralGattClient(
      * rebinds a link. The peer's own Identity characteristic can, so this side
      * reads it again, over its own link if it has one and by dialling back if
      * not. Below Android 12, where [onServiceChanged] does not exist, this is
-     * the only sign of it. BLE-thread only.
+     * the only sign of it.
+     *
+     * A link carries nothing while its handshake runs, and the sender of a
+     * hello decides when one arrives, so an address is asked at most once per
+     * [MIN_RECONNECT_INTERVAL_MS]. A hello inside the interval is not lost: one
+     * request waits for its end. BLE-thread only.
      */
     fun readIdentityAgain(address: String) {
+        if (!identityRereads.add(address)) return
+        val since = identityReadAgainAt[address]?.let { SystemClock.elapsedRealtime() - it } ?: MIN_RECONNECT_INTERVAL_MS
+        val read = Runnable {
+            if (!identityRereads.remove(address) || host.isShuttingDown()) return@Runnable
+            identityReadAgainAt[address] = SystemClock.elapsedRealtime()
+            readIdentityNow(address)
+        }
+        if (since >= MIN_RECONNECT_INTERVAL_MS) read.run() else bleHandler.postDelayed(read, MIN_RECONNECT_INTERVAL_MS - since)
+    }
+
+    private fun readIdentityNow(address: String) {
         val gatt = host.connections.getGatt(address)
         if (gatt == null) {
             host.bluetoothAdapter?.getRemoteDevice(address)?.let(host::connectToDevice)
@@ -469,6 +519,7 @@ internal class CentralGattClient(
         serviceInstanceProbes.remove(address)
         appTagReadWatchdogs.remove(address)?.let { bleHandler.removeCallbacks(it) }
         boundServiceInstanceIds.remove(address)
+        askingKeptInstance.remove(address)
         // Every caller is a new discovery or the end of the link, and either
         // one settles a change seen before it.
         servicesChanged.remove(address)
@@ -525,7 +576,12 @@ internal class CentralGattClient(
         boundServiceInstanceIds.clear()
         redialOnDisconnect.clear()
         servicesChanged.clear()
+        rehandshaking.values.forEach(bleHandler::removeCallbacks)
         rehandshaking.clear()
+        keptInstanceIds.clear()
+        askingKeptInstance.clear()
+        identityReadAgainAt.clear()
+        identityRereads.clear()
     }
 
     /**
@@ -640,7 +696,11 @@ internal class CentralGattClient(
             // before the device-id read; with one, nothing below changes.
             clearServiceInstanceSelection(address)
             val instances = gatt.services.filter { it.uuid == serviceUuid }
-            if (instances.size > 1) {
+            val kept = keptInstanceIds.remove(address)
+            if (instances.size > 1 && kept != null && instances.any { it.instanceId == kept }) {
+                boundServiceInstanceIds[address] = kept
+                askingKeptInstance.add(address)
+            } else if (instances.size > 1) {
                 serviceInstanceProbes[address] = ServiceInstanceProbe(instances)
                 Log.i(TAG, "$address serves ${instances.size} service instances; choosing one")
                 diagnosticEmitter("info", "BLE peer serves several service instances; choosing one", mapOf(
@@ -1130,7 +1190,7 @@ internal class CentralGattClient(
         linkReady.remove(address)
         // A new connection chooses its service instance afresh.
         clearServiceInstanceSelection(address)
-        rehandshaking.remove(address)
+        endRehandshake(address)
         try {
             Log.d(TAG, "Starting service discovery for $address")
             val discoveryStarted = gatt.discoverServices()
@@ -1434,10 +1494,15 @@ internal class CentralGattClient(
                 return
             }
             is PeerIdentityBinding.Outcome.Verified -> {
+                val displaced = host.connections.deviceIdForAddress(address)?.takeIf { it != outcome.peerId }
+                if (displaced != null && askingKeptInstance.contains(address)) {
+                    // The instance this link had answers as somebody else, and
+                    // the phone has others: a new connection chooses among them.
+                    closeGattClient(gatt, "kept_instance_changed")
+                    return
+                }
                 // Before anything below reads the mapping.
-                host.connections.deviceIdForAddress(address)
-                    ?.takeIf { it != outcome.peerId }
-                    ?.let { releaseDisplacedPeer(address, it, outcome.peerId) }
+                displaced?.let { releaseDisplacedPeer(address, it, outcome.peerId) }
                 if (host.connections.hasOtherUsableLink(outcome.peerId, address, host::isCentralSubscribed)) {
                     refuseDuplicateLink(gatt, outcome.peerId)
                     return
@@ -1469,7 +1534,9 @@ internal class CentralGattClient(
         Log.i(TAG, "Verified peer $peerId, mapping $address -> $peerId")
         host.connections.setDeviceIdentifier(address, peerId)
 
-        val role = host.connections.consumePendingRole(address) ?: MeshController.MeshRole.MEMBER
+        val role = host.connections.consumePendingRole(address)
+            ?: host.connections.connectionRole(peerId)
+            ?: MeshController.MeshRole.MEMBER
         host.meshController.registerConnection(peerId, role)
         host.connections.setConnectionRole(peerId, role)
         host.meshController.markPeerActive(peerId)
@@ -1733,7 +1800,7 @@ internal class CentralGattClient(
             handshakeAgain(gatt)
             return
         }
-        rehandshaking.remove(address)
+        endRehandshake(address)
         Log.i(TAG, "BLE link ready for $address")
         diagnosticEmitter("info", "BLE link ready", mapOf("address" to address))
         linkReady.add(address)
@@ -1751,7 +1818,7 @@ internal class CentralGattClient(
      */
     private fun closeGattClient(gatt: BluetoothGatt, reason: String) {
         val address = gatt.device.address
-        if (rehandshaking.remove(address) && reason != DUPLICATE_IDENTITY) {
+        if (endRehandshake(address) && reason != DUPLICATE_IDENTITY) {
             Log.i(TAG, "Second handshake on $address failed ($reason); redialling")
             advertisedDeviceIds.remove(address)
             cancelMtuWatchdog(address)

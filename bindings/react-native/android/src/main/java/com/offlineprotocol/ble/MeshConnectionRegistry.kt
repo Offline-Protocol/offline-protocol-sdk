@@ -210,6 +210,8 @@ class MeshConnectionRegistry {
         connectionRoles[deviceId] = role
     }
 
+    fun connectionRole(deviceId: String): MeshRole? = connectionRoles[deviceId]
+
     fun removeConnectionRole(deviceId: String) {
         connectionRoles.remove(deviceId)
     }

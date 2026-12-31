@@ -71,6 +71,10 @@ class ServiceChangedTest {
         }
     }
 
+    private fun setInstanceId(service: BluetoothGattService, id: Int) {
+        BluetoothGattService::class.java.getMethod("setInstanceId", Int::class.javaPrimitiveType).invoke(service, id)
+    }
+
     private fun idle() = shadowOf(Looper.getMainLooper()).idle()
 
     /** Discovery and the MTU exchange, up to the device id read. */
@@ -211,6 +215,65 @@ class ServiceChangedTest {
     }
 
     @Test
+    fun `a second handshake nobody answers is redialled`() {
+        readyLink()
+        client.callback.onServiceChanged(gatt)
+        idle()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(19))
+        assertFalse(shadow.closed)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+        assertTrue(shadow.closed)
+        assertTrue("dropped to be redialled, not for good", host.connections.getGatt(address) === gatt)
+    }
+
+    @Test
+    fun `a finished second handshake is left alone by its deadline`() {
+        readyLink()
+        client.callback.onServiceChanged(gatt)
+        idle()
+        discovered()
+        subscribed()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(30))
+        assertFalse(shadow.closed)
+        assertTrue(client.isLinkReady(address))
+    }
+
+    /** Another app comes up on the peer's phone. The first never left. */
+    @Test
+    fun `the instance a link was talking to is asked before any other`() {
+        readyLink()
+        val first = shadow.registered.single()
+        val other = service()
+        setInstanceId(first, 7)
+        setInstanceId(other, 9)
+
+        client.callback.onServiceChanged(gatt)
+        idle()
+        shadow.registered.add(0, other)
+        discovered()
+
+        assertEquals("no app tag is read: there is nothing to choose", listOf(deviceIdUuid), shadow.reads.map { it.uuid })
+        assertTrue("and the first instance is the one asked", shadow.reads.single().service === first)
+    }
+
+    @Test
+    fun `hellos that keep naming somebody else cost one handshake per interval`() {
+        readyLink()
+        client.readIdentityAgain(address)
+        discovered()
+        subscribed()
+        assertEquals(1, shadow.discoveries)
+
+        repeat(10) { client.readIdentityAgain(address) }
+        idle()
+        assertEquals("the link is left to carry", 1, shadow.discoveries)
+        assertTrue(client.isLinkReady(address))
+
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(6))
+        assertEquals("and the last question is still asked, once", 2, shadow.discoveries)
+    }
+
+    @Test
     fun `a first handshake that fails is closed for good`() {
         shadow.registered += service()
         host.connections.registerGatt(address, gatt)
@@ -227,12 +290,9 @@ class ServiceChangedTest {
         assertEquals(1, shadow.discoveries)
         assertFalse(client.isLinkReady(address))
 
-        // A second one while that handshake runs waits for its end.
-        client.readIdentityAgain(address)
-        assertEquals(1, shadow.discoveries)
         discovered()
         subscribed()
-        assertTrue("the new discovery settles both", client.isLinkReady(address))
+        assertTrue(client.isLinkReady(address))
     }
 
     @Test

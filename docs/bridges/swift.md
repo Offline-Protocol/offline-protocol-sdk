@@ -490,8 +490,11 @@ announced with is known to be true any more, and the link is what has to go.
   dropped to ask. With two SDK apps on the peer the answer is that nobody left,
   every hello of the second app asks again, and a reconnect would bring the next
   hello: a loop of drops and redials on a healthy link. At most one read runs
-  every 5 seconds, and while it runs the link keeps the peer it has. A read that
-  fails does drop the link, to be redialled. Android keeps the Bluetooth link when
+  every 5 seconds, and while it runs the link keeps the peer it has. The app the
+  link talks to is the one asked (`handshakeAgain` keeps or records its service
+  instance): a fresh choice could land on another app and report lost a peer
+  that never left. A step that fails, or an instance that is gone, does drop the
+  link, and the redial chooses again. Android keeps the Bluetooth link when
   an app closes its side, so the old identity's central never unsubscribes, and
   the hello of the new one is the only sign of it. The hello itself still
   proves nothing about who left: two SDK apps on one phone share its link.

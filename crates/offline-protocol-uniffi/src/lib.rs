@@ -17244,6 +17244,25 @@ mod tests {
              SDK apps on the peer every hello of the second one asks, and a reconnect brings \
              the next hello"
         );
+        let again = rn_swift_body(
+            &swift,
+            "private func handshakeAgain(on peripheral: CBPeripheral) {",
+        );
+        assert!(
+            again.contains("setServiceInstanceBinding(.bound(only), for: identifier)")
+                && !again.contains("clearServiceInstanceSelection"),
+            "a second handshake asks the instance the link already talks to: with no binding, \
+             what is sent meanwhile goes to whichever app is listed first, and a fresh choice \
+             reports lost a peer that never left"
+        );
+        assert!(
+            services.contains(
+                "if rehandshaking.contains(peripheral.identifier) { \
+                 dropLinkForVanishedServiceInstance(peripheral) return } \
+                 centralManager?.cancelPeripheralConnection(peripheral)"
+            ),
+            "a second handshake whose service discovery fails must redial, not close for good"
+        );
         assert!(
             hello.contains("|| rehandshaking.contains(central.identifier)"),
             "a link running the handshake again keeps its peer until the reads say otherwise"

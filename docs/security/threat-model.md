@@ -816,6 +816,12 @@ or a routed mesh is A2.
 on a carrier where both sides speak first by design, and it would still prove
 only possession of the key, which every frame the address sends proves anyway.
 
+A Hello naming another peer than its live link proved also makes the receiver
+read the sender's identity again, over the link or by dialling back. A sender
+that repeats one costs the receiver a handshake each time, and an Android
+receiver's own link carries nothing while it runs. Both platforms ask one
+address at most once every 5 seconds.
+
 **What bounds it:** the replayer holds a link it cannot use. It cannot produce
 a frame the address must sign, so every message it sends under the borrowed
 label is refused above this layer, and what it gains is at most a slot in the

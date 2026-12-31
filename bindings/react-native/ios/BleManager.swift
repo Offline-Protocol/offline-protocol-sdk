@@ -3897,6 +3897,10 @@ extension BleManager: CBPeripheralDelegate {
         if let error = error {
             print("[BleManager] Error discovering services: \(error)")
             emitDiagnostic("error", "Error discovering services", context: ["error": error.localizedDescription])
+            if rehandshaking.contains(peripheral.identifier) {
+                dropLinkForVanishedServiceInstance(peripheral)
+                return
+            }
             // Clean up failed connection to free the slot
             centralManager?.cancelPeripheralConnection(peripheral)
             _ = connections.removePeripheral(peripheral.identifier)
@@ -5106,12 +5110,32 @@ extension BleManager: CBPeripheralManagerDelegate {
     /// Runs the whole handshake again on a live link, from service discovery
     /// to our hello. The link keeps its peer until the reads say otherwise:
     /// `rehandshaking` stands in for the proof cleared here, so a hello that
-    /// lands meanwhile cannot take the link. A read that fails drops the link
-    /// to be redialled (`rejectPeerHandshake`). Main only.
+    /// lands meanwhile cannot take the link. Any step that fails drops the
+    /// link to be redialled. Main only.
+    ///
+    /// The question is whether the app this link talks to is still who it was,
+    /// so that app is the one asked: the link stays bound to its instance, or
+    /// is bound to the only one it had. Choosing afresh could pick another
+    /// app's instance, and report lost a peer that never left; and with no
+    /// binding, what is sent meanwhile goes to whichever instance is listed
+    /// first. If the instance has gone, `didDiscoverServices` drops the link,
+    /// and the redial chooses.
     private func handshakeAgain(on peripheral: CBPeripheral) {
         let identifier = peripheral.identifier
-        // Being dropped already; the redial reads everything afresh.
-        if case .dropping? = serviceInstanceBinding(for: identifier) { return }
+        // A first handshake still running reads the identity anyway.
+        guard announcedPeripherals.contains(identifier) || rehandshaking.contains(identifier) else { return }
+        switch serviceInstanceBinding(for: identifier) {
+        case .choosing?, .dropping?:
+            return
+        case .bound?:
+            break
+        case nil:
+            guard let only = handshakeService(on: peripheral) else {
+                dropLinkForVanishedServiceInstance(peripheral)
+                return
+            }
+            setServiceInstanceBinding(.bound(only), for: identifier)
+        }
         print("[BleManager] Running the handshake again on \(identifier)")
         emitDiagnostic("info", "BLE link running the handshake again", context: [
             "peripheral": identifier.uuidString,
@@ -5121,7 +5145,6 @@ extension BleManager: CBPeripheralManagerDelegate {
         verifiedPeerAddresses.removeValue(forKey: identifier)
         announcedPeripherals.remove(identifier)
         helloWritten.remove(identifier)
-        clearServiceInstanceSelection(for: identifier)
         peripheral.discoverServices([SERVICE_UUID])
     }
 
