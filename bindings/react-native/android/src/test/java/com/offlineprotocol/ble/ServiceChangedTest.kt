@@ -306,6 +306,21 @@ class ServiceChangedTest {
     }
 
     @Test
+    fun `a late answer from an instance passed over is not the handshake's`() {
+        dialBack()
+        val back = ours
+        val other = known
+        assertTrue(chooseBetween(back, other) === back)
+        val reads = shadow.reads.size
+        client.callback.onCharacteristicRead(gatt, other.getCharacteristic(deviceIdUuid), BluetoothGatt.GATT_FAILURE)
+        idle()
+        assertFalse("nor its failure the link's", shadow.closed)
+        client.callback.onCharacteristicRead(gatt, other.getCharacteristic(deviceIdUuid), BluetoothGatt.GATT_SUCCESS)
+        idle()
+        assertEquals("the identity is not read on it either", reads, shadow.reads.size)
+    }
+
+    @Test
     fun `a dial back goes to our own app if it is there`() {
         dialBack()
         val back = ours

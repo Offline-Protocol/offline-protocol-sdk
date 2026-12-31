@@ -492,7 +492,8 @@ announced with is known to be true any more, and the link is what has to go.
   hello: a loop of drops and redials on a healthy link. At most one read runs
   every 5 seconds, and while it runs the link keeps the peer it has. The hello is
   not repeated, so the question stays open until somebody has been proved there,
-  for at most three tries in two minutes. With several instances our own app's
+  for at most three tries in two minutes. A second handshake that never finishes
+  is redialled after 20 seconds. With several instances our own app's
   comes first and then the one of the peer the link has, on a second handshake
   as on a redial; another instance winning drops the link, and so does a step
   that fails or an instance that is gone. The redial that follows, and a

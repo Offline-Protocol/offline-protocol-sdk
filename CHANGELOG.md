@@ -32,7 +32,10 @@ Questions about a release, or about upgrading to one? Ask in the
   the new one discovered: a phone that is told a new name on a live link reads
   the other's identity again instead of refusing it for good. That check can
   repeat `neighbor_discovered` for a peer that never left, so treat the event as
-  "is here", not "has just arrived".
+  "is here", not "has just arrived". Where the other phone runs several SDK
+  apps, a link that had settled on another app moves to yours when it is there,
+  and `neighbor_lost` for the other app's peer then means that this phone no
+  longer reaches it directly, not that its app has stopped.
 
 ## [0.36.0] — 2026-12-24
 

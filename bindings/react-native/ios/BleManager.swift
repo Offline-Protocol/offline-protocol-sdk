@@ -577,6 +577,13 @@ public class BleManager: NSObject, TransportManager {
 
     /// The instance each of those was talking to when it began. Main only.
     private var rehandshakingFrom: [UUID: CBService] = [:]
+
+    /// Which second handshake each of those is, for its deadline. Main only.
+    private var rehandshakeRuns: [UUID: UUID] = [:]
+
+    /// How long a second handshake may take, well past a slow one. A step
+    /// CoreBluetooth never answers would otherwise leave the link asking.
+    private let SECOND_HANDSHAKE_DEADLINE: TimeInterval = 20
     /// Rate limiter for provisional unknown bootstrap attempts
     private var unknownBootstrapAttempts: [UUID: Date] = [:]
     private let NON_MESH_CACHE_TTL: TimeInterval = 300.0 // 5 minutes
@@ -1026,6 +1033,7 @@ public class BleManager: NSObject, TransportManager {
         provedAt.removeAll()
         rehandshaking.removeAll()
         rehandshakingFrom.removeAll()
+        rehandshakeRuns.removeAll()
         // The mesh counts the same links; without this it stays full.
         meshController.registerAllDisconnected()
         discoveredPeripherals.removeAll()
@@ -3837,6 +3845,7 @@ extension BleManager: CBCentralManagerDelegate {
         helloWritten.remove(peripheral.identifier)
         rehandshaking.remove(peripheral.identifier)
         rehandshakingFrom.removeValue(forKey: peripheral.identifier)
+        rehandshakeRuns.removeValue(forKey: peripheral.identifier)
         clearServiceInstanceSelection(for: peripheral.identifier)
         if logThrottler.shouldLog(key: "disconnect_\(peripheral.identifier.uuidString)", interval: 10) {
             let errorDescription = (error as NSError?)?.localizedDescription ?? "none"
@@ -4313,6 +4322,7 @@ extension BleManager: CBPeripheralDelegate {
         announcedPeripherals.insert(peripheral.identifier)
         rehandshaking.remove(peripheral.identifier)
         rehandshakingFrom.removeValue(forKey: peripheral.identifier)
+        rehandshakeRuns.removeValue(forKey: peripheral.identifier)
         askedAfter.removeValue(forKey: peripheral.identifier)
         markProved(peripheral.identifier)
         print("[BleManager] ✅ Verified peer \(peerId) for peripheral \(peripheral.identifier)")
@@ -5165,7 +5175,10 @@ extension BleManager: CBPeripheralManagerDelegate {
                 ?? connections.peripheralDeviceId(for: central.identifier),
             provedOnThisLink: helloBoundCentrals[central.identifier] != nil
                 || announcedPeripherals.contains(central.identifier)
-                || rehandshaking.contains(central.identifier),
+                || rehandshaking.contains(central.identifier)
+                // Our own link reads the identity itself, if it has not yet:
+                // another app's hello must not settle it first.
+                || connections.connectedPeripheral(for: central.identifier) != nil,
             waitedFor: askedAfter[central.identifier].flatMap { $0.isWaitedFor(at: Date()) ? $0.peerId : nil }
         )
         switch resolution {
@@ -5348,6 +5361,14 @@ extension BleManager: CBPeripheralManagerDelegate {
             setServiceInstanceBinding(.bound(only), for: identifier)
         }
         rehandshakingFrom[identifier] = handshakeService(on: peripheral)
+        let run = UUID()
+        rehandshakeRuns[identifier] = run
+        DispatchQueue.main.asyncAfter(deadline: .now() + SECOND_HANDSHAKE_DEADLINE) { [weak self, weak peripheral] in
+            guard let self = self, let peripheral = peripheral,
+                  self.rehandshakeRuns[identifier] == run,
+                  self.rehandshaking.contains(identifier) else { return }
+            self.dropLinkForVanishedServiceInstance(peripheral)
+        }
         print("[BleManager] Running the handshake again on \(identifier)")
         emitDiagnostic("info", "BLE link running the handshake again", context: [
             "peripheral": identifier.uuidString,

@@ -1168,8 +1168,13 @@ internal class CentralGattClient(
                 }
                 return
             }
+            val instanceId = characteristic.service?.instanceId
             bleHandler.post {
                 if (host.isShuttingDown()) return@post
+                // An answer from an instance the choice passed over, come too
+                // late for it, says nothing about this link.
+                val talkingTo = handshakeService(gatt)?.instanceId
+                if (instanceId != null && talkingTo != null && instanceId != talkingTo) return@post
                 handleCharacteristicReadOnBleThread(gatt, charUuid, snapshot, status)
             }
         }

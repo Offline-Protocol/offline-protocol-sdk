@@ -17296,7 +17296,10 @@ mod tests {
             "a second handshake whose service discovery fails must redial, not close for good"
         );
         assert!(
-            hello.contains("|| rehandshaking.contains(central.identifier)"),
+            hello.contains("|| rehandshaking.contains(central.identifier)")
+                && hello.contains(
+                    "|| connections.connectedPeripheral(for: central.identifier) != nil,"
+                ),
             "a link running the handshake again keeps its peer until the reads say otherwise"
         );
         let attempt = rn_swift_body(
