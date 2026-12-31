@@ -23741,11 +23741,13 @@ fn test_process_svc_discover_response_emits_event() {
         events_handle.lock().unwrap().push(event);
     });
 
+    protocol.start().unwrap();
+    let asked = protocol.discover_services(None).unwrap();
     let content = format!(
         "{}{}",
         SVC_DISCOVER_RESPONSE,
         serde_json::json!({
-            "query_id": "q-123",
+            "query_id": asked,
             "service_id": "weather",
             "version": "2.0",
             "provider_peer_id": id("bob"),
@@ -23758,7 +23760,13 @@ fn test_process_svc_discover_response_emits_event() {
     let result = protocol.process_internal_message(&message);
     assert!(matches!(result, Some(InternalMessageResult::Consumed)));
 
-    let captured = events.lock().unwrap();
+    let captured: Vec<Event> = events
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|event| matches!(event, Event::ServiceDiscovered { .. }))
+        .cloned()
+        .collect();
     assert_eq!(captured.len(), 1);
     match &captured[0] {
         Event::ServiceDiscovered {
@@ -23769,7 +23777,7 @@ fn test_process_svc_discover_response_emits_event() {
             hop_count,
             ..
         } => {
-            assert_eq!(query_id, "q-123");
+            assert_eq!(query_id, &asked);
             assert_eq!(service_id, "weather");
             assert_eq!(version, "2.0");
             assert_eq!(provider_peer_id, &id("bob"));

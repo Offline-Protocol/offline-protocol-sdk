@@ -62,7 +62,7 @@ impl OfflineProtocol {
     /// all of them alike left the phone in the room unasked most of the time.
     /// The relay's share is drawn afresh on every call, so asking again
     /// reaches others.
-    pub(super) fn discovery_targets(&self, except: Option<&str>, max: usize) -> Vec<String> {
+    pub(super) fn discovery_targets(&self, except: &[&str], max: usize) -> Vec<String> {
         // From the links themselves: a quiet neighbour ages out of
         // `known_peers` while its link is up.
         let links: HashSet<String> = self
@@ -73,7 +73,7 @@ impl OfflineProtocol {
             .collect();
         let mut targets: Vec<String> = links
             .iter()
-            .filter(|peer| Some(peer.as_str()) != except && !self.is_user_blocked(peer))
+            .filter(|peer| !except.contains(&peer.as_str()) && !self.is_user_blocked(peer))
             .cloned()
             .collect();
         if targets.len() < max {
@@ -92,7 +92,7 @@ impl OfflineProtocol {
                 .known_peers
                 .iter()
                 .filter(|(peer, heard)| {
-                    Some(peer.as_str()) != except
+                    !except.contains(&peer.as_str())
                         && !links.contains(*peer)
                         && may_reach(peer, **heard)
                 })
@@ -128,10 +128,20 @@ impl OfflineProtocol {
             message
                 .metadata
                 .insert(EXPIRES_META_KEY.to_string(), expires_at.to_string());
-            if self.awaited_query_verdicts.len() < MAX_AWAITED_QUERY_VERDICTS {
-                self.awaited_query_verdicts
-                    .insert(message.id.clone(), (recipient.to_string(), Instant::now()));
+            // Full, the oldest goes: a carrier that never refuses fills this,
+            // and the newest is the one whose verdict is still to come.
+            if self.awaited_query_verdicts.len() >= MAX_AWAITED_QUERY_VERDICTS {
+                let oldest = self
+                    .awaited_query_verdicts
+                    .iter()
+                    .min_by_key(|(_, (_, sent_at))| *sent_at)
+                    .map(|(id, _)| id.clone());
+                if let Some(oldest) = oldest {
+                    self.awaited_query_verdicts.remove(&oldest);
+                }
             }
+            self.awaited_query_verdicts
+                .insert(message.id.clone(), (recipient.to_string(), Instant::now()));
         }
         let previous_transport = self.transport_manager.current_transport();
         self.transport_manager.send(&message)?;

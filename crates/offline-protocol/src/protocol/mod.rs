@@ -340,7 +340,7 @@ pub struct OfflineProtocol {
     pub(crate) key_package_sent_to: HashMap<String, (Instant, u32)>,
 
     /// All discovered/connected peers, tracked independently of encryption.
-    /// Used by service discovery to know who to broadcast queries to.
+    /// Used by service discovery to know who else to ask besides linked peers.
     /// Values are last-seen instants: refreshed on every discovery signal,
     /// swept by [`Self::prune_stale_known_peers`] after `KNOWN_PEER_TTL_SECS`,
     /// and used to pick the least-recently-seen victim when an insert hits

@@ -450,7 +450,7 @@ impl OfflineProtocol {
         // Service discovery messages are internal control messages (not user
         // content), so they are exempt from require_encryption.
 
-        let peers = self.discovery_targets(None, DISCOVERY_INITIAL_BROADCAST_MAX);
+        let peers = self.discovery_targets(&[], DISCOVERY_INITIAL_BROADCAST_MAX);
         let result = self
             .mesh_services
             .discover_services(&self.local_id, &peers, service_id)

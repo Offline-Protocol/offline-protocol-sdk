@@ -20,8 +20,8 @@ use offline_protocol_core::{Message, MessagePriority};
 use offline_protocol_mls::{EncryptedMessage, WelcomeMessage};
 use offline_protocol_sealed::{SessionCorroboration, SVC_SEALED_V1, SVC_SUB_V1};
 use offline_protocol_services::{
-    is_subscription_frame, ServiceAction, DISCOVERY_GOSSIP_MAX_FANOUT, SVC_DISCOVER_QUERY,
-    SVC_MESSAGE_PREFIX, SVC_REQUEST, SVC_RESPONSE,
+    is_subscription_frame, MeshServices, ServiceAction, DISCOVERY_GOSSIP_MAX_FANOUT,
+    SVC_DISCOVER_QUERY, SVC_MESSAGE_PREFIX, SVC_REQUEST, SVC_RESPONSE,
 };
 use offline_protocol_transport::TransportType;
 use tracing::{debug, error, info, warn};
@@ -2705,7 +2705,10 @@ impl OfflineProtocol {
         }
         // Only a query is passed on, so only a query needs somebody to go to.
         let peers = if content.starts_with(SVC_DISCOVER_QUERY) {
-            self.discovery_targets(Some(sender), DISCOVERY_GOSSIP_MAX_FANOUT)
+            // The asker needs no copy, and must not take a place from
+            // somebody who does.
+            let originator = MeshServices::query_originator(content).unwrap_or_default();
+            self.discovery_targets(&[sender, &originator], DISCOVERY_GOSSIP_MAX_FANOUT)
         } else {
             Vec::new()
         };

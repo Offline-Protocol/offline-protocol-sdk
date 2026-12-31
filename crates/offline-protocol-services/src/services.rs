@@ -293,6 +293,25 @@ impl MeshServices {
         &self.seen_discovery_queries
     }
 
+    /// Whether `query_id` was asked or passed on within the dedup window.
+    fn remembers_query(&self, query_id: &str) -> bool {
+        self.seen_discovery_queries
+            .get(query_id)
+            .is_some_and(|seen| seen.elapsed().as_secs() < DISCOVERY_QUERY_DEDUP_TTL_SECS)
+    }
+
+    /// Who first asked the discovery query in `content`, by the query's own
+    /// word. `None` for anything else.
+    pub fn query_originator(content: &str) -> Option<String> {
+        let data = content.strip_prefix(SVC_DISCOVER_QUERY)?;
+        if data.len() > MAX_SERVICE_PAYLOAD_SIZE {
+            return None;
+        }
+        serde_json::from_str::<ServiceDiscoveryQueryPayload>(data)
+            .ok()
+            .map(|payload| payload.originator)
+    }
+
     /// Inserts a query ID into the dedup map, evicting the oldest entry if at capacity.
     fn record_seen_query(&mut self, query_id: String) {
         if self.seen_discovery_queries.len() >= DISCOVERY_QUERY_MAX_DEDUP_ENTRIES {
@@ -475,13 +494,6 @@ impl MeshServices {
             }
         };
 
-        info!(
-            query_id = %payload.query_id,
-            service_id = %payload.service_id,
-            provider = %payload.provider_peer_id,
-            "Service discovered"
-        );
-
         // If we are not the originator, forward the response toward them
         if !payload.originator.is_empty() && payload.originator != user_id {
             debug!(
@@ -500,6 +512,24 @@ impl MeshServices {
                 events_to_emit: vec![],
             });
         }
+
+        // An answer is good for as long as its question is remembered. One a
+        // relay's mailbox kept arrives whenever its asker comes back, naming a
+        // provider that may be long gone, and only the asker can tell.
+        if !self.remembers_query(&payload.query_id) {
+            debug!(query_id = %payload.query_id, "Answer to a question not asked lately, dropping");
+            return Some(ServiceAction::Consumed {
+                messages_to_send: vec![],
+                events_to_emit: vec![],
+            });
+        }
+
+        info!(
+            query_id = %payload.query_id,
+            service_id = %payload.service_id,
+            provider = %payload.provider_peer_id,
+            "Service discovered"
+        );
 
         Some(ServiceAction::Consumed {
             messages_to_send: vec![],
@@ -902,6 +932,7 @@ mod tests {
             serde_json::to_string(&payload).unwrap()
         );
 
+        svc.record_seen_query("q-123".to_string());
         let action = svc.handle_incoming_message(&content, "bob", 0, "user1", &[]);
         match action {
             ServiceAction::Consumed { events_to_emit, .. } => {
@@ -1484,6 +1515,15 @@ mod tests {
             serde_json::to_string(&payload).unwrap()
         );
 
+        // Nobody asked, or long enough ago to have been forgotten.
+        let unasked = svc.handle_incoming_message(&content, "relay_node", 0, "me", &[]);
+        assert!(matches!(
+            unasked,
+            ServiceAction::Consumed { messages_to_send, events_to_emit }
+                if messages_to_send.is_empty() && events_to_emit.is_empty()
+        ));
+
+        svc.record_seen_query("q-300".to_string());
         let action = svc.handle_incoming_message(&content, "relay_node", 0, "me", &[]);
         match action {
             ServiceAction::Consumed {

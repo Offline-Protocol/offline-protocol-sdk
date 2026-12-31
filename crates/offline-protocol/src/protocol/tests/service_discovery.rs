@@ -493,6 +493,48 @@ fn a_peer_the_relay_refused_is_not_asked_through_it_again() {
     }
 }
 
+/// A carrier that never answers fills the record of queries awaiting a
+/// verdict, and must not stop the next refusal from counting.
+#[test]
+fn a_silent_carrier_does_not_hide_a_later_refusal() {
+    let (mut alice, _ble, relay) = online_device();
+    for _ in 0..20 {
+        alice.discover_services(Some(SERVICE)).unwrap();
+    }
+    relay.clear_sent_messages();
+    for _ in 0..4 {
+        alice.discover_services(Some(SERVICE)).unwrap();
+        answer_queries(&mut alice, &relay, REFUSED);
+    }
+    alice.discover_services(Some(SERVICE)).unwrap();
+    assert!(queries(&relay).is_empty(), "all thirty have been refused");
+}
+
+/// Five links, one of them the asker's: the fifth place is somebody else's.
+#[test]
+fn the_asker_takes_no_place_in_the_fan_out() {
+    let (mut alice, ble, relay) = online_device();
+    for peer in ["carol", "dave", "erin", "asker"] {
+        ble.add_connected_peer(id(peer), -55);
+    }
+    let query = signed_frame(
+        &id("bob"),
+        &id("alice"),
+        &format!(
+            "{SVC_DISCOVER_QUERY}{}",
+            serde_json::json!({
+                "query_id": MessageId::new().as_str(),
+                "originator": id("asker"),
+                "service_id": SERVICE,
+                "remaining_hops": 10
+            })
+        ),
+    );
+    alice.process_internal_message(&query);
+    let over_links = queries(&ble).len();
+    assert_eq!((over_links, over_links + queries(&relay).len()), (3, 5));
+}
+
 /// Nothing but the peer itself says it is back before the verdict lapses, ten
 /// minutes on, and an application asks again exactly when it appears.
 #[test]
