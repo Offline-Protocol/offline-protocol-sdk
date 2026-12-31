@@ -145,7 +145,8 @@ every fragment the central wrote waits for it. The hello removes the dial:
   The exception is a link this device dropped, or dials, to ask whether that
   peer is still there: until it has asked, and for at most 15 seconds, a hello
   naming another peer is refused, or another application on the same phone would
-  settle the question before the peer had time to return.
+  settle the question before the peer had time to return. The device SHOULD NOT
+  dial that address for the first 5 seconds either, for the same reason.
   A peripheral that refuses a hello on a live link SHOULD then read the
   sender's Identity characteristic, connecting to it if it has to and without
   dropping the link, which may well be healthy. The link can

@@ -270,9 +270,11 @@ it to redial when the service is not there or somebody else answers. The redial
 comes about 5 seconds later and looks for the old peer first. If it proves a
 different identity, the old peer is reported lost and the new one discovered.
 With several SDK apps on that phone, an app that takes longer than that to come
-back loses the link to another one, and is reached again once the link drops. The
-same goes for a hello on a new link: an address remembered from a link that
-has ended gives way to it, and only a mapping a live link proved refuses it.
+back loses the link to another one, and is reached again once the link drops.
+
+A hello on a new link settles who is there too: an address remembered from a
+link that has ended gives way to it. A mapping a live link proved refuses it,
+and so does an address held for the redial above.
 A refused hello makes this side read the peer's identity again, dialling back
 if it has to, because a link can outlive the app that proved it with no sign to
 the other end.

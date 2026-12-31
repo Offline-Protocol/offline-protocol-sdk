@@ -206,7 +206,6 @@ internal class CentralGattClient(
         private const val KNOWN_PEER_WAIT_MS = 15_000L
         /** Well past a slow handshake (about 5 s on a busy link). */
         private const val SECOND_HANDSHAKE_DEADLINE_MS = 20_000L
-        private const val DUPLICATE_IDENTITY = "duplicate_identity"
         private const val MAX_CONNECTION_RETRIES = 5
         private const val MIN_RECONNECT_INTERVAL_MS = 5_000L
         private const val MAX_RECONNECT_INTERVAL_MS = 60_000L
@@ -365,8 +364,16 @@ internal class CentralGattClient(
         var readInFlight = -1
     }
 
-    private fun askAfterKnownPeer(address: String) =
-        host.connections.askAfterKnownPeer(address, SystemClock.elapsedRealtime() + KNOWN_PEER_WAIT_MS)
+    /** [holdDial] when the peer's app is to be given time to come back first:
+     *  as long as the first backoff, which is what redials it. */
+    private fun askAfterKnownPeer(address: String, holdDial: Boolean) {
+        val now = SystemClock.elapsedRealtime()
+        host.connections.askAfterKnownPeer(
+            address,
+            dialFrom = if (holdDial) now + MIN_RECONNECT_INTERVAL_MS else now,
+            waitUntil = now + KNOWN_PEER_WAIT_MS,
+        )
+    }
 
     private val serviceInstanceProbes = ConcurrentHashMap<String, ServiceInstanceProbe>()
     private val appTagReadWatchdogs = ConcurrentHashMap<String, Runnable>()
@@ -442,7 +449,7 @@ internal class CentralGattClient(
         endRehandshake(address)
         // Should the instance it had be gone, the choice still looks for the
         // peer: its app may have registered again beside others.
-        askAfterKnownPeer(address)
+        askAfterKnownPeer(address, holdDial = false)
         handshakeService(gatt)?.let { keptInstanceIds[address] = it.instanceId }
         val deadline = Runnable {
             if (rehandshaking.containsKey(address) && host.connections.getGatt(address) === gatt) closeGattClient(gatt, "second_handshake_stalled")
@@ -457,7 +464,7 @@ internal class CentralGattClient(
         }
         if (!started) {
             endRehandshake(address)
-            disconnectToRedial(gatt)
+            disconnectToRedial(gatt, holdDial = true)
         }
     }
 
@@ -473,33 +480,45 @@ internal class CentralGattClient(
      * A link carries nothing while its handshake runs, and the sender of a
      * hello decides when one arrives, so an address is asked at most once per
      * [MIN_RECONNECT_INTERVAL_MS]. A hello inside the interval is not lost: one
-     * request waits for its end. Nor does it hurry a redial that is already
-     * going to ask: that one waits to give the known peer time to come back,
-     * and this one runs only if it never got an answer. BLE-thread only.
+     * request waits for its end. With no link of our own the known peer is
+     * first given time to come back, as before a redial: its app may be
+     * restarting with another SDK app open beside it. A redial already going
+     * to ask is not hurried, and this runs only if that got no answer.
+     * BLE-thread only.
      */
     fun readIdentityAgain(address: String) {
         if (!identityRereads.add(address)) return
         val now = SystemClock.elapsedRealtime()
+        identityReadAgainAt.values.removeIf { now - it >= MIN_RECONNECT_INTERVAL_MS }
         val interval = identityReadAgainAt[address]?.let { it + MIN_RECONNECT_INTERVAL_MS - now } ?: 0L
-        val redial = if (host.connections.getGatt(address) == null) {
-            host.connections.peerWaitedFor(address, now)?.let { it.second - now }
-        } else {
-            null
-        }
+        val linked = host.connections.getGatt(address) != null
+        val redial = if (linked) null else host.connections.peerWaitedFor(address, now)?.second
+        if (!linked && redial == null) askAfterKnownPeer(address, holdDial = true)
+        val asking = !linked && host.connections.knownPeerFor(address) != null
+        val wait = maxOf(interval, if (linked) 0L else redial?.minus(now) ?: MIN_RECONNECT_INTERVAL_MS)
+
         val read = Runnable {
             if (!identityRereads.remove(address) || host.isShuttingDown()) return@Runnable
-            if (redial != null && host.connections.knownPeerFor(address) == null) return@Runnable
-            identityReadAgainAt[address] = SystemClock.elapsedRealtime()
+            // Answered meanwhile.
+            if (asking && host.connections.knownPeerFor(address) == null) return@Runnable
+            val ranAt = SystemClock.elapsedRealtime()
+            if (linked && host.connections.getGatt(address) == null &&
+                host.connections.peerWaitedFor(address, ranAt) != null
+            ) {
+                // The link was dropped to ask while this waited.
+                readIdentityAgain(address)
+                return@Runnable
+            }
+            identityReadAgainAt[address] = ranAt
             readIdentityNow(address)
         }
-        val wait = maxOf(interval, redial ?: 0L)
         if (wait <= 0L) read.run() else bleHandler.postDelayed(read, wait)
     }
 
     private fun readIdentityNow(address: String) {
         val gatt = host.connections.getGatt(address)
         if (gatt == null) {
-            askAfterKnownPeer(address)
+            askAfterKnownPeer(address, holdDial = false)
             host.bluetoothAdapter?.getRemoteDevice(address)?.let(host::connectToDevice)
             // Refused by a gate: the next connection here is an ordinary one.
             if (host.connections.getGatt(address) == null) host.connections.stopAskingAfter(address)
@@ -568,11 +587,14 @@ internal class CentralGattClient(
      * the stale-address branch of [handleDisconnected] would otherwise drop
      * this address instead of redialling it, leaving the redial to a fresh
      * advertisement that a backgrounded iPhone may never send.
+     *
+     * [holdDial] refuses every earlier dial of the address, for a link whose
+     * peer's app may be between two runs.
      */
-    fun disconnectToRedial(gatt: BluetoothGatt) {
+    fun disconnectToRedial(gatt: BluetoothGatt, holdDial: Boolean = false) {
         val address = gatt.device.address
         redialOnDisconnect.add(address)
-        askAfterKnownPeer(address)
+        askAfterKnownPeer(address, holdDial)
         try {
             gatt.disconnect()
         } catch (e: Exception) {
@@ -1689,7 +1711,7 @@ internal class CentralGattClient(
         )
         host.connections.consumePendingRole(address)
         bindRefusedDialServerLink(address, peerId)
-        closeGattClient(gatt, DUPLICATE_IDENTITY)
+        closeGattClient(gatt, "duplicate_identity")
     }
 
     /**
@@ -1870,8 +1892,7 @@ internal class CentralGattClient(
      * Closes [gatt] for good, or, when it was running the handshake a second
      * time, drops it to be redialled. Such a link had a peer, which is still
      * announced: closed for good it would wait for a fresh advertisement,
-     * which a backgrounded iPhone may never send. A link refused because the
-     * peer has a better one is not redialled either way.
+     * which a backgrounded iPhone may never send.
      */
     private fun closeGattClient(gatt: BluetoothGatt, reason: String) {
         val address = gatt.device.address
@@ -1879,12 +1900,12 @@ internal class CentralGattClient(
         // the redial. An operation that was still pending fails about now, and
         // closing for that would take the callback away.
         if (redialOnDisconnect.contains(address) && host.connections.getGatt(address) === gatt) return
-        if (endRehandshake(address) && reason != DUPLICATE_IDENTITY) {
+        if (endRehandshake(address)) {
             Log.i(TAG, "Second handshake on $address failed ($reason); redialling")
             advertisedDeviceIds.remove(address)
             cancelMtuWatchdog(address)
             clearServiceInstanceSelection(address)
-            disconnectToRedial(gatt)
+            disconnectToRedial(gatt, holdDial = true)
             return
         }
         try {

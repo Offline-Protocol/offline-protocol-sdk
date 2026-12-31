@@ -80,6 +80,8 @@ class MeshConnectionRegistry {
 
     fun removeIdentifiersForAddress(address: String) {
         val deviceId = addressToDevice.remove(address)
+        // Nobody is known there any more, so there is nobody to ask after.
+        askedAfter.remove(address)
         if (deviceId != null) {
             // Only if it still points here: a peer that came back from a new
             // address (iOS rotates its random address across a Bluetooth
@@ -263,8 +265,9 @@ class MeshConnectionRegistry {
     fun isMappingLive(address: String): Boolean =
         establishedClients.contains(address) || provedServerLinks.contains(address)
 
-    /** The peer a redial asks after, and until when it is waited for. */
-    private class KnownPeer(val peerId: String, val waitUntil: Long)
+    /** The peer a redial asks after, when the address may be dialled, and
+     *  until when it is waited for. */
+    private class KnownPeer(val peerId: String, val dialFrom: Long, val waitUntil: Long)
 
     private val askedAfter = ConcurrentHashMap<String, KnownPeer>()
 
@@ -274,11 +277,18 @@ class MeshConnectionRegistry {
      * choice looks for this peer before our own app, and until [waitUntil]
      * nobody else's hello takes the address: the link's own proof ended with
      * it, and another app's hello would otherwise settle the question before
-     * it is asked. Does nothing for an unmapped address.
+     * it is asked. Nor is the address dialled before [dialFrom], whoever asks:
+     * a scan result or a waiting fragment would reach a phone whose app is
+     * between two runs, and find only the other one. Does nothing for an
+     * unmapped address.
      */
-    fun askAfterKnownPeer(address: String, waitUntil: Long) {
-        addressToDevice[address]?.let { askedAfter[address] = KnownPeer(it, waitUntil) }
+    fun askAfterKnownPeer(address: String, dialFrom: Long, waitUntil: Long) {
+        addressToDevice[address]?.let { askedAfter[address] = KnownPeer(it, dialFrom, waitUntil) }
     }
+
+    /** Whether [address] is not to be dialled yet at [now]. */
+    fun isDialHeld(address: String, now: Long): Boolean =
+        askedAfter[address]?.let { now < it.dialFrom } ?: false
 
     /** The peer the next connection to [address] looks for first. */
     fun knownPeerFor(address: String): String? = askedAfter[address]?.peerId

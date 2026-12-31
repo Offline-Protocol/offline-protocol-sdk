@@ -227,12 +227,16 @@ public class BleManager: NSObject, TransportManager {
     /// has no entry and chooses by app tag. Main only.
     private var askedAfter: [UUID: PeerLinkResolution.KnownPeer] = [:]
 
-    private func askAfterKnownPeer(_ identifier: UUID) {
+    /// `holdDial` when the peer's app is to be given time to come back first:
+    /// as long as the first backoff, which is what redials it.
+    private func askAfterKnownPeer(_ identifier: UUID, holdDial: Bool) {
         guard let peerId = connections.peripheralDeviceId(for: identifier)
             ?? connections.centralDeviceId(for: identifier) else { return }
+        let now = Date()
         askedAfter[identifier] = PeerLinkResolution.KnownPeer(
             peerId: peerId,
-            waitUntil: Date().addingTimeInterval(PeerLinkResolution.KnownPeer.wait)
+            dialFrom: holdDial ? now.addingTimeInterval(MIN_RECONNECT_INTERVAL) : now,
+            waitUntil: now.addingTimeInterval(PeerLinkResolution.KnownPeer.wait)
         )
     }
 
@@ -1410,6 +1414,12 @@ public class BleManager: NSObject, TransportManager {
             return
         }
 
+        // 1a. Dropped to give the peer's app time to come back. The redial
+        // that asks after it comes when the time is over.
+        if askedAfter[peripheral.identifier]?.isDialHeld(at: Date()) == true {
+            return
+        }
+
         // 1b. A known peer we already hold a link to on another identifier.
         // The Link Layer completes one connection between two devices, so
         // this dial would only time out, and while it is pending it holds
@@ -1583,6 +1593,7 @@ public class BleManager: NSObject, TransportManager {
             return false
         }
         connectionRetryCount.removeValue(forKey: identifier)
+        askedAfter.removeValue(forKey: identifier)
         _ = connections.consumePendingRole(for: identifier)
         retireSupersededPeripherals(of: deviceId, verifiedOn: kept)
         // The ACL link to this identifier is gone, so a central-role mapping
@@ -2416,6 +2427,8 @@ public class BleManager: NSObject, TransportManager {
         // announced, and the peer stayed lost while its messages arrived
         // (two phones, 2026-12-28).
         helloBoundCentrals = helloBoundCentrals.filter { $0.value != deviceId }
+        // Given up, so nobody is asked after it any more.
+        askedAfter = askedAfter.filter { $0.value.peerId != deviceId }
         // Every caller is a main-queue disconnect/eviction path, and
         // `blePeerLost` takes the core protocol mutex.
         onProtocolQueue { [weak self] in
@@ -4687,7 +4700,7 @@ extension BleManager: CBPeripheralDelegate {
         ])
         retireServiceInstanceSelection(for: identifier)
         setServiceInstanceBinding(.dropping, for: identifier)
-        askAfterKnownPeer(identifier)
+        askAfterKnownPeer(identifier, holdDial: true)
         centralManager?.cancelPeripheralConnection(peripheral)
     }
 
@@ -5153,10 +5166,11 @@ extension BleManager: CBPeripheralManagerDelegate {
     /// second app asks again, and each one cost a working link when the answer
     /// was a reconnect: both sides redialled, said hello and began again. At
     /// most one read runs per `MIN_RECONNECT_INTERVAL`, however often it is
-    /// asked for, and one asked for meanwhile runs when that is over. Nor does
-    /// it hurry a redial that is already going to ask: that one waits to give
-    /// the known peer time to come back, and this one runs only if it never
-    /// got an answer.
+    /// asked for, and one asked for meanwhile runs when that is over. With no
+    /// link of its own the known peer is first given time to come back, as
+    /// before a redial: its app may be restarting with another SDK app open
+    /// beside it. A redial already going to ask is not hurried, and this runs
+    /// only if that got no answer.
     ///
     /// Nothing else would tell. Android keeps the Bluetooth link when an app
     /// closes its side, so the old identity's central neither unsubscribes nor
@@ -5165,20 +5179,31 @@ extension BleManager: CBPeripheralManagerDelegate {
     private func readIdentityAgain(on identifier: UUID) {
         guard !identityRereads.contains(identifier) else { return }
         identityRereads.insert(identifier)
-        // A dial inside the cooldown is refused, and this hello is not repeated.
-        let last = connectionAttemptTimestamps[identifier] ?? .distantPast
         let now = Date()
-        let since = now.timeIntervalSince(max(last, identityReadAgainAt[identifier] ?? .distantPast))
-        var wait = max(0, MIN_RECONNECT_INTERVAL - since)
-        var behindRedial = false
-        if connections.connectedPeripheral(for: identifier) == nil,
-           let known = askedAfter[identifier], known.isWaitedFor(at: now) {
-            wait = max(wait, known.waitUntil.timeIntervalSince(now))
-            behindRedial = true
+        identityReadAgainAt = identityReadAgainAt.filter { now.timeIntervalSince($0.value) < MIN_RECONNECT_INTERVAL }
+        let linked = connections.connectedPeripheral(for: identifier) != nil
+        // A dial inside the cooldown is refused, and this hello is not repeated.
+        let last = max(connectionAttemptTimestamps[identifier] ?? .distantPast, identityReadAgainAt[identifier] ?? .distantPast)
+        var wait = max(0, MIN_RECONNECT_INTERVAL - now.timeIntervalSince(last))
+        if !linked {
+            if let known = askedAfter[identifier], known.isWaitedFor(at: now) {
+                wait = max(wait, known.waitUntil.timeIntervalSince(now))
+            } else {
+                askAfterKnownPeer(identifier, holdDial: true)
+                wait = max(wait, MIN_RECONNECT_INTERVAL)
+            }
         }
+        let asking = !linked && askedAfter[identifier] != nil
         DispatchQueue.main.asyncAfter(deadline: .now() + wait + 0.1) { [weak self] in
             guard let self = self, self.identityRereads.remove(identifier) != nil, self.state == .running else { return }
-            if behindRedial, self.askedAfter[identifier] == nil { return }
+            // Answered meanwhile.
+            if asking, self.askedAfter[identifier] == nil { return }
+            if linked, self.connections.connectedPeripheral(for: identifier) == nil,
+               self.askedAfter[identifier]?.isWaitedFor(at: Date()) == true {
+                // The link was dropped to ask while this waited.
+                self.readIdentityAgain(on: identifier)
+                return
+            }
             self.identityReadAgainAt[identifier] = Date()
             if let own = self.connections.connectedPeripheral(for: identifier) {
                 self.handshakeAgain(on: own)
@@ -5186,7 +5211,7 @@ extension BleManager: CBPeripheralManagerDelegate {
             }
             guard let peripheral = self.centralManager?.retrievePeripherals(withIdentifiers: [identifier]).first else { return }
             self.discoveredPeripherals[identifier] = peripheral
-            self.askAfterKnownPeer(identifier)
+            self.askAfterKnownPeer(identifier, holdDial: false)
             self.attemptConnection(to: peripheral, reason: "hello_conflict")
             // Behind the attempt on the same queue. Refused by a gate, the next
             // connection here is an ordinary one.

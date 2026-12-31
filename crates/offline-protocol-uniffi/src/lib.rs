@@ -16831,7 +16831,7 @@ mod tests {
             "the refusal must record the peer it duplicated, so it lapses with the kept link"
         );
         assert!(
-            refusal.contains("closeGattClient(gatt, DUPLICATE_IDENTITY)"),
+            refusal.contains("closeGattClient(gatt, \"duplicate_identity\")"),
             "the duplicate link must be closed"
         );
         assert!(
@@ -17246,9 +17246,9 @@ mod tests {
         );
         assert!(
             read_again.contains(
-                "self.askAfterKnownPeer(identifier) \
+                "self.askAfterKnownPeer(identifier, holdDial: false) \
                  self.attemptConnection(to: peripheral, reason: \"hello_conflict\")"
-            ) && drop_link.contains("askAfterKnownPeer(identifier)")
+            ) && drop_link.contains("askAfterKnownPeer(identifier, holdDial: true)")
                 && handshake.contains("askedAfter.removeValue(forKey: peripheral.identifier)"),
             "a connection made to ask after a peer must look for it before our own app, and only \
              that connection: choosing by tag reports lost a peer that never left"
@@ -17275,6 +17275,17 @@ mod tests {
         assert!(
             hello.contains("|| rehandshaking.contains(central.identifier)"),
             "a link running the handshake again keeps its peer until the reads say otherwise"
+        );
+        let attempt = rn_swift_body(
+            &swift,
+            "private func performConnectionAttempt(to peripheral: CBPeripheral, reason: String, \
+             rssi: Int16? = nil, desiredRole: MeshController.MeshRole? = nil) {",
+        );
+        assert!(
+            attempt.contains(
+                "if askedAfter[peripheral.identifier]?.isDialHeld(at: Date()) == true { return }"
+            ),
+            "every dial goes through here, and one ahead of the redial finds only the other app"
         );
         assert!(
             hello.contains("waitedFor: askedAfter[central.identifier]"),
@@ -17363,6 +17374,13 @@ mod tests {
             ),
             "BleTransportFacade.kt must refuse a hello only by a mapping whose link is up"
         );
+        let held = facade
+            .find("if (connections.isDialHeld(device.address, SystemClock.elapsedRealtime())) {")
+            .expect("connectToDevice must refuse an address held for a redial, whoever asks");
+        let connect = facade
+            .find("connections.registerGatt(device.address, gatt)")
+            .expect("connectToDevice dials");
+        assert!(held < connect);
         assert!(
             facade.contains("centralClient.readIdentityAgain(address) return"),
             "a refused hello must make BleTransportFacade.kt read the identity again"

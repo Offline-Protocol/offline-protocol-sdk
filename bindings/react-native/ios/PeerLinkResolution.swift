@@ -159,13 +159,19 @@ enum PeerLinkResolution {
     /// still there. With several SDK apps on that phone the choice looks for
     /// this peer before our own app, and until `waitUntil` nobody else's hello
     /// takes the identifier: the link's own proof ended with it, and another
-    /// app's hello would otherwise settle the question before it is asked.
+    /// app's hello would otherwise settle the question before it is asked. Nor
+    /// is it dialled before `dialFrom`, whoever asks: a scan result or a
+    /// waiting fragment would reach a phone whose app is between two runs, and
+    /// find only the other one.
     struct KnownPeer: Equatable {
         /// The first backoff and a slow handshake after it.
         static let wait: TimeInterval = 15
 
         let peerId: String
+        let dialFrom: Date
         let waitUntil: Date
+
+        func isDialHeld(at now: Date) -> Bool { now < dialFrom }
 
         func isWaitedFor(at now: Date) -> Bool { now < waitUntil }
     }

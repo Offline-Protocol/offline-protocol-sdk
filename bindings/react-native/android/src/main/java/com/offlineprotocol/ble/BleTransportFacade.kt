@@ -3030,6 +3030,13 @@ class BleTransportFacade(
         try {
             // Atomic check-and-connect to prevent race conditions
             synchronized(connectionLock) {
+                // Dropped to give the peer's app time to come back. The redial
+                // that asks after it comes when the time is over.
+                if (connections.isDialHeld(device.address, SystemClock.elapsedRealtime())) {
+                    connections.consumePendingRole(device.address)
+                    return
+                }
+
                 // Check RSSI threshold - don't connect to devices with weak signals
                 val rssi = lastSeenRssi[device.address]?.toInt() ?: -60
                 if (rssi < MINIMUM_RSSI_TO_CONNECT) {

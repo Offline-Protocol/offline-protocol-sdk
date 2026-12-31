@@ -496,7 +496,9 @@ announced with is known to be true any more, and the link is what has to go.
   that never left. A step that fails, or an instance that is gone, does drop the
   link, and the redial looks for the peer the identifier maps to before our own
   app (`askAfterKnownPeer`, `known_peer`), as a dial-back does. Until it has asked,
-  for at most 15 seconds, a hello naming anyone else is refused. An ordinary
+  for at most 15 seconds, a hello naming anyone else is refused, and for the
+  first 5 nothing dials it (`performConnectionAttempt`): a scan result or a
+  waiting fragment would arrive before that peer's app is back. An ordinary
   reconnect chooses by app tag, as before. Only the link the hello came in on is
   asked: a peer that wiped its identity while it held a second link stays
   mapped on that one until it drops. Android keeps the Bluetooth link when

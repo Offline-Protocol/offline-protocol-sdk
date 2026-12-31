@@ -293,7 +293,10 @@ ones after them came from a game that wiped its identity while linked.
   finishes is redialled after 20 seconds. A redial or
   dial-back made to ask after a peer looks for that peer's instance before our
   own app's (`askAfterKnownPeer`, reason `known_peer`), and until it has asked, for at
-  most 15 seconds, a hello naming anyone else is refused; an ordinary connection
+  most 15 seconds, a hello naming anyone else is refused. For the first 5 of
+  them nothing dials the address at all (`isDialHeld` in `connectToDevice`): a
+  scan result or a waiting fragment would arrive before the peer's app is back
+  and find only another one. An ordinary connection
   chooses by app tag, as before. A change during a handshake is acted on when it ends, because the
   chain is one GATT operation at a time. When the service is not there, the
   app is between two runs, so the link is dropped and redialled, and the
@@ -303,16 +306,16 @@ ones after them came from a game that wiped its identity while linked.
   naming another peer than its live link proved is either a second SDK app on
   that phone or the same app under a new identity, and the hello cannot say
   which. So it rebinds nothing, and this side reads the Identity characteristic
-  again, dialling back if the link was not its own. A link carries nothing
+  again, dialling back if the link was not its own. The hello is the only sign
+  below API 31, where `onServiceChanged` does not exist, and on Android 17 that
+  callback did not fire in five identity changes on 2026-12-28 either. A link carries nothing
   while its handshake runs, so an address is asked at most once every 5 seconds
   and the last hello inside the interval is served at its end. The dial goes
   through the ordinary gates, and one they refuse (a weak signal, a full
   phone) is not repeated: the peer's next link asks again. A second handshake that
   fails partway redials its link: the peer is announced already, and closing
   for good would leave it to a fresh advertisement, which a backgrounded iPhone
-  may never send. It is the only sign below
-  API 31, where `onServiceChanged` does not exist, and on Android 17 that
-  callback did not fire in five identity changes on 2026-12-28 either.
+  may never send.
 - **An address belongs to the peer last proved on it.** When the handshake, or
   a hello on a new link, proves a different peer at an address,
   `releaseDisplacedPeer` unmaps the old one and reports it lost unless it is

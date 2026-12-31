@@ -98,7 +98,9 @@ final class PeerLinkResolutionTests: XCTestCase {
             "the peer itself is back"
         )
         let now = Date()
-        let known = PeerLinkResolution.KnownPeer(peerId: peer, waitUntil: now)
+        let known = PeerLinkResolution.KnownPeer(peerId: peer, dialFrom: now, waitUntil: now)
+        XCTAssertTrue(known.isDialHeld(at: now.addingTimeInterval(-1)), "its app is given time to come back")
+        XCTAssertFalse(known.isDialHeld(at: now))
         XCTAssertTrue(known.isWaitedFor(at: now.addingTimeInterval(-1)))
         XCTAssertFalse(known.isWaitedFor(at: now), "not for good")
     }

@@ -9,6 +9,7 @@ import android.bluetooth.BluetoothGattService
 import android.bluetooth.BluetoothProfile
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import com.offlineprotocol.BleAppTag
 import com.offlineprotocol.mesh.MeshController
 import org.junit.Assert.assertEquals
@@ -282,6 +283,7 @@ class ServiceChangedTest {
         // The dial goes through, so the connection made for it exists.
         host.onAdapterAsked = { host.connections.registerGatt(address, gatt) }
         client.readIdentityAgain(address)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(6))
 
         val ours = service(deviceId = "off1ours", tag = BleAppTag.compute("our-app"))
         val known = service(deviceId = "off1known", tag = BleAppTag.compute("another-app"))
@@ -321,6 +323,7 @@ class ServiceChangedTest {
         host.connections.trackServerConnection(address)
         host.connections.setDeviceIdentifier(address, "off1known")
         client.readIdentityAgain(address)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(6))
 
         val known = service(deviceId = "off1known", tag = BleAppTag.compute("another-app"))
         val ours = service(deviceId = "off1ours", tag = BleAppTag.compute("our-app"))
@@ -366,7 +369,7 @@ class ServiceChangedTest {
     @Test
     fun `the redial releases a peer that is gone`() {
         host.connections.setDeviceIdentifier(address, "off1old")
-        host.connections.askAfterKnownPeer(address, Long.MAX_VALUE)
+        host.connections.askAfterKnownPeer(address, dialFrom = 0, waitUntil = Long.MAX_VALUE)
         shadow.registered += service(deviceId = "off1new")
         host.connections.registerGatt(address, gatt)
         host.connections.markClientEstablished(address)
@@ -399,16 +402,45 @@ class ServiceChangedTest {
     @Test
     fun `an address is held for the peer a redial asks after`() {
         val connections = host.connections
-        connections.askAfterKnownPeer(address, waitUntil = 100)
+        connections.askAfterKnownPeer(address, dialFrom = 50, waitUntil = 100)
         assertNull("nobody was there", connections.knownPeerFor(address))
+        assertFalse(connections.isDialHeld(address, now = 49))
 
         connections.setDeviceIdentifier(address, "off1old")
-        connections.askAfterKnownPeer(address, waitUntil = 100)
+        connections.askAfterKnownPeer(address, dialFrom = 50, waitUntil = 100)
+        assertTrue("its app is given time to come back", connections.isDialHeld(address, now = 49))
+        assertFalse(connections.isDialHeld(address, now = 50))
         assertEquals("off1old" to 100L, connections.peerWaitedFor(address, now = 99))
         assertNull("not for good", connections.peerWaitedFor(address, now = 100))
         assertEquals("the next connection still looks for it first", "off1old", connections.knownPeerFor(address))
         connections.stopAskingAfter(address)
         assertNull(connections.knownPeerFor(address))
+
+        // Given up and unmapped, nobody is asked after it any more.
+        connections.askAfterKnownPeer(address, dialFrom = 50, waitUntil = 100)
+        connections.removeIdentifiersForAddress(address)
+        assertNull(connections.knownPeerFor(address))
+        assertFalse(connections.isDialHeld(address, now = 49))
+    }
+
+    /** The link was up when the hello asked, and dropped before its turn. */
+    @Test
+    fun `a question waiting for its turn does not dial over a redial`() {
+        readyLink()
+        client.readIdentityAgain(address)
+        discovered()
+        subscribed()
+        client.readIdentityAgain(address)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(4))
+        client.disconnectToRedial(gatt, holdDial = true)
+        client.callback.onConnectionStateChange(gatt, 0, BluetoothProfile.STATE_DISCONNECTED)
+        idle()
+        val asked = host.adapterAsked
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(3))
+        assertEquals(asked, host.adapterAsked)
+        assertTrue(host.connections.isDialHeld(address, SystemClock.elapsedRealtime()))
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(3))
+        assertEquals("the redial, in its own time", asked + 1, host.adapterAsked)
     }
 
     /** The redial waits to give the peer time to come back. A hello from
@@ -501,7 +533,11 @@ class ServiceChangedTest {
 
     @Test
     fun `a hello naming somebody else on a link we did not dial is dialled back`() {
+        host.connections.setDeviceIdentifier(address, "off1known")
         client.readIdentityAgain(address)
+        assertEquals("its app is given time to come back", 0, host.adapterAsked)
+        assertEquals("off1known", host.connections.peerWaitedFor(address, SystemClock.elapsedRealtime())?.first)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(6))
         assertEquals(1, host.adapterAsked)
         assertEquals(0, shadow.discoveries)
     }
