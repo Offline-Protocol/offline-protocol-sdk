@@ -60,8 +60,8 @@ never deliver, and a healthy connect must never trigger it.
 
 For 1 and 5, watch the iPhone log for "Service instance vanished", which must
 be followed by a reconnect, and for "Message characteristic not found", which
-must not repeat past 15 seconds. On the Android log, "changed its services;
-running the handshake again" must not repeat on an idle link: each one is a
+must not repeat past 15 seconds. On the Android log, "running the handshake
+again" with the cause `services_changed` must not repeat on an idle link: each one is a
 whole handshake.
 
 ## Results

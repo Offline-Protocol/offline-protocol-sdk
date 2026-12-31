@@ -287,7 +287,10 @@ after them came from a game that wiped its identity while linked.
   there, because a fresh choice could land on another app and report lost a peer
   that never left. A peer that is still the same one is announced again, so the
   application may see another `neighbor_discovered` for it, and nothing else
-  changes. One that never finishes is redialled after 20 seconds. A change during a handshake is acted on when it ends, because the
+  changes. One that never finishes is redialled after 20 seconds. A redial or
+  dial-back made to ask after a peer looks for that peer's instance before our
+  own app's (`askAfterKnownPeer`, reason `known_peer`); an ordinary connection
+  chooses by app tag, as before. A change during a handshake is acted on when it ends, because the
   chain is one GATT operation at a time. When the service is not there, the
   app is between two runs, so the link is dropped and redialled, and the
   address is not put on the five-minute list of devices that are not ours

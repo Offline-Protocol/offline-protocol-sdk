@@ -208,13 +208,24 @@ public class BleManager: NSObject, TransportManager {
         var canHandshake: [ObjectIdentifier: Bool] = [:]
         var tags: [ObjectIdentifier: Data] = [:]
         var pendingTagReads: Set<ObjectIdentifier> = []
+        /// The peer the redial was made to ask about, if it was
+        /// (`askAfterKnownPeer`), and what each instance says its id is.
+        var knownPeer: String?
+        var deviceIds: [ObjectIdentifier: String] = [:]
+        var pendingDeviceIdReads: Set<ObjectIdentifier> = []
 
         var isComplete: Bool {
-            characteristicsKnown.count == instances.count && pendingTagReads.isEmpty
+            characteristicsKnown.count == instances.count
+                && pendingTagReads.isEmpty && pendingDeviceIdReads.isEmpty
         }
     }
     private var serviceInstanceProbes: [UUID: ServiceInstanceProbe] = [:]
     private var serviceInstanceDeadlines: [UUID: DispatchWorkItem] = [:]
+
+    /// Links dropped or dialled to find out whether the peer they map to is
+    /// still there. With several SDK apps on that phone, the choice looks for
+    /// that peer before our own app; an ordinary connection does not. Main only.
+    private var askAfterKnownPeer: Set<UUID> = []
 
     /// Pending loss reports, by peer, for a peer whose last link was a
     /// subscribed central that went (`scheduleCentralLostReport`). A central
@@ -972,6 +983,7 @@ public class BleManager: NSObject, TransportManager {
         helloBoundCentrals.removeAll()
         identityRereads.removeAll()
         identityReadAgainAt.removeAll()
+        askAfterKnownPeer.removeAll()
         rehandshaking.removeAll()
         // The mesh counts the same links; without this it stays full.
         meshController.registerAllDisconnected()
@@ -2245,7 +2257,12 @@ public class BleManager: NSObject, TransportManager {
     }
 
     private func currentConnectionCount() -> Int {
-        return connections.connectedPeripheralCount() + subscribedCentralCount()
+        // A device linked in both roles is one device.
+        notifyLock.lock()
+        let centrals = Array(subscribedCentralsById.keys)
+        notifyLock.unlock()
+        return connections.connectedPeripheralCount()
+            + centrals.filter { connections.connectedPeripheral(for: $0) == nil }.count
     }
 
     // MARK: - Peripheral-role NOTIFY egress (iOS mirror of Android #120/#121)
@@ -4097,6 +4114,10 @@ extension BleManager: CBPeripheralDelegate {
             recordServiceInstanceTag(from: characteristic, error: error, on: peripheral)
             return
         }
+        if characteristic.uuid == DEVICE_ID_CHAR_UUID,
+           recordServiceInstanceDeviceId(from: characteristic, error: error, on: peripheral) {
+            return
+        }
 
         if let error = error {
             print("[BleManager] Error reading characteristic: \(error)")
@@ -4216,6 +4237,7 @@ extension BleManager: CBPeripheralDelegate {
 
         announcedPeripherals.insert(peripheral.identifier)
         rehandshaking.remove(peripheral.identifier)
+        askAfterKnownPeer.remove(peripheral.identifier)
         print("[BleManager] ✅ Verified peer \(peerId) for peripheral \(peripheral.identifier)")
 
         // `peerId` is the derived address, not the advertised string. They are
@@ -4438,7 +4460,11 @@ extension BleManager: CBPeripheralDelegate {
     private func beginServiceInstanceSelection(on peripheral: CBPeripheral, instances: [CBService]) {
         let identifier = peripheral.identifier
         serviceInstanceDeadlines.removeValue(forKey: identifier)?.cancel()
-        let probe = ServiceInstanceProbe(instances: instances)
+        var probe = ServiceInstanceProbe(instances: instances)
+        if askAfterKnownPeer.contains(identifier) {
+            probe.knownPeer = connections.peripheralDeviceId(for: identifier)
+                ?? connections.centralDeviceId(for: identifier)
+        }
         serviceInstanceProbes[identifier] = probe
         setServiceInstanceBinding(.choosing, for: identifier)
 
@@ -4480,6 +4506,11 @@ extension BleManager: CBPeripheralDelegate {
             probe.characteristicsKnown.insert(key)
             probe.canHandshake[key] = characteristics.contains { $0.uuid == DEVICE_ID_CHAR_UUID }
                 && characteristics.contains { $0.uuid == IDENTITY_CHAR_UUID }
+            if probe.knownPeer != nil,
+               let deviceId = characteristics.first(where: { $0.uuid == DEVICE_ID_CHAR_UUID }) {
+                probe.pendingDeviceIdReads.insert(key)
+                peripheral.readValue(for: deviceId)
+            }
             if let tagCharacteristic = characteristics.first(where: { $0.uuid == APP_TAG_CHAR_UUID }) {
                 probe.pendingTagReads.insert(key)
                 peripheral.readValue(for: tagCharacteristic)
@@ -4550,6 +4581,27 @@ extension BleManager: CBPeripheralDelegate {
         }
     }
 
+    /// Records one instance's DEVICE_ID while its link is choosing. Returns
+    /// false when the read was not the choice's, which the handshake takes.
+    private func recordServiceInstanceDeviceId(
+        from characteristic: CBCharacteristic,
+        error: Error?,
+        on peripheral: CBPeripheral
+    ) -> Bool {
+        let identifier = peripheral.identifier
+        guard var probe = serviceInstanceProbes[identifier],
+              let service = characteristic.service,
+              probe.pendingDeviceIdReads.remove(ObjectIdentifier(service)) != nil else { return false }
+        if error == nil, let value = characteristic.value {
+            probe.deviceIds[ObjectIdentifier(service)] = String(data: value, encoding: .utf8)
+        }
+        serviceInstanceProbes[identifier] = probe
+        if probe.isComplete {
+            finishServiceInstanceSelection(on: peripheral, timedOut: false)
+        }
+        return true
+    }
+
     /// Chooses the instance, binds the link to it, and re-issues its
     /// characteristic discovery so the handshake runs on it exactly as it
     /// runs on a link with one instance.
@@ -4562,7 +4614,8 @@ extension BleManager: CBPeripheralDelegate {
             let key = ObjectIdentifier(instance)
             return BleServiceInstanceSelection.Candidate(
                 tag: probe.tags[key],
-                canHandshake: probe.canHandshake[key] ?? false
+                canHandshake: probe.canHandshake[key] ?? false,
+                namesKnownPeer: probe.knownPeer != nil && probe.deviceIds[key] == probe.knownPeer
             )
         }
         let selection = BleServiceInstanceSelection.select(candidates, ownTag: appTag)
@@ -4619,6 +4672,7 @@ extension BleManager: CBPeripheralDelegate {
         ])
         retireServiceInstanceSelection(for: identifier)
         setServiceInstanceBinding(.dropping, for: identifier)
+        askAfterKnownPeer.insert(identifier)
         centralManager?.cancelPeripheralConnection(peripheral)
     }
 
@@ -5103,6 +5157,7 @@ extension BleManager: CBPeripheralManagerDelegate {
             }
             guard let peripheral = self.centralManager?.retrievePeripherals(withIdentifiers: [identifier]).first else { return }
             self.discoveredPeripherals[identifier] = peripheral
+            self.askAfterKnownPeer.insert(identifier)
             self.attemptConnection(to: peripheral, reason: "hello_conflict")
         }
     }

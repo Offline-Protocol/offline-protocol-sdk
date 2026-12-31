@@ -59,16 +59,23 @@ class ServiceChangedTest {
     private val gatt: BluetoothGatt = ShadowBluetoothGatt.newInstance(ShadowBluetoothDevice.newInstance(address))
     private val shadow: RecordingGatt = Shadow.extract(gatt)
 
-    private fun service() = BluetoothGattService(serviceUuid, BluetoothGattService.SERVICE_TYPE_PRIMARY).apply {
-        for (uuid in listOf(messageUuid, deviceIdUuid, identityUuid)) {
-            addCharacteristic(
-                BluetoothGattCharacteristic(
+    private fun service(deviceId: String? = null, tag: ByteArray? = null) =
+        BluetoothGattService(serviceUuid, BluetoothGattService.SERVICE_TYPE_PRIMARY).apply {
+            for (uuid in listOfNotNull(messageUuid, deviceIdUuid, identityUuid, appTagUuid.takeIf { tag != null })) {
+                val characteristic = BluetoothGattCharacteristic(
                     uuid,
                     BluetoothGattCharacteristic.PROPERTY_READ,
                     BluetoothGattCharacteristic.PERMISSION_READ,
                 )
-            )
+                @Suppress("DEPRECATION")
+                characteristic.value = if (uuid == appTagUuid) tag else deviceId?.toByteArray()
+                addCharacteristic(characteristic)
+            }
         }
+
+    private fun answerLastRead() {
+        client.callback.onCharacteristicRead(gatt, shadow.reads.last(), BluetoothGatt.GATT_SUCCESS)
+        idle()
     }
 
     private fun setInstanceId(service: BluetoothGattService, id: Int) {
@@ -254,6 +261,78 @@ class ServiceChangedTest {
 
         assertEquals("no app tag is read: there is nothing to choose", listOf(deviceIdUuid), shadow.reads.map { it.uuid })
         assertTrue("and the first instance is the one asked", shadow.reads.single().service === first)
+    }
+
+    /**
+     * Another app with another label dialled us and said hello, so the link is
+     * its peer's and none of ours. Then our own app opens beside it.
+     */
+    @Test
+    fun `a dial back finds the peer it asks after before our own app`() {
+        host.connections.trackServerConnection(address)
+        host.connections.setDeviceIdentifier(address, "off1known")
+        client.readIdentityAgain(address)
+
+        val ours = service(deviceId = "off1ours", tag = BleAppTag.compute("our-app"))
+        val known = service(deviceId = "off1known", tag = BleAppTag.compute("another-app"))
+        setInstanceId(ours, 7)
+        setInstanceId(known, 9)
+        shadow.registered += listOf(ours, known)
+        host.connections.registerGatt(address, gatt)
+        discovered()
+        while (shadow.reads.size < 4) answerLastRead()
+        answerLastRead()
+
+        assertEquals("the handshake reads the peer it asked after", 5, shadow.reads.size)
+        assertTrue(shadow.reads.last().service === known)
+        assertEquals(9, client.handshakeService(gatt)?.instanceId)
+    }
+
+    @Test
+    fun `an ordinary connection still chooses our own app`() {
+        host.connections.setDeviceIdentifier(address, "off1known")
+        val known = service(deviceId = "off1known", tag = BleAppTag.compute("another-app"))
+        val ours = service(deviceId = "off1ours", tag = BleAppTag.compute("our-app"))
+        setInstanceId(known, 7)
+        setInstanceId(ours, 9)
+        shadow.registered += listOf(known, ours)
+        host.connections.registerGatt(address, gatt)
+        discovered()
+        answerLastRead()
+        answerLastRead()
+        assertEquals(listOf(appTagUuid, appTagUuid, deviceIdUuid), shadow.reads.map { it.uuid })
+        assertEquals(9, client.handshakeService(gatt)?.instanceId)
+    }
+
+    /** The deadline drops the link while an operation is pending, and the
+     *  stack fails that operation around the disconnect. */
+    @Test
+    fun `a late failure does not cancel the redial`() {
+        readyLink()
+        client.callback.onServiceChanged(gatt)
+        idle()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(21))
+        client.callback.onServicesDiscovered(gatt, BluetoothGatt.GATT_FAILURE)
+        idle()
+        assertTrue("its disconnect is still awaited", host.connections.getGatt(address) === gatt)
+
+        val asked = host.adapterAsked
+        client.callback.onConnectionStateChange(gatt, 0, BluetoothProfile.STATE_DISCONNECTED)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(6))
+        assertEquals(asked + 1, host.adapterAsked)
+    }
+
+    @Test
+    fun `a deadline ends with its link`() {
+        readyLink()
+        client.callback.onServiceChanged(gatt)
+        idle()
+        client.callback.onConnectionStateChange(gatt, 0, BluetoothProfile.STATE_DISCONNECTED)
+        idle()
+        host.connections.registerGatt(address, gatt)
+        shadow.closed = false
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(21))
+        assertFalse("the next link is not dropped for the last one's handshake", shadow.closed)
     }
 
     @Test

@@ -245,7 +245,9 @@ one that holds the old one was never told who this central is, so a central
 SHOULD either drop the link or run the whole handshake again on it, Hello
 included. Run again on the same link, it asks the chosen instance first while
 that instance is still there: another application coming up beside it is not a
-reason to leave it. If the identity read then proves a different address, the one before
+reason to leave it. A connection made only to learn whether a known
+peer is still there SHOULD likewise prefer the instance whose DEVICE_ID names
+that peer over the rules above, and prove it with IDENTITY as always. If the identity read then proves a different address, the one before
 it is no longer this link's peer.
 
 App tag is not signed. Any identity key could sign any tag, so a signature would

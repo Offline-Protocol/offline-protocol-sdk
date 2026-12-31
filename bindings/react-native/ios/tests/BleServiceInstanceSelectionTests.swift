@@ -103,9 +103,25 @@ final class BleServiceInstanceSelectionTests: XCTestCase {
         )
     }
 
+    /// A redial made to ask after a peer finds that peer first, ahead of an
+    /// app with our tag that has come up beside it.
+    func testTheKnownPeerIsAskedBeforeOurOwnApp() {
+        let known = BleServiceInstanceSelection.Candidate(tag: chat, canHandshake: true, namesKnownPeer: true)
+        XCTAssertEqual(
+            select([candidate(ours), known]),
+            .init(index: 1, reason: BleServiceInstanceSelection.Reason.knownPeer)
+        )
+        let broken = BleServiceInstanceSelection.Candidate(tag: chat, canHandshake: false, namesKnownPeer: true)
+        XCTAssertEqual(
+            select([candidate(ours), broken]),
+            .init(index: 0, reason: BleServiceInstanceSelection.Reason.sameApp)
+        )
+    }
+
     /// The reason strings are shared with Kotlin; a rename on one side only
     /// would split the diagnostics.
     func testReasonStringsAreStable() {
+        XCTAssertEqual(BleServiceInstanceSelection.Reason.knownPeer, "known_peer")
         XCTAssertEqual(BleServiceInstanceSelection.Reason.sameApp, "same_app")
         XCTAssertEqual(BleServiceInstanceSelection.Reason.soleUntagged, "sole_untagged")
         XCTAssertEqual(BleServiceInstanceSelection.Reason.firstInstance, "first_instance")

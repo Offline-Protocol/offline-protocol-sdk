@@ -494,7 +494,11 @@ announced with is known to be true any more, and the link is what has to go.
   link talks to is the one asked (`handshakeAgain` keeps or records its service
   instance): a fresh choice could land on another app and report lost a peer
   that never left. A step that fails, or an instance that is gone, does drop the
-  link, and the redial chooses again. Android keeps the Bluetooth link when
+  link, and the redial looks for the peer the identifier maps to before our own
+  app (`askAfterKnownPeer`, `known_peer`), as a dial-back does. An ordinary
+  reconnect chooses by app tag, as before. Only the link the hello came in on is
+  asked: a peer that wiped its identity while it held a second link stays
+  mapped on that one until it drops. Android keeps the Bluetooth link when
   an app closes its side, so the old identity's central never unsubscribes, and
   the hello of the new one is the only sign of it. The hello itself still
   proves nothing about who left: two SDK apps on one phone share its link.

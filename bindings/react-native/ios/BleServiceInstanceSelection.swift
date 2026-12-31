@@ -38,6 +38,9 @@ enum BleServiceInstanceSelection {
     /// Stable diagnostic reasons, shared with the Kotlin mirror so a trace
     /// reads the same on both platforms.
     enum Reason {
+        /// An instance named the peer the link was already mapped to, on a
+        /// redial made to ask whether that peer is still there.
+        static let knownPeer = "known_peer"
         /// An instance served this app's tag.
         static let sameApp = "same_app"
         /// No instance served this app's tag, and exactly one served none: a
@@ -60,6 +63,10 @@ enum BleServiceInstanceSelection {
         /// Whether the instance exposes both DEVICE_ID and IDENTITY. One that
         /// lacks either can never complete the handshake.
         let canHandshake: Bool
+        /// Whether its DEVICE_ID named the peer a redial was made to ask
+        /// about. Never set on an ordinary connection. A claim like the tag:
+        /// the handshake proves it or refuses the link.
+        var namesKnownPeer = false
     }
 
     struct Selection: Equatable {
@@ -72,11 +79,17 @@ enum BleServiceInstanceSelection {
     /// Chooses an instance. `candidates` is never empty at the call sites; an
     /// empty list returns index 0 with `noneCanHandshake`.
     ///
-    /// In order: the first handshake-capable instance serving `ownTag`; else,
+    /// In order: the first handshake-capable instance naming the known peer,
+    /// because a redial that asks after it must not report it lost for another
+    /// app beside it; else the first one serving `ownTag`; else,
     /// when exactly one handshake-capable instance serves no tag, that one;
     /// else the first handshake-capable instance; else index 0.
     static func select(_ candidates: [Candidate], ownTag: Data) -> Selection {
         let usable = candidates.indices.filter { candidates[$0].canHandshake }
+
+        if let known = usable.first(where: { candidates[$0].namesKnownPeer }) {
+            return Selection(index: known, reason: Reason.knownPeer)
+        }
 
         if let sameApp = usable.first(where: { candidates[$0].tag == ownTag }) {
             return Selection(index: sameApp, reason: Reason.sameApp)

@@ -129,11 +129,28 @@ class BleServiceInstanceSelectionTest {
     }
 
     /**
+     * A redial made to ask after a peer finds that peer first, ahead of an app
+     * with our tag that has come up beside it.
+     */
+    @Test
+    fun `the known peer is asked before our own app`() {
+        assertEquals(
+            Selection(1, Reason.KNOWN_PEER),
+            select(candidate(ours), BleServiceInstanceSelection.Candidate(chat, canHandshake = true, namesKnownPeer = true)),
+        )
+        assertEquals(
+            Selection(0, Reason.SAME_APP),
+            select(candidate(ours), BleServiceInstanceSelection.Candidate(chat, canHandshake = false, namesKnownPeer = true)),
+        )
+    }
+
+    /**
      * The reason strings are shared with Swift; a rename on one side only would
      * split the diagnostics.
      */
     @Test
     fun `reason strings are stable`() {
+        assertEquals("known_peer", Reason.KNOWN_PEER)
         assertEquals("same_app", Reason.SAME_APP)
         assertEquals("sole_untagged", Reason.SOLE_UNTAGGED)
         assertEquals("first_instance", Reason.FIRST_INSTANCE)

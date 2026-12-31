@@ -36,6 +36,12 @@ object BleServiceInstanceSelection {
      * the same on both platforms.
      */
     object Reason {
+        /**
+         * An instance named the peer the link was already mapped to, on a
+         * redial made to ask whether that peer is still there.
+         */
+        const val KNOWN_PEER = "known_peer"
+
         /** An instance served this app's tag. */
         const val SAME_APP = "same_app"
 
@@ -64,8 +70,11 @@ object BleServiceInstanceSelection {
      *   build that predates the tag) or the read failed or timed out.
      * @property canHandshake whether the instance exposes both DEVICE_ID and
      *   IDENTITY. One that lacks either can never complete the handshake.
+     * @property namesKnownPeer whether its DEVICE_ID named the peer a redial
+     *   was made to ask about. Never set on an ordinary connection. A claim
+     *   like the tag: the handshake proves it or refuses the link.
      */
-    class Candidate(val tag: ByteArray?, val canHandshake: Boolean)
+    class Candidate(val tag: ByteArray?, val canHandshake: Boolean, val namesKnownPeer: Boolean = false)
 
     /**
      * @property index index into the candidates passed to [select].
@@ -77,13 +86,19 @@ object BleServiceInstanceSelection {
      * Chooses an instance. [candidates] is never empty at the call sites; an
      * empty list returns index 0 with [Reason.NONE_CAN_HANDSHAKE].
      *
-     * In order: the first handshake-capable instance serving [ownTag]; else,
+     * In order: the first handshake-capable instance naming the known peer,
+     * because a redial that asks after it must not report it lost for another
+     * app beside it; else the first one serving [ownTag]; else,
      * when exactly one handshake-capable instance serves no tag, that one; else
      * the first handshake-capable instance; else index 0.
      */
     @JvmStatic
     fun select(candidates: List<Candidate>, ownTag: ByteArray): Selection {
         val usable = candidates.indices.filter { candidates[it].canHandshake }
+
+        usable.firstOrNull { candidates[it].namesKnownPeer }?.let {
+            return Selection(it, Reason.KNOWN_PEER)
+        }
 
         usable.firstOrNull { candidates[it].tag?.contentEquals(ownTag) == true }?.let {
             return Selection(it, Reason.SAME_APP)

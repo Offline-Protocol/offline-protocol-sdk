@@ -17244,6 +17244,15 @@ mod tests {
              SDK apps on the peer every hello of the second one asks, and a reconnect brings \
              the next hello"
         );
+        assert!(
+            read_again.contains(
+                "self.askAfterKnownPeer.insert(identifier) \
+                 self.attemptConnection(to: peripheral, reason: \"hello_conflict\")"
+            ) && drop_link.contains("askAfterKnownPeer.insert(identifier)")
+                && handshake.contains("askAfterKnownPeer.remove(peripheral.identifier)"),
+            "a connection made to ask after a peer must look for it before our own app, and only \
+             that connection: choosing by tag reports lost a peer that never left"
+        );
         let again = rn_swift_body(
             &swift,
             "private func handshakeAgain(on peripheral: CBPeripheral) {",
