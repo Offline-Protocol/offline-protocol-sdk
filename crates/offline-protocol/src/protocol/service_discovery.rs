@@ -19,8 +19,8 @@
 //!   gossip gives it no second path. Past the window the asker has asked
 //!   again or gone, and an answer that arrived then would name a provider
 //!   that may no longer be there.
-//! - **Neither outlives the process**, and neither is reported to the
-//!   application as a message: it never saw the id.
+//! - **Neither outlives the process**, and giving one up is not reported to
+//!   the application as a failed message: it never saw the id.
 //!
 //! Queries used to travel as ordinary internal messages: stored,
 //! acknowledged, retried, and offered to the neighbours again on every resend
@@ -94,6 +94,7 @@ impl OfflineProtocol {
                 .filter(|(peer, heard)| {
                     !except.contains(&peer.as_str())
                         && !links.contains(*peer)
+                        && !self.is_user_blocked(peer)
                         && may_reach(peer, **heard)
                 })
                 .map(|(peer, _)| peer)

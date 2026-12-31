@@ -593,6 +593,22 @@ fn a_linked_neighbour_not_seen_for_a_while_is_still_asked() {
     assert!(queries(&ble).is_empty(), "a blocked one is not");
 }
 
+/// A query says who is online and what they look for, so a blocked peer is
+/// not asked over a relay either.
+#[test]
+fn a_blocked_peer_is_not_asked_through_a_relay() {
+    let (mut alice, _ble, relay) = online_device();
+    alice.block_user(&id("met-7")).unwrap();
+    relay.clear_sent_messages();
+    for _ in 0..10 {
+        alice.discover_services(Some(SERVICE)).unwrap();
+        alice.process_internal_message(&query_from("bob"));
+    }
+    let asked = queries(&relay);
+    assert!(!asked.is_empty());
+    assert!(asked.iter().all(|q| q.recipient.as_str() != id("met-7")));
+}
+
 /// The key package goes with the request or not at all.
 #[test]
 fn a_request_refused_before_the_engine_runs_sends_nothing() {

@@ -8,10 +8,39 @@ use crate::payloads::{
     MAX_SERVICE_PAYLOAD_SIZE, SVC_DISCOVER_QUERY, SVC_DISCOVER_RESPONSE, SVC_REQUEST, SVC_RESPONSE,
     VALID_SERVICE_STATUSES,
 };
-use offline_protocol_core::time::{Duration, Instant};
+use offline_protocol_core::time::{Duration, Instant, SystemTime};
 use offline_protocol_core::{MessagePriority, ServiceDescriptor};
 use std::collections::{HashMap, VecDeque};
 use tracing::{debug, info, warn};
+
+/// When a discovery query was asked or passed on here.
+#[derive(Debug, Clone, Copy)]
+pub struct SeenQuery {
+    at: Instant,
+    /// The same moment by the wall clock. A monotonic clock pauses while a
+    /// phone sleeps, and a phone that asked, slept and woke hours later is the
+    /// one a relay has old answers waiting for.
+    wall: SystemTime,
+    /// Asked by this device, not passed on for another.
+    ours: bool,
+}
+
+impl SeenQuery {
+    fn now(ours: bool) -> Self {
+        Self {
+            at: Instant::now(),
+            wall: SystemTime::now(),
+            ours,
+        }
+    }
+
+    /// Whether the dedup window is still open, by both clocks. A wall clock
+    /// set back says nothing, and the other one still counts.
+    fn is_fresh(&self) -> bool {
+        let window = Duration::from_secs(DISCOVERY_QUERY_DEDUP_TTL_SECS);
+        self.at.elapsed() < window && self.wall.elapsed().unwrap_or_default() < window
+    }
+}
 
 /// A message to send to a peer.
 #[derive(Debug, Clone)]
@@ -79,7 +108,7 @@ pub enum ServiceAction {
 /// its own; only the originator emits `ServiceDiscovered`.
 pub struct MeshServices {
     local_services: HashMap<String, ServiceDescriptor>,
-    seen_discovery_queries: HashMap<String, Instant>,
+    seen_discovery_queries: HashMap<String, SeenQuery>,
     /// Insertion-order index for O(1) oldest-entry eviction.
     seen_discovery_order: VecDeque<String>,
 }
@@ -134,7 +163,7 @@ impl MeshServices {
             .map_err(|e| ServiceError::Serialization(e.to_string()))?;
         let content = format!("{}{}", SVC_DISCOVER_QUERY, serialized);
 
-        self.record_seen_query(query_id.clone());
+        self.record_seen_query(query_id.clone(), true);
 
         // Apply fanout limit to the initial broadcast to bound message generation.
         let selected_peers = select_fanout_peers(
@@ -276,28 +305,27 @@ impl MeshServices {
 
     /// Removes expired discovery query dedup entries.
     pub fn cleanup_expired(&mut self) {
-        // Ages are compared with `saturating_duration_since` rather than a
-        // precomputed `now - TTL` cutoff: on platforms where the monotonic
-        // clock starts at boot, that subtraction underflows (and panics)
-        // when the process is younger than the TTL.
-        let now = Instant::now();
-        let ttl = Duration::from_secs(DISCOVERY_QUERY_DEDUP_TTL_SECS);
+        // Ages are compared with `elapsed` rather than a precomputed
+        // `now - TTL` cutoff: on platforms where the monotonic clock starts at
+        // boot, that subtraction underflows (and panics) when the process is
+        // younger than the TTL.
         self.seen_discovery_queries
-            .retain(|_, ts| now.saturating_duration_since(*ts) < ttl);
+            .retain(|_, seen| seen.is_fresh());
         self.seen_discovery_order
             .retain(|id| self.seen_discovery_queries.contains_key(id));
     }
 
     /// Provides read access to `seen_discovery_queries` for testing / inspection.
-    pub fn seen_discovery_queries(&self) -> &HashMap<String, Instant> {
+    pub fn seen_discovery_queries(&self) -> &HashMap<String, SeenQuery> {
         &self.seen_discovery_queries
     }
 
-    /// Whether `query_id` was asked or passed on within the dedup window.
-    fn remembers_query(&self, query_id: &str) -> bool {
+    /// The query `query_id`, if it was asked or passed on here within the
+    /// dedup window.
+    fn fresh_query(&self, query_id: &str) -> Option<&SeenQuery> {
         self.seen_discovery_queries
             .get(query_id)
-            .is_some_and(|seen| seen.elapsed().as_secs() < DISCOVERY_QUERY_DEDUP_TTL_SECS)
+            .filter(|seen| seen.is_fresh())
     }
 
     /// Who first asked the discovery query in `content`, by the query's own
@@ -313,7 +341,7 @@ impl MeshServices {
     }
 
     /// Inserts a query ID into the dedup map, evicting the oldest entry if at capacity.
-    fn record_seen_query(&mut self, query_id: String) {
+    fn record_seen_query(&mut self, query_id: String, ours: bool) {
         if self.seen_discovery_queries.len() >= DISCOVERY_QUERY_MAX_DEDUP_ENTRIES {
             // Evict the oldest entry using insertion-order index (O(1)).
             if let Some(oldest) = self.seen_discovery_order.pop_front() {
@@ -321,7 +349,7 @@ impl MeshServices {
             }
         }
         self.seen_discovery_queries
-            .insert(query_id.clone(), Instant::now());
+            .insert(query_id.clone(), SeenQuery::now(ours));
         self.seen_discovery_order.push_back(query_id);
     }
 
@@ -364,7 +392,7 @@ impl MeshServices {
                 events_to_emit: vec![],
             });
         }
-        self.record_seen_query(payload.query_id.clone());
+        self.record_seen_query(payload.query_id.clone(), false);
 
         let mut messages = Vec::new();
 
@@ -494,8 +522,25 @@ impl MeshServices {
             }
         };
 
+        // An answer is good for as long as its question is remembered, by the
+        // asker and by each device it comes back through. One a relay's
+        // mailbox kept arrives whenever its recipient returns, naming a
+        // provider that may be long gone, and passed on it would be resent for
+        // another minute.
+        let for_another = !payload.originator.is_empty() && payload.originator != user_id;
+        let wanted = self
+            .fresh_query(&payload.query_id)
+            .is_some_and(|seen| seen.ours || for_another);
+        if !wanted {
+            debug!(query_id = %payload.query_id, "Answer to a question not asked lately, dropping");
+            return Some(ServiceAction::Consumed {
+                messages_to_send: vec![],
+                events_to_emit: vec![],
+            });
+        }
+
         // If we are not the originator, forward the response toward them
-        if !payload.originator.is_empty() && payload.originator != user_id {
+        if for_another {
             debug!(
                 query_id = %payload.query_id,
                 originator = %payload.originator,
@@ -509,17 +554,6 @@ impl MeshServices {
                     content: fwd_content,
                     priority: MessagePriority::Medium,
                 }],
-                events_to_emit: vec![],
-            });
-        }
-
-        // An answer is good for as long as its question is remembered. One a
-        // relay's mailbox kept arrives whenever its asker comes back, naming a
-        // provider that may be long gone, and only the asker can tell.
-        if !self.remembers_query(&payload.query_id) {
-            debug!(query_id = %payload.query_id, "Answer to a question not asked lately, dropping");
-            return Some(ServiceAction::Consumed {
-                messages_to_send: vec![],
                 events_to_emit: vec![],
             });
         }
@@ -932,7 +966,7 @@ mod tests {
             serde_json::to_string(&payload).unwrap()
         );
 
-        svc.record_seen_query("q-123".to_string());
+        svc.record_seen_query("q-123".to_string(), true);
         let action = svc.handle_incoming_message(&content, "bob", 0, "user1", &[]);
         match action {
             ServiceAction::Consumed { events_to_emit, .. } => {
@@ -1072,11 +1106,14 @@ mod tests {
         let mut svc = MeshServices::new();
         svc.seen_discovery_queries.insert(
             "old-query".to_string(),
-            Instant::now() - Duration::from_secs(120),
+            SeenQuery {
+                at: Instant::now() - Duration::from_secs(120),
+                ..SeenQuery::now(false)
+            },
         );
         svc.seen_discovery_order.push_back("old-query".to_string());
         svc.seen_discovery_queries
-            .insert("fresh-query".to_string(), Instant::now());
+            .insert("fresh-query".to_string(), SeenQuery::now(false));
         svc.seen_discovery_order
             .push_back("fresh-query".to_string());
 
@@ -1124,8 +1161,13 @@ mod tests {
         let base = Instant::now() - Duration::from_secs(30);
         for i in 0..DISCOVERY_QUERY_MAX_DEDUP_ENTRIES {
             let key = format!("q-{i}");
-            svc.seen_discovery_queries
-                .insert(key.clone(), base + Duration::from_millis(i as u64));
+            svc.seen_discovery_queries.insert(
+                key.clone(),
+                SeenQuery {
+                    at: base + Duration::from_millis(i as u64),
+                    ..SeenQuery::now(false)
+                },
+            );
             svc.seen_discovery_order.push_back(key);
         }
         assert_eq!(
@@ -1134,7 +1176,7 @@ mod tests {
         );
 
         // Insert one more — should evict the oldest (q-0)
-        svc.record_seen_query("q-new".to_string());
+        svc.record_seen_query("q-new".to_string(), false);
         assert_eq!(
             svc.seen_discovery_queries().len(),
             DISCOVERY_QUERY_MAX_DEDUP_ENTRIES
@@ -1476,7 +1518,10 @@ mod tests {
             serde_json::to_string(&payload).unwrap()
         );
 
+        assert_dropped(&mut svc, &content, "relay_node", "never passed on here");
+
         // We are "relay_node", not the originator
+        svc.record_seen_query("q-200".to_string(), false);
         let action = svc.handle_incoming_message(&content, "provider1", 0, "relay_node", &[]);
         match action {
             ServiceAction::Consumed {
@@ -1493,6 +1538,51 @@ mod tests {
             }
             ServiceAction::NotHandled => panic!("Should have been handled"),
         }
+    }
+
+    fn assert_dropped(svc: &mut MeshServices, answer: &str, user_id: &str, why: &str) {
+        let action = svc.handle_incoming_message(answer, "somebody", 0, user_id, &[]);
+        assert!(
+            matches!(
+                action,
+                ServiceAction::Consumed { messages_to_send, events_to_emit }
+                    if messages_to_send.is_empty() && events_to_emit.is_empty()
+            ),
+            "{why}"
+        );
+    }
+
+    /// The phone that asked and then slept: its monotonic clock stood still,
+    /// and only the wall clock knows how long it was.
+    #[test]
+    fn an_answer_to_a_question_from_before_a_sleep_is_dropped() {
+        let answer = |originator: &str| {
+            let payload = ServiceDiscoveryResponsePayload {
+                query_id: "q".to_string(),
+                service_id: "svc".to_string(),
+                version: "1.0".to_string(),
+                provider_peer_id: "provider".to_string(),
+                capabilities: HashMap::new(),
+                hop_count: 0,
+                originator: originator.to_string(),
+            };
+            format!(
+                "{}{}",
+                SVC_DISCOVER_RESPONSE,
+                serde_json::to_string(&payload).unwrap()
+            )
+        };
+        let hours_ago = |ours| SeenQuery {
+            wall: SystemTime::now() - Duration::from_secs(2 * 60 * 60),
+            ..SeenQuery::now(ours)
+        };
+        let mut svc = MeshServices::new();
+        svc.seen_discovery_queries
+            .insert("q".to_string(), hours_ago(true));
+        assert_dropped(&mut svc, &answer("me"), "me", "asked before the sleep");
+        svc.seen_discovery_queries
+            .insert("q".to_string(), hours_ago(false));
+        assert_dropped(&mut svc, &answer("asker"), "me", "passed on before it");
     }
 
     #[test]
@@ -1515,15 +1605,12 @@ mod tests {
             serde_json::to_string(&payload).unwrap()
         );
 
-        // Nobody asked, or long enough ago to have been forgotten.
-        let unasked = svc.handle_incoming_message(&content, "relay_node", 0, "me", &[]);
-        assert!(matches!(
-            unasked,
-            ServiceAction::Consumed { messages_to_send, events_to_emit }
-                if messages_to_send.is_empty() && events_to_emit.is_empty()
-        ));
+        assert_dropped(&mut svc, &content, "me", "nobody asked");
+        svc.record_seen_query("q-300".to_string(), false);
+        assert_dropped(&mut svc, &content, "me", "passed on, not asked");
+        svc.seen_discovery_queries.clear();
 
-        svc.record_seen_query("q-300".to_string());
+        svc.record_seen_query("q-300".to_string(), true);
         let action = svc.handle_incoming_message(&content, "relay_node", 0, "me", &[]);
         match action {
             ServiceAction::Consumed {
