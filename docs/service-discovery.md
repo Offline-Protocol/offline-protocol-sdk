@@ -9,7 +9,7 @@ Service discovery turns an Offline Protocol mesh into a decentralized service ma
 The system has three phases:
 
 1. **Registration**: a node declares what services it offers locally.
-2. **Discovery**: a node broadcasts a query that gossips through the mesh; a provider answers the peer it heard the query from, and each hop forwards the answer toward the originator.
+2. **Discovery**: a node sends a query to the peers in reach, and it gossips through the mesh; a provider answers the peer it heard the query from, and each hop forwards the answer toward the originator.
 3. **Request/Response**: the consumer sends a typed request to a chosen provider and receives a response.
 
 On a LAN there is a fourth path beside the mesh: a node can publish its registrations as DNS-SD instances and read its neighbours', under the [DNS-SD mapping](spec/dns-sd-mapping.md). A LAN import is unsigned and arrives as a `service_discovered` event with `source: "lan"`; the Python binding ships the bridge (`dnssd_bridge.py`).
@@ -58,9 +58,9 @@ The `capabilities` map lets providers advertise what they support **before** any
 
 Discovery queries propagate through the mesh using **gossip flooding**:
 
-1. The originator sends the query to at most 20 of the known peers a carrier reaches now.
+1. The originator sends the query to at most 20 of the known peers a carrier reaches now: the ones it holds a link to first, then ones an online relay may reach. A peer the relay says it cannot reach is not asked through it again while that answer stands (10 minutes).
 2. Each receiving node checks its local service registry for matches and answers the peer it heard the query from, never the `originator` the payload names: a spoofed originator field would otherwise make every provider leak its service list to an arbitrary peer. A node that receives an answer it did not originate forwards it as a unicast toward the originator and emits no event; only the originator emits `ServiceDiscovered`.
-3. Each receiving node forwards the query to at most 5 of its other known peers in reach (excluding the sender and originator), chosen deterministically from the query id.
+3. Each receiving node forwards the query to at most 5 of its other known peers in reach, linked ones first (excluding the sender and originator), chosen deterministically from the query id.
 4. A **deduplication window** (60 seconds, at most 10,000 remembered ids) prevents query storms: each node tracks query IDs it has already processed.
 5. A **max-hops limit** (default 10) prevents unbounded propagation: each forward takes itself, and any device that carried the frame to it, off the remaining hop counter.
 
@@ -89,7 +89,7 @@ Discovery responses include a `hop_count` field, the number of devices the query
 
 ### Peer Tracking
 
-Service discovery broadcasts to **known peers**, not just those with established MLS encryption sessions. Peers are tracked independently of encryption state: any peer the engine learns of through `on_neighbor_discovered()` or as the sender of a message is eligible for service discovery messages, until it has not been seen for the known-peer lifetime. This means service discovery works even when encryption is disabled or before key exchange completes.
+Service discovery asks **known peers**, not just those with established MLS encryption sessions. Peers are tracked independently of encryption state: any peer the engine learns of through `on_neighbor_discovered()` or as the sender of a message is eligible for a query while a carrier can reach it, until it has not been seen for the known-peer lifetime. This means service discovery works even when encryption is disabled or before key exchange completes.
 
 ### Encryption Interaction
 
@@ -97,7 +97,7 @@ Service frames are internal control messages, not user content, so they are **ex
 
 - **Discovery** (`discover_services` and its answers) is always **signed plaintext** (Ed25519 control-message signing, not MLS). Every hop reads it to match the service and forward the query, and there is no single recipient whose session could seal it. Do not put anything sensitive in a service descriptor.
 - **Requests and responses** are **sealed inside the recipient's 1:1 MLS session** when `encryption.encryptServiceMessages` is on (the default), the recipient runs a release that advertises support, and the session with the recipient is confirmed. The provider's `service_request_received.sender` is then the MLS-authenticated requester.
-- Otherwise a request or response leaves as **signed plaintext**. That covers a peer on an older release, the switch off on either side, and any request sent before the session confirms, which includes **the first request to a provider this device has never met**. That first request is what starts the session, so the next one is sealed. This holds for a provider past a relay too: the request sends it our key package over the mesh, and a repeated request sends the package again only after the wait a waiting message would keep.
+- Otherwise a request or response leaves as **signed plaintext**. That covers a peer on an older release, the switch off on either side, and any request sent before the session confirms, which includes **the first request to a provider this device has never met**. That first request is what starts the session, so the next one is sealed. This holds for a provider past a relay too: the request sends it our key package over the mesh (when a relay is up, as soon as the relay says it cannot reach the provider), and a repeated request sends the package again only after the wait a waiting message would keep.
 - Once a peer has sent this device a sealed request or response, its bodies stay sealed even if a later (or replayed) key package stops advertising support. That proof is durable.
 - If sealing fails on a confirmed session, `send_service_request` and `respond_to_service_request` return the error. The body is never sent in plaintext instead.
 
@@ -350,7 +350,7 @@ Service messages use internal control-message prefixes to distinguish them from 
 
 | Prefix | Message Type | Direction |
 |--------|-------------|-----------|
-| `__SVC_DISC_Q__` | Discovery query | Broadcast + gossip forwarded |
+| `__SVC_DISC_Q__` | Discovery query | Sent once to peers in reach + gossip forwarded |
 | `__SVC_DISC_R__` | Discovery response | To the peer the query came from; each hop forwards it toward the originator |
 | `__SVC_REQ__` | Service request | Direct to provider |
 | `__SVC_RESP__` | Service response | Direct to requester |
@@ -373,7 +373,7 @@ Service messages use internal control-message prefixes to distinguish them from 
 | Query sends | 1 | A query is never stored, acknowledged or resent |
 | Answer lifetime | 60 seconds | How long an unacknowledged answer is resent before it is dropped |
 | Max hops | 10 | Maximum gossip forwarding depth for discovery queries |
-| Initial broadcast | 20 peers | How many known peers the originator sends a query to |
+| Initial fan-out | 20 peers | How many known peers the originator sends a query to |
 | Gossip fanout | 5 peers | How many known peers each hop forwards a query to, chosen deterministically from the query id |
 | Service payload | 128 KiB | A control frame over this is dropped unparsed |
 | Request or response body | 64 KiB | Refused on send, dropped on receipt |

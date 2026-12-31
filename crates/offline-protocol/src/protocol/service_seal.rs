@@ -109,6 +109,10 @@ impl OfflineProtocol {
     /// without this neither side ever sent a package, and every request and
     /// response between them stayed readable to the relay.
     ///
+    /// Called as the request leaves, and again when a relay reports it could
+    /// not deliver it: until then a relay that is up counts as reaching the
+    /// peer, and nothing is pushed over the mesh to somebody it may reach.
+    ///
     /// Only for a request, which names a peer the application chose; the
     /// provider answers the package it is sent. Not for a peer whose package
     /// is already here: either it advertises sealing, and the attempt to seal
@@ -116,7 +120,7 @@ impl OfflineProtocol {
     /// Repeats wait out the re-push ladder
     /// ([`Self::rearm_key_package_for_peer`]), so a provider that never
     /// answers costs one package per rung and not one per request.
-    fn start_session_for_request(&mut self, recipient: &str, content: &str) {
+    pub(super) fn start_session_for_request(&mut self, recipient: &str, content: &str) {
         if content.starts_with(SVC_REQUEST)
             && self.config.encryption.encrypt_service_messages
             && self.should_auto_encrypt()

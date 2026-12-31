@@ -14,7 +14,7 @@ use offline_protocol_reliability::{
     AckConfig, AckManager, DeduplicatorConfig, DeduplicatorStats, RetryConfig, RetryQueue,
 };
 use offline_protocol_router::{DorsConfig, RelayConfig};
-use offline_protocol_services::MeshServices;
+use offline_protocol_services::{MeshServices, DISCOVERY_INITIAL_BROADCAST_MAX};
 use std::sync::{Arc, RwLock};
 use std::time::Duration as StdDuration;
 use tracing::{error, warn};
@@ -317,6 +317,7 @@ impl OfflineProtocol {
         self.cleanup_outbox();
         self.mesh_services.cleanup_expired();
         self.drop_stale_discovery_answers(chrono::Utc::now());
+        self.prune_awaited_query_verdicts();
         self.prune_superseded();
         self.cleanup_group_message_dedup();
         self.check_epoch_forks();
@@ -450,7 +451,7 @@ impl OfflineProtocol {
         // Service discovery messages are internal control messages (not user
         // content), so they are exempt from require_encryption.
 
-        let peers = self.discovery_targets(None);
+        let peers = self.discovery_targets(None, DISCOVERY_INITIAL_BROADCAST_MAX);
         let result = self
             .mesh_services
             .discover_services(&self.local_id, &peers, service_id)

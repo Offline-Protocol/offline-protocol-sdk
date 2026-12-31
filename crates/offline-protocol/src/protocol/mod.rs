@@ -347,6 +347,12 @@ pub struct OfflineProtocol {
     /// `MAX_KNOWN_PEERS`.
     known_peers: HashMap<String, Instant>,
 
+    /// Discovery queries sent to peers with no link here, by message id, with
+    /// the peer and the time: a relay's "not reachable" names only the id, and
+    /// a query has no outbox entry to look it up in. Bounded, and pruned on
+    /// the tick (`Self::prune_awaited_query_verdicts`).
+    awaited_query_verdicts: HashMap<MessageId, (String, Instant)>,
+
     /// Sessions confirmed established (received Welcome or successful decrypt).
     /// Only encrypt messages when the session is confirmed to avoid race conditions.
     confirmed_sessions: std::collections::HashSet<String>,
@@ -1413,6 +1419,7 @@ impl OfflineProtocol {
             pending_key_packages: HashMap::new(),
             key_package_sent_to: HashMap::new(),
             known_peers: HashMap::new(),
+            awaited_query_verdicts: HashMap::new(),
             confirmed_sessions: std::collections::HashSet::new(),
             encryption_capable_peers: std::collections::HashSet::new(),
             peer_compact_envelope: std::collections::HashSet::new(),
@@ -2837,6 +2844,7 @@ impl OfflineProtocol {
     fn flush_outbox_for_peer_via(&mut self, peer_id: &str, unpark_via: Option<TransportType>) {
         // A peer can appear long after the last tick (a suspended app).
         self.expire_due_messages();
+        self.drop_stale_discovery_answers(chrono::Utc::now());
         // Probe ACKs first: with a live park counter, the peer's DMs may be
         // mid-probe — awaiting a probe ACK that may never arrive (never, over
         // a mesh carrier) — and the awaiting-ACK filter below would skip

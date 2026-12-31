@@ -41,6 +41,7 @@ Questions about a release, or about upgrading to one? Ask in the
   next is sealed. Before, neither side ever sent a key package, so every
   request and answer between them stayed readable to the devices that carried
   them.
+
 ### Documentation
 
 - **React Native 0.89 needs NDK 28.2 on Android.** With NDK 27 the app builds

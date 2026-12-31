@@ -571,9 +571,10 @@ class HttpFront:
         }
         known = browse.entries.get(device)
         browse.entries[device] = entry
-        if known is None or {k: v for k, v in known.items() if k != "last_seen"} != {
-            k: v for k, v in entry.items() if k != "last_seen"
-        }:
+        # The distance is the path this round's query happened to take first, so
+        # a provider with two routes would be announced again and again.
+        varying = {"last_seen", "hops"}
+        if known is None or any(known[k] != v for k, v in entry.items() if k not in varying):
             browse.publish("added", entry)
 
     # -- events -----------------------------------------------------------------

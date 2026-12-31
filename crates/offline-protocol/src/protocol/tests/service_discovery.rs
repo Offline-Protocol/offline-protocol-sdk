@@ -358,3 +358,144 @@ fn asking_twice_pushes_one_key_package() {
     assert_eq!(pushed, 1);
     assert!(alice.key_package_sent_to[&id("carol")].0 >= before);
 }
+
+/// The same request with both ends online, from a device whose relay has not
+/// said yet that the provider is not on it. A relay that is up counts as
+/// reaching everybody until it says otherwise, and it says so only after the
+/// request has left, so nothing pushed a key package and every request an
+/// application spaced further apart than the verdict lasts stayed readable.
+#[test]
+fn a_request_a_relay_could_not_deliver_starts_the_session_too() {
+    let mut line = Line::with_relay_on_the_ends(strict_config("bob"), true);
+    let carol = line.nodes[CAROL].address.clone();
+    line.nodes[CAROL]
+        .protocol
+        .register_service(descriptor(SERVICE))
+        .unwrap();
+    line.run(5);
+
+    for body in ["first", "second"] {
+        line.verdicts_lapse(ALICE);
+        line.nodes[ALICE]
+            .protocol
+            .send_service_request(&carol, SERVICE, "raid", body)
+            .unwrap();
+        for _ in 0..20 {
+            line.run(1);
+            line.relay_refuses_everything(ALICE);
+        }
+    }
+
+    let mut got = requests(&line, CAROL);
+    got.dedup();
+    assert_eq!(
+        got,
+        vec![("first".to_string(), false), ("second".to_string(), true)]
+    );
+}
+
+/// [`device`], online as well, with a link to bob and thirty peers met
+/// earlier that only the relay could reach.
+fn online_device() -> (OfflineProtocol, MockTransport, MockTransport) {
+    let (mut alice, ble, _events) = device("alice");
+    let relay = MockTransport::new(TransportType::Internet);
+    relay.start().unwrap();
+    alice
+        .transport_manager_mut()
+        .add_transport(TransportType::Internet, Box::new(relay.clone()));
+    ble.add_connected_peer(id("bob"), -55);
+    alice.on_neighbor_discovered(&id("bob"));
+    for n in 0..30 {
+        alice.on_neighbor_discovered(&id(&format!("met-{n}")));
+    }
+    ble.clear_sent_messages();
+    relay.clear_sent_messages();
+    (alice, ble, relay)
+}
+
+fn queries(carrier: &MockTransport) -> Vec<Message> {
+    carrier
+        .sent_messages()
+        .into_iter()
+        .filter(|frame| frame.content.starts_with(SVC_DISCOVER_QUERY))
+        .collect()
+}
+
+/// With a relay up, everybody met in the last half hour counts as reachable,
+/// and drawing from all of them alike missed the phone in the room.
+#[test]
+fn a_linked_neighbour_is_asked_whoever_else_the_relay_may_reach() {
+    let (mut alice, ble, relay) = online_device();
+    for _ in 0..10 {
+        alice.discover_services(Some(SERVICE)).unwrap();
+    }
+    let everything: Vec<Message> = queries(&ble).into_iter().chain(queries(&relay)).collect();
+    let to_bob = everything
+        .iter()
+        .filter(|frame| frame.recipient.as_str() == id("bob"))
+        .count();
+    assert_eq!(to_bob, 10, "once in every round");
+    assert_eq!(everything.len(), 200, "the fan-out itself is unchanged");
+
+    // And on the way through, where only five are asked.
+    ble.clear_sent_messages();
+    relay.clear_sent_messages();
+    for _ in 0..10 {
+        alice.process_internal_message(&query_from("carol"));
+    }
+    let to_bob = queries(&ble)
+        .into_iter()
+        .chain(queries(&relay))
+        .filter(|frame| frame.recipient.as_str() == id("bob"))
+        .count();
+    assert_eq!(to_bob, 10);
+}
+
+/// A query has no outbox entry to find its recipient by, so the relay's
+/// verdict on one was dropped and the next round asked the same peers again.
+#[test]
+fn a_peer_the_relay_refused_is_not_asked_through_it_again() {
+    let (mut alice, _ble, relay) = online_device();
+    let mut asked = 0;
+    for _ in 0..4 {
+        alice.discover_services(Some(SERVICE)).unwrap();
+        for query in queries(&relay) {
+            asked += 1;
+            alice
+                .on_transport_send_failed_via(
+                    &query.id.as_str(),
+                    Some("recipient_unreachable: peer offline".to_string()),
+                    Some(TransportType::Internet),
+                )
+                .unwrap();
+        }
+        relay.clear_sent_messages();
+    }
+    assert_eq!(asked, 30, "each of the thirty, once");
+    assert!(alice.awaited_query_verdicts.is_empty());
+}
+
+/// A suspended application gets the asker's return before its next tick.
+#[test]
+fn a_stale_answer_does_not_leave_when_its_asker_returns() {
+    let (mut alice, ble, _events) = device("alice");
+    let bob = id("bob");
+    let sent_at = Utc::now() - chrono::Duration::hours(3);
+    let answer = OutboxEntry {
+        message: signed_frame(&id("alice"), &bob, &format!("{SVC_DISCOVER_RESPONSE}{{}}")),
+        attempt_count: 1,
+        first_sent_at: sent_at,
+        last_sent_at: sent_at,
+        last_transport: None,
+        reseal: None,
+        relay_pushed: false,
+        app_send: false,
+        subscription_frame: false,
+    };
+    alice.outbox.insert(answer.message.id.clone(), answer);
+    ble.add_connected_peer(bob.clone(), -55);
+    alice.on_neighbor_discovered(&bob);
+    assert!(on_the_air(&ble)
+        .iter()
+        .all(|frame| !frame.content.starts_with(SVC_DISCOVER_RESPONSE)));
+}

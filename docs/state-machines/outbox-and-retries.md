@@ -653,7 +653,12 @@ with their own timeouts and their own downgrade paths.
 carrier reaches now.** No outbox entry, no acknowledgement, no retry, and no
 hand-off to neighbours for a peer that is out of reach, by the device that
 asks and by each device that passes the query on. The gossip is what reaches
-the devices beyond the neighbours. Asking again is the recovery.
+the devices beyond the neighbours. Asking again is the recovery. Linked peers
+come first, and a relay's peers fill what is left of the fan-out: an online
+relay claims to reach everybody, and drawing from all of them alike left the
+phone in the room unasked. A verdict on a query is recorded like one on a
+message, through a small map of the ids sent, since there is no outbox entry
+to find the recipient by.
 
 On the ladder, each query to a peer that had left stayed in the outbox for its
 full lifetime and was offered to every neighbour on every resend. An
@@ -663,7 +668,8 @@ and a message between the two waited 3 min 40 s behind them.
 **An answer (`__SVC_DISC_R__`) does enter the ladder, for 60 seconds**, the
 window its query is remembered in. A provider answers a query id once, so a
 lost answer has no other recovery. Then it takes the three-way teardown with
-no event. Neither frame is persisted, and one an older release persisted is
+no event, on the tick or on a flush for a returning peer, whichever comes
+first. Neither frame is persisted, and one an older release persisted is
 dropped at restore.
 
 ## Offline push

@@ -135,7 +135,7 @@ impl Line {
 
     /// The line, with alice and carol also online on a relay that has told
     /// each of them it cannot reach the other.
-    fn with_relay_on_the_ends(bob: ProtocolConfig, relay: bool) -> Self {
+    pub(super) fn with_relay_on_the_ends(bob: ProtocolConfig, relay: bool) -> Self {
         let mut line = Self {
             nodes: vec![
                 Node::new("alice", strict_config("alice"), relay),
@@ -233,6 +233,30 @@ impl Line {
             }
         }
         moved
+    }
+
+    /// The relay answers every frame `node` gave it: the recipient is not on
+    /// it.
+    pub(super) fn relay_refuses_everything(&mut self, node: usize) {
+        let node = &mut self.nodes[node];
+        let relay = node.internet.as_ref().expect("the node is online");
+        let refused = relay.sent_messages();
+        relay.clear_sent_messages();
+        for frame in &refused {
+            node.protocol
+                .on_transport_send_failed_via(
+                    &frame.id.as_str(),
+                    Some("recipient_unreachable: peer offline".to_string()),
+                    Some(TransportType::Internet),
+                )
+                .expect("a verdict");
+        }
+    }
+
+    /// Every verdict `node` holds lapses, as one does ten minutes after it was
+    /// given.
+    pub(super) fn verdicts_lapse(&mut self, node: usize) {
+        self.nodes[node].protocol.reachability = Default::default();
     }
 
     pub(super) fn run(&mut self, rounds: usize) {

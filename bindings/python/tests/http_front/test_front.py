@@ -268,6 +268,21 @@ async def test_browse_reports_a_provider_from_signed_discovery(hosts):
     assert entry["capabilities"] == {"tz": "utc"}
 
 
+async def test_a_provider_with_two_routes_is_announced_once(hosts):
+    front = hosts.a
+    published = []
+    browse = front_module._Browse("timeofday")
+    browse.publish = lambda kind, entry: published.append((kind, entry["hops"]))
+    front._browses["timeofday"] = browse
+    found = {"service_id": "timeofday", "provider_peer_id": "off1provider", "version": "1.0"}
+    for hops in (0, 1, 0):
+        front._on_discovered({**found, "hop_count": hops})
+    assert published == [("added", 0)]
+    front._on_discovered({**found, "version": "1.1", "hop_count": 0})
+    assert len(published) == 2
+    del front._browses["timeofday"]
+
+
 async def test_registrations_survive_a_restart_of_the_front(hosts):
     await hosts.register(hosts.b)
     await hosts.b.stop()
