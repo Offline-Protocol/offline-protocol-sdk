@@ -235,9 +235,8 @@ impl Line {
         moved
     }
 
-    /// The relay answers every frame `node` gave it: the recipient is not on
-    /// it.
-    pub(super) fn relay_refuses_everything(&mut self, node: usize) {
+    /// The relay answers every frame `node` gave it with `verdict`.
+    pub(super) fn relay_answers_everything(&mut self, node: usize, verdict: &str) {
         let node = &mut self.nodes[node];
         let relay = node.internet.as_ref().expect("the node is online");
         let refused = relay.sent_messages();
@@ -246,7 +245,7 @@ impl Line {
             node.protocol
                 .on_transport_send_failed_via(
                     &frame.id.as_str(),
-                    Some("recipient_unreachable: peer offline".to_string()),
+                    Some(verdict.to_string()),
                     Some(TransportType::Internet),
                 )
                 .expect("a verdict");

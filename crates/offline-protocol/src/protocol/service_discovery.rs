@@ -13,7 +13,7 @@
 //!   would be handed to every neighbour to carry, and by each of those onward.
 //!   A link is known; an online relay only claims to reach everybody, so its
 //!   peers get the places the links leave, and one it refuses is not asked
-//!   through it again while that verdict stands.
+//!   through it again until that verdict lapses or the peer is heard from.
 //! - **An answer is acknowledged and resent, for the query's own window.** A
 //!   provider answers a query id once, so nothing repeats a lost answer, and
 //!   gossip gives it no second path. Past the window the asker has asked
@@ -36,6 +36,7 @@ use std::time::Duration as StdDuration;
 use chrono::{DateTime, Utc};
 use offline_protocol_core::time::Instant;
 use offline_protocol_core::{Message, MessageId, MessagePriority};
+use offline_protocol_sealed::EXPIRES_META_KEY;
 use offline_protocol_services::{
     DISCOVERY_QUERY_DEDUP_TTL_SECS, SVC_DISCOVER_QUERY, SVC_DISCOVER_RESPONSE,
 };
@@ -51,9 +52,9 @@ use crate::Result;
 const MAX_AWAITED_QUERY_VERDICTS: usize = 256;
 
 impl OfflineProtocol {
-    /// The peers to send a discovery query to, `except` left out: every known
-    /// one this device holds a link to, then known ones an infrastructure
-    /// carrier may reach, up to `max` in all.
+    /// The peers to send a discovery query to, `except` left out: every one
+    /// this device holds a link to, then known ones an infrastructure carrier
+    /// may reach, up to `max` in all.
     ///
     /// More than `max` linked peers are all returned, and the service layer
     /// picks among them. Fewer are never displaced: with a relay up, every
@@ -62,28 +63,47 @@ impl OfflineProtocol {
     /// The relay's share is drawn afresh on every call, so asking again
     /// reaches others.
     pub(super) fn discovery_targets(&self, except: Option<&str>, max: usize) -> Vec<String> {
+        // From the links themselves: a quiet neighbour ages out of
+        // `known_peers` while its link is up.
         let links: HashSet<String> = self
             .transport_manager
             .mesh_neighbors()
             .into_iter()
             .map(|neighbor| neighbor.peer_id)
             .collect();
-        let (mut targets, others): (Vec<&String>, Vec<&String>) = self
-            .known_peers
-            .keys()
-            .filter(|peer| Some(peer.as_str()) != except)
-            .partition(|peer| links.contains(*peer));
+        let mut targets: Vec<String> = links
+            .iter()
+            .filter(|peer| Some(peer.as_str()) != except && !self.is_user_blocked(peer))
+            .cloned()
+            .collect();
         if targets.len() < max {
-            let mut others: Vec<&String> = others
-                .into_iter()
-                .filter(|peer| self.can_reach_recipient(peer))
+            let carriers = self.transport_manager.available_infrastructure_carriers();
+            let now = Instant::now();
+            // A peer heard from since a carrier refused it has come back, and
+            // nothing else would say so before the verdict lapses.
+            let may_reach = |peer: &str, heard: Instant| {
+                carriers.iter().any(|carrier| {
+                    self.reachability
+                        .unreachable_since(peer, *carrier, now)
+                        .is_none_or(|refused| heard > refused)
+                })
+            };
+            let mut others: Vec<&String> = self
+                .known_peers
+                .iter()
+                .filter(|(peer, heard)| {
+                    Some(peer.as_str()) != except
+                        && !links.contains(*peer)
+                        && may_reach(peer, **heard)
+                })
+                .map(|(peer, _)| peer)
                 .collect();
             let order = RandomState::new();
             others.sort_by_cached_key(|peer| order.hash_one(peer));
             others.truncate(max - targets.len());
-            targets.extend(others);
+            targets.extend(others.into_iter().cloned());
         }
-        targets.into_iter().cloned().collect()
+        targets
     }
 
     /// Sends one signed discovery query to `recipient`, once.
@@ -98,11 +118,20 @@ impl OfflineProtocol {
         message.requires_ack = false;
         self.sign_control_message(&mut message)?;
         self.deduplicator.mark_seen_local(message.id.clone());
-        if self.awaited_query_verdicts.len() < MAX_AWAITED_QUERY_VERDICTS
-            && !self.transport_manager.mesh_can_address(recipient)
-        {
-            self.awaited_query_verdicts
-                .insert(message.id.clone(), (recipient.to_string(), Instant::now()));
+        if !self.transport_manager.mesh_can_address(recipient) {
+            // A relay keeps what it cannot deliver, so a returning peer would
+            // get every question it missed, answer it and pass it on. Not on a
+            // link, where nothing keeps it and a device that has been offline
+            // may have a clock the expiry would not survive.
+            let expires_at =
+                Utc::now().timestamp_millis() + DISCOVERY_QUERY_DEDUP_TTL_SECS as i64 * 1000;
+            message
+                .metadata
+                .insert(EXPIRES_META_KEY.to_string(), expires_at.to_string());
+            if self.awaited_query_verdicts.len() < MAX_AWAITED_QUERY_VERDICTS {
+                self.awaited_query_verdicts
+                    .insert(message.id.clone(), (recipient.to_string(), Instant::now()));
+            }
         }
         let previous_transport = self.transport_manager.current_transport();
         self.transport_manager.send(&message)?;
@@ -151,8 +180,8 @@ impl OfflineProtocol {
     }
 
     /// Gives up every answer older than the window its query was live in. Run
-    /// by the tick, and by a flush for a returning peer, which can come first
-    /// when the application was suspended.
+    /// beside [`Self::expire_due_messages`], before anything that resends: the
+    /// first of them after a suspension would otherwise send the answer.
     pub(super) fn drop_stale_discovery_answers(&mut self, now: DateTime<Utc>) {
         let window = chrono::Duration::seconds(DISCOVERY_QUERY_DEDUP_TTL_SECS as i64);
         let stale: Vec<MessageId> = self

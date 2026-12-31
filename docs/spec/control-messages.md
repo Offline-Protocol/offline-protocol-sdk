@@ -214,7 +214,9 @@ encryption requirement**. Discovery gossip is always sent in cleartext.
 
 A `__SVC_DISC_Q__` SHOULD be sent with `requires_ack` false and never resent:
 it is a question the next one replaces, and an acknowledged query to a peer
-that has left is resent for as long as the outbox keeps it. A device that
+that has left is resent for as long as the outbox keeps it. One sent over
+anything but a direct link SHOULD carry `__expires` 60 seconds ahead
+([wire format](wire-format.md)): a relay may keep what it cannot deliver. A device that
 passes one on sends a frame of its own, whose `hop_count` starts at zero, so
 the distance travels in the body: the originator sets `remaining_hops` to 10,
 and each forwarder MUST lower it by at least one and SHOULD lower it by one

@@ -2935,6 +2935,7 @@ impl OfflineProtocol {
     pub fn flush_outbox_all(&mut self) {
         // `start()` comes here before the first tick.
         self.expire_due_messages();
+        self.drop_stale_discovery_answers(chrono::Utc::now());
         // Acknowledgements we owe first: they are what stop peers re-sending
         // to us, and they have no outbox entry for the walk below to find.
         self.flush_unrouted_acks();
@@ -4057,6 +4058,7 @@ impl OfflineProtocol {
 
         // First, so nothing below sends a message whose time has passed.
         self.expire_due_messages();
+        self.drop_stale_discovery_answers(chrono::Utc::now());
 
         // Transmit forwards whose hold has elapsed. Runs early and before the
         // retry ladders: other people's traffic is time-sensitive in a way our

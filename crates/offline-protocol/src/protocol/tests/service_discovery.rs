@@ -366,6 +366,15 @@ fn asking_twice_pushes_one_key_package() {
 /// application spaced further apart than the verdict lasts stayed readable.
 #[test]
 fn a_request_a_relay_could_not_deliver_starts_the_session_too() {
+    // The relay's two ways to say so: not reachable, and push-notified.
+    for verdict in [REFUSED, "relay_pushed"] {
+        a_request_answered_with(verdict);
+    }
+}
+
+const REFUSED: &str = "recipient_unreachable: peer offline";
+
+fn a_request_answered_with(verdict: &str) {
     let mut line = Line::with_relay_on_the_ends(strict_config("bob"), true);
     let carol = line.nodes[CAROL].address.clone();
     line.nodes[CAROL]
@@ -382,7 +391,7 @@ fn a_request_a_relay_could_not_deliver_starts_the_session_too() {
             .unwrap();
         for _ in 0..20 {
             line.run(1);
-            line.relay_refuses_everything(ALICE);
+            line.relay_answers_everything(ALICE, verdict);
         }
     }
 
@@ -390,7 +399,8 @@ fn a_request_a_relay_could_not_deliver_starts_the_session_too() {
     got.dedup();
     assert_eq!(
         got,
-        vec![("first".to_string(), false), ("second".to_string(), true)]
+        vec![("first".to_string(), false), ("second".to_string(), true)],
+        "{verdict}"
     );
 }
 
@@ -451,51 +461,154 @@ fn a_linked_neighbour_is_asked_whoever_else_the_relay_may_reach() {
     assert_eq!(to_bob, 10);
 }
 
+/// The relay answers every query it was given with `verdict`. How many.
+fn answer_queries(alice: &mut OfflineProtocol, relay: &MockTransport, verdict: &str) -> usize {
+    let asked = queries(relay);
+    relay.clear_sent_messages();
+    for query in &asked {
+        alice
+            .on_transport_send_failed_via(
+                &query.id.as_str(),
+                Some(verdict.to_string()),
+                Some(TransportType::Internet),
+            )
+            .unwrap();
+    }
+    asked.len()
+}
+
 /// A query has no outbox entry to find its recipient by, so the relay's
 /// verdict on one was dropped and the next round asked the same peers again.
 #[test]
 fn a_peer_the_relay_refused_is_not_asked_through_it_again() {
-    let (mut alice, _ble, relay) = online_device();
-    let mut asked = 0;
-    for _ in 0..4 {
-        alice.discover_services(Some(SERVICE)).unwrap();
-        for query in queries(&relay) {
-            asked += 1;
-            alice
-                .on_transport_send_failed_via(
-                    &query.id.as_str(),
-                    Some("recipient_unreachable: peer offline".to_string()),
-                    Some(TransportType::Internet),
-                )
-                .unwrap();
+    for verdict in [REFUSED, "relay_pushed"] {
+        let (mut alice, _ble, relay) = online_device();
+        let mut asked = 0;
+        for _ in 0..4 {
+            alice.discover_services(Some(SERVICE)).unwrap();
+            asked += answer_queries(&mut alice, &relay, verdict);
         }
-        relay.clear_sent_messages();
+        assert_eq!(asked, 30, "{verdict}: each of the thirty, once");
+        assert!(alice.awaited_query_verdicts.is_empty());
     }
-    assert_eq!(asked, 30, "each of the thirty, once");
-    assert!(alice.awaited_query_verdicts.is_empty());
 }
 
-/// A suspended application gets the asker's return before its next tick.
+/// Nothing but the peer itself says it is back before the verdict lapses, ten
+/// minutes on, and an application asks again exactly when it appears.
 #[test]
-fn a_stale_answer_does_not_leave_when_its_asker_returns() {
+fn a_refused_peer_is_asked_again_once_it_is_heard_from() {
+    let (mut alice, _ble, relay) = online_device();
+    for _ in 0..4 {
+        alice.discover_services(Some(SERVICE)).unwrap();
+        answer_queries(&mut alice, &relay, REFUSED);
+    }
+    alice.discover_services(Some(SERVICE)).unwrap();
+    assert!(queries(&relay).is_empty(), "all thirty are away");
+
+    alice.on_neighbor_discovered(&id("met-7"));
+    relay.clear_sent_messages();
+    alice.discover_services(Some(SERVICE)).unwrap();
+    let asked = queries(&relay);
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0].recipient.as_str(), id("met-7"));
+
+    // Refused once more, it is left alone again.
+    answer_queries(&mut alice, &relay, REFUSED);
+    alice.discover_services(Some(SERVICE)).unwrap();
+    assert!(queries(&relay).is_empty());
+}
+
+/// A relay keeps a frame it cannot deliver. A peer that came back would get
+/// every question it had missed, answer each, and pass each on.
+#[test]
+fn a_query_left_with_a_relay_expires_with_its_window() {
+    let (mut alice, ble, relay) = online_device();
+    alice.discover_services(Some(SERVICE)).unwrap();
+    let now = Utc::now().timestamp_millis();
+    let through_relay = queries(&relay);
+    assert!(!through_relay.is_empty());
+    for query in through_relay {
+        let expires = OfflineProtocol::frame_expiry_ms(&query).expect("an expiry");
+        assert!((now + 50_000..=now + 61_000).contains(&expires));
+    }
+    // A link keeps nothing, and a phone long offline may have a clock an
+    // expiry would not survive.
+    let over_the_link = queries(&ble);
+    assert_eq!(over_the_link.len(), 1);
+    assert_eq!(OfflineProtocol::frame_expiry_ms(&over_the_link[0]), None);
+}
+
+/// A quiet neighbour ages out of the known peers while its link is up.
+#[test]
+fn a_linked_neighbour_not_seen_for_a_while_is_still_asked() {
     let (mut alice, ble, _events) = device("alice");
-    let bob = id("bob");
-    let sent_at = Utc::now() - chrono::Duration::hours(3);
-    let answer = OutboxEntry {
-        message: signed_frame(&id("alice"), &bob, &format!("{SVC_DISCOVER_RESPONSE}{{}}")),
-        attempt_count: 1,
-        first_sent_at: sent_at,
-        last_sent_at: sent_at,
-        last_transport: None,
-        reseal: None,
-        relay_pushed: false,
-        app_send: false,
-        subscription_frame: false,
-    };
-    alice.outbox.insert(answer.message.id.clone(), answer);
-    ble.add_connected_peer(bob.clone(), -55);
-    alice.on_neighbor_discovered(&bob);
-    assert!(on_the_air(&ble)
-        .iter()
-        .all(|frame| !frame.content.starts_with(SVC_DISCOVER_RESPONSE)));
+    ble.add_connected_peer(id("bob"), -55);
+    alice.discover_services(Some(SERVICE)).unwrap();
+    assert_eq!(queries(&ble).len(), 1);
+    alice.block_user(&id("bob")).unwrap();
+    ble.clear_sent_messages();
+    alice.discover_services(Some(SERVICE)).unwrap();
+    assert!(queries(&ble).is_empty(), "a blocked one is not");
+}
+
+/// The key package goes with the request or not at all.
+#[test]
+fn a_request_refused_before_the_engine_runs_sends_nothing() {
+    let (mut alice, ble, _events) = device("alice");
+    alice
+        .initialize_mls_for_test(Arc::new(InMemoryStorage::new()))
+        .unwrap();
+    ble.add_connected_peer(id("bob"), -55);
+    alice.pause().unwrap();
+    ble.clear_sent_messages();
+    ble.clear_peer_sends();
+    assert!(alice
+        .send_service_request(&id("carol"), SERVICE, "raid", "first")
+        .is_err());
+    assert!(on_the_air(&ble).is_empty());
+}
+
+/// A suspended application wakes to an old answer, and whichever path that
+/// resends comes first must drop it rather than send it.
+#[test]
+fn a_stale_answer_never_leaves_after_a_suspension() {
+    type Wake = fn(&mut OfflineProtocol);
+    let paths: [(&str, Wake); 3] = [
+        ("the asker returns", |alice| {
+            alice.on_neighbor_discovered(&id("bob"))
+        }),
+        ("a tick with the retry due", |alice| {
+            alice.process().unwrap();
+        }),
+        ("a carrier comes back", |alice| alice.flush_outbox_all()),
+    ];
+    for (path, wake) in paths {
+        let (mut alice, ble, _events) = device("alice");
+        let bob = id("bob");
+        let sent_at = Utc::now() - chrono::Duration::hours(3);
+        let answer = OutboxEntry {
+            message: signed_frame(&id("alice"), &bob, &format!("{SVC_DISCOVER_RESPONSE}{{}}")),
+            attempt_count: 1,
+            first_sent_at: sent_at,
+            last_sent_at: sent_at,
+            last_transport: None,
+            reseal: None,
+            relay_pushed: false,
+            app_send: false,
+            subscription_frame: false,
+        };
+        alice
+            .retry_queue
+            .enqueue_with_delay(answer.message.clone(), 1, 0);
+        alice.outbox.insert(answer.message.id.clone(), answer);
+        ble.add_connected_peer(bob, -55);
+        wake(&mut alice);
+        assert!(
+            on_the_air(&ble)
+                .iter()
+                .all(|frame| !frame.content.starts_with(SVC_DISCOVER_RESPONSE)),
+            "{path}"
+        );
+        assert_eq!(alice.outbox_messages().count(), 0, "{path}");
+    }
 }

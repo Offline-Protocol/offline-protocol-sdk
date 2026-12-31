@@ -47,6 +47,8 @@ impl OfflineProtocol {
         content: String,
         priority: MessagePriority,
     ) -> Result<MessageId> {
+        // Before a key package can leave for a request that will not.
+        self.ensure_running()?;
         if !self.should_seal_service_frame(recipient, &content) {
             self.start_session_for_request(recipient, &content);
             return self.send_internal_message(recipient, content, priority);

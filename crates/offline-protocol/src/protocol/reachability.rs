@@ -166,6 +166,21 @@ impl ReachabilityFacts {
             .map(|(_, fact)| fact.claim)
     }
 
+    /// When `carrier` last said it could not reach `peer_id`, while that
+    /// verdict stands.
+    pub(crate) fn unreachable_since(
+        &self,
+        peer_id: &str,
+        carrier: TransportType,
+        now: Instant,
+    ) -> Option<Instant> {
+        self.peers
+            .get(peer_id)
+            .and_then(|facts| facts.by_carrier.iter().find(|(t, _)| *t == carrier))
+            .filter(|(_, fact)| fact.is_fresh(now) && fact.claim == Claim::Unreachable)
+            .map(|(_, fact)| fact.recorded_at)
+    }
+
     /// Drops every fact that has aged out, and any recipient left with none.
     ///
     /// Called from the engine's periodic cleanup. Expiry is already enforced on

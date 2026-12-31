@@ -58,13 +58,13 @@ The `capabilities` map lets providers advertise what they support **before** any
 
 Discovery queries propagate through the mesh using **gossip flooding**:
 
-1. The originator sends the query to at most 20 of the known peers a carrier reaches now: the ones it holds a link to first, then ones an online relay may reach. A peer the relay says it cannot reach is not asked through it again while that answer stands (10 minutes).
+1. The originator sends the query to at most 20 of the known peers a carrier reaches now: the ones it holds a link to first, then ones an online relay may reach. A peer the relay says it cannot reach is not asked through it again for 10 minutes, or until it is heard from.
 2. Each receiving node checks its local service registry for matches and answers the peer it heard the query from, never the `originator` the payload names: a spoofed originator field would otherwise make every provider leak its service list to an arbitrary peer. A node that receives an answer it did not originate forwards it as a unicast toward the originator and emits no event; only the originator emits `ServiceDiscovered`.
-3. Each receiving node forwards the query to at most 5 of its other known peers in reach, linked ones first (excluding the sender and originator), chosen deterministically from the query id.
+3. Each receiving node forwards the query to at most 5 of its other known peers in reach, linked ones first (excluding the sender and originator). Among more links than that the choice follows from the query id; the places a relay's peers fill are drawn at random.
 4. A **deduplication window** (60 seconds, at most 10,000 remembered ids) prevents query storms: each node tracks query IDs it has already processed.
 5. A **max-hops limit** (default 10) prevents unbounded propagation: each forward takes itself, and any device that carried the frame to it, off the remaining hop counter.
 
-**A query is sent once.** Nobody acknowledges it, and neither the originator nor a forwarder stores or resends it, so a lost query is recovered by asking again. Asking on a timer is safe: nothing accumulates for peers who have left. It still costs one frame per neighbour per round, and each neighbour passes it on, so ask when you need an answer (a neighbour appeared, the user pulled to refresh) or every 30 to 60 seconds, not every second. A query asked with nobody in reach goes to nobody, and is not sent later.
+**A query is sent once.** Nobody acknowledges it, and neither the originator nor a forwarder stores or resends it, so a lost query is recovered by asking again. Asking on a timer is safe: nothing accumulates for peers who have left. It still costs one frame per neighbour per round, and each neighbour passes it on, so ask when you need an answer (a neighbour appeared, the user pulled to refresh) or every 30 to 60 seconds, not every second. A query asked with nobody in reach goes to nobody, and is not sent later. One sent through a relay expires after 60 seconds, so a relay that keeps it for an absent peer does not have it answered when they return (releases before 0.36.0 ignore the expiry).
 
 **An answer is acknowledged and resent for 60 seconds**, the time its query is remembered. A provider answers a query id once, so nothing else would repeat a lost answer. After that it is dropped, with no event: an answer that arrives long after the question names a provider that may no longer be there.
 
@@ -374,7 +374,7 @@ Service messages use internal control-message prefixes to distinguish them from 
 | Answer lifetime | 60 seconds | How long an unacknowledged answer is resent before it is dropped |
 | Max hops | 10 | Maximum gossip forwarding depth for discovery queries |
 | Initial fan-out | 20 peers | How many known peers the originator sends a query to |
-| Gossip fanout | 5 peers | How many known peers each hop forwards a query to, chosen deterministically from the query id |
+| Gossip fanout | 5 peers | How many known peers each hop forwards a query to, linked ones first |
 | Service payload | 128 KiB | A control frame over this is dropped unparsed |
 | Request or response body | 64 KiB | Refused on send, dropped on receipt |
 | Method name | 256 bytes | Refused on send, dropped on receipt |

@@ -1913,9 +1913,10 @@ impl OfflineProtocol {
     ///
     /// Three things keep it narrow:
     ///
-    /// - **Only with a message waiting.** The caller is the reconciliation
-    ///   tick, for peers holding a queued message, so the package goes to
-    ///   addresses the application asked to reach, never to whoever is heard.
+    /// - **Only for a peer the application asked to reach.** The callers are
+    ///   the reconciliation tick, for peers holding a queued message, and a
+    ///   service request to the peer
+    ///   ([`Self::start_session_for_request`]), never whoever is heard.
     /// - **Only when nothing else reaches the peer.** A direct link means
     ///   discovery has already pushed, and an infrastructure carrier has its
     ///   own exchange (for Nostr, fetching the peer's published package; see
@@ -1932,7 +1933,7 @@ impl OfflineProtocol {
         if !matches!(self.has_mls_session(peer_id), Ok(false)) {
             return;
         }
-        debug!(peer_id = %peer_id, "Message waiting for a peer only the mesh reaches, pushing our key package");
+        debug!(peer_id = %peer_id, "Asked to reach a peer only the mesh reaches, pushing our key package");
         if let Err(e) = self.send_key_package_to(peer_id, false) {
             debug!(peer_id = %peer_id, error = %e, "Key package push across the mesh deferred");
         }

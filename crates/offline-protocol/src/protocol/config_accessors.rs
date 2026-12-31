@@ -316,7 +316,6 @@ impl OfflineProtocol {
         self.cleanup_expired_pending_messages_if_due();
         self.cleanup_outbox();
         self.mesh_services.cleanup_expired();
-        self.drop_stale_discovery_answers(chrono::Utc::now());
         self.prune_awaited_query_verdicts();
         self.prune_superseded();
         self.cleanup_group_message_dedup();
