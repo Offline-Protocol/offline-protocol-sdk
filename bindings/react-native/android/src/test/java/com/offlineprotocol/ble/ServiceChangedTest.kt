@@ -254,50 +254,69 @@ class ServiceChangedTest {
         assertTrue(client.isLinkReady(address))
     }
 
-    /** Another app comes up on the peer's phone. The first never left. */
-    @Test
-    fun `the instance a link was talking to is asked before any other`() {
-        readyLink()
-        val first = shadow.registered.single()
-        val other = service()
-        setInstanceId(first, 7)
-        setInstanceId(other, 9)
-
-        client.callback.onServiceChanged(gatt)
-        idle()
-        shadow.registered.add(0, other)
+    /** [ours] and [known] on one phone, and who the handshake goes on with. */
+    private fun chooseBetween(ours: BluetoothGattService?, known: BluetoothGattService, other: BluetoothGattService? = null): BluetoothGattService {
+        listOfNotNull(other, known, ours).forEachIndexed { index, it -> setInstanceId(it, index + 1); shadow.registered += it }
         discovered()
-
-        assertEquals("no app tag is read: there is nothing to choose", listOf(deviceIdUuid), shadow.reads.map { it.uuid })
-        assertTrue("and the first instance is the one asked", shadow.reads.single().service === first)
+        val reads = shadow.registered.size * 2
+        while (shadow.reads.size < reads) answerLastRead()
+        answerLastRead()
+        assertEquals("then the handshake", reads + 1, shadow.reads.size)
+        return shadow.reads.last().service
     }
 
-    /**
-     * Another app with another label dialled us and said hello, so the link is
-     * its peer's and none of ours. Then our own app opens beside it.
-     */
+    private val ours get() = service(deviceId = "off1ours", tag = BleAppTag.compute("our-app"))
+    private val known get() = service(deviceId = "off1old", tag = BleAppTag.compute("another-app"))
+    private val third get() = service(deviceId = "off1third", tag = BleAppTag.compute("a-third-app"))
+
+    /** The link settled on another app while ours restarted. Ours is back, and
+     *  its hello was refused. */
     @Test
-    fun `a dial back finds the peer it asks after before our own app`() {
+    fun `a second handshake comes back to our own app`() {
+        readyLink()
+        client.readIdentityAgain(address)
+        shadow.registered.clear()
+        val back = ours
+        assertTrue(chooseBetween(back, known) === back)
+        answerLastRead()
+        answerLastRead()
+        assertTrue("on a new link", shadow.closed)
+        assertTrue(host.connections.isDialHeld(address, SystemClock.elapsedRealtime()))
+    }
+
+    @Test
+    fun `without our own app a second handshake asks the peer it has`() {
+        readyLink()
+        client.callback.onServiceChanged(gatt)
+        idle()
+        shadow.registered.clear()
+        val still = known
+        assertTrue(chooseBetween(null, still, other = third) === still)
+    }
+
+    /** Another app dialled us and said hello, so the link is its peer's. Then
+     *  somebody else says hello on it. */
+    private fun dialBack() {
         host.connections.trackServerConnection(address)
-        host.connections.setDeviceIdentifier(address, "off1known")
+        host.connections.setDeviceIdentifier(address, "off1old")
         // The dial goes through, so the connection made for it exists.
         host.onAdapterAsked = { host.connections.registerGatt(address, gatt) }
         client.readIdentityAgain(address)
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(6))
+    }
 
-        val ours = service(deviceId = "off1ours", tag = BleAppTag.compute("our-app"))
-        val known = service(deviceId = "off1known", tag = BleAppTag.compute("another-app"))
-        setInstanceId(ours, 7)
-        setInstanceId(known, 9)
-        shadow.registered += listOf(ours, known)
-        host.connections.registerGatt(address, gatt)
-        discovered()
-        while (shadow.reads.size < 4) answerLastRead()
-        answerLastRead()
+    @Test
+    fun `a dial back goes to our own app if it is there`() {
+        dialBack()
+        val back = ours
+        assertTrue(chooseBetween(back, known) === back)
+    }
 
-        assertEquals("the handshake reads the peer it asked after", 5, shadow.reads.size)
-        assertTrue(shadow.reads.last().service === known)
-        assertEquals(9, client.handshakeService(gatt)?.instanceId)
+    @Test
+    fun `a dial back finds the peer it asks after before a third app`() {
+        dialBack()
+        val still = known
+        assertTrue(chooseBetween(null, still, other = third) === still)
     }
 
     @Test
@@ -378,6 +397,7 @@ class ServiceChangedTest {
         assertEquals(listOf("off1old"), host.displaced)
         assertEquals("off1new", host.connections.deviceIdForAddress(address))
         assertNull("the question is answered", host.connections.knownPeerFor(address))
+        assertTrue("and stays so, or it is asked again", host.connections.isProvedSince(address, since = 0))
         assertFalse(shadow.closed)
     }
 

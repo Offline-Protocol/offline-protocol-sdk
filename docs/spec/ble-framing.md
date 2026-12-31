@@ -248,12 +248,16 @@ another application. The same holds for a link that had one instance and
 nothing to choose. The application that comes back may hold a new identity, and
 one that holds the old one was never told who this central is, so a central
 SHOULD either drop the link or run the whole handshake again on it, Hello
-included. Run again on the same link, it asks the chosen instance first while
-that instance is still there: another application coming up beside it is not a
-reason to leave it. A connection made only to learn whether a known
-peer is still there SHOULD likewise prefer the instance whose DEVICE_ID names
-that peer over the rules above, and prove it with IDENTITY as always. If the identity read then proves a different address, the one before
-it is no longer this link's peer.
+included. If the identity read then proves a different address, the one before it
+is no longer this link's peer.
+
+Both that second handshake and a connection made to learn whether a known peer
+is still there choose with one rule added. Among the instances serving the
+central's own tag, the one whose DEVICE_ID names the known peer comes first; with
+none serving it, the one naming the known peer comes before rules 2 and 3. So a
+central that finds its own application back beside another it had settled on
+SHOULD go to its own, on a new link. A DEVICE_ID is a claim like the tag, and
+IDENTITY proves it as always.
 
 App tag is not signed. Any identity key could sign any tag, so a signature would
 prove nothing the Identity characteristic does not. An application on the peer's

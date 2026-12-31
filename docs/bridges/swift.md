@@ -490,16 +490,17 @@ announced with is known to be true any more, and the link is what has to go.
   dropped to ask. With two SDK apps on the peer the answer is that nobody left,
   every hello of the second app asks again, and a reconnect would bring the next
   hello: a loop of drops and redials on a healthy link. At most one read runs
-  every 5 seconds, and while it runs the link keeps the peer it has. The app the
-  link talks to is the one asked (`handshakeAgain` keeps or records its service
-  instance): a fresh choice could land on another app and report lost a peer
-  that never left. A step that fails, or an instance that is gone, does drop the
-  link, and the redial looks for the peer the identifier maps to before our own
-  app (`askAfterKnownPeer`, `known_peer`), as a dial-back does. Until it has asked,
-  for at most 15 seconds, a hello naming anyone else is refused, and for the
-  first 5 nothing dials it (`performConnectionAttempt`): a scan result or a
-  waiting fragment would arrive before that peer's app is back. An ordinary
-  reconnect chooses by app tag, as before. Only the link the hello came in on is
+  every 5 seconds, and while it runs the link keeps the peer it has. The hello is
+  not repeated, so the question stays open until somebody has been proved there,
+  for at most three tries in two minutes. With several instances our own app's
+  comes first and then the one of the peer the link has, on a second handshake
+  as on a redial; another instance winning drops the link, and so does a step
+  that fails or an instance that is gone. The redial that follows, and a
+  dial-back, give the peer 5 seconds to come back, during which nothing dials it
+  (`performConnectionAttempt`), and until it has asked, for at most 15 seconds,
+  a hello naming anyone else is refused (`askAfterKnownPeer`). The known peer
+  used to come before our own app, and a link that had settled on another app
+  while ours restarted never came back (device run of 2027-01-01). Only the link the hello came in on is
   asked: a peer that wiped its identity while it held a second link stays
   mapped on that one until it drops. Android keeps the Bluetooth link when
   an app closes its side, so the old identity's central never unsubscribes, and

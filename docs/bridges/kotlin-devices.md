@@ -55,8 +55,8 @@ never deliver, and a healthy connect must never trigger it.
    running again; it must not disconnect, and must report no `neighbor_lost`.
 7. **The app label arrives second.** The phones linked while the peer's phone
    runs only an app with another label. Open the one with ours beside it. The
-   first peer must not be reported lost, and messages to it must still arrive.
-   Both ways round.
+   link must move to it within 40 seconds, the first peer be reported lost and
+   ours discovered. Both ways round.
 8. **The linked app restarts beside another SDK app.** Both open on the peer's
    phone, linked to the one with our label. Force-stop and relaunch that one
    within 3 seconds, ten times, with messages flowing. The link must come back
@@ -65,8 +65,14 @@ never deliver, and a healthy connect must never trigger it.
 For 1 and 5, watch the iPhone log for "Service instance vanished", which must
 be followed by a reconnect, and for "Message characteristic not found", which
 must not repeat past 15 seconds. On the Android log, "running the handshake
-again" with the cause `services_changed` must not repeat on an idle link: each one is a
-whole handshake.
+again" with the cause `services_changed` must not repeat on an idle link: each
+one is a whole handshake.
+
+Known gap: when both phones' apps start at the same moment and the peer's phone
+runs a second SDK app, the first hello can reach an iPhone before the
+subscription it depends on, and is ignored. The link then settles on the second
+app and nothing asks again until one of the two restarts or the link drops. Seen
+once on 2027-01-01, and not in 12 relaunches of the iPhone app alone.
 
 ## Results
 

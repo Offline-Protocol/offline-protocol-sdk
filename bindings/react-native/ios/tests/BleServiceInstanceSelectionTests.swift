@@ -103,13 +103,23 @@ final class BleServiceInstanceSelectionTests: XCTestCase {
         )
     }
 
-    /// A redial made to ask after a peer finds that peer first, ahead of an
-    /// app with our tag that has come up beside it.
-    func testTheKnownPeerIsAskedBeforeOurOwnApp() {
+    /// A link that settled on another app while ours restarted comes back to
+    /// ours, though the other is the peer it knows by then.
+    func testOurOwnAppComesBeforeAKnownPeerOfAnother() {
         let known = BleServiceInstanceSelection.Candidate(tag: chat, canHandshake: true, namesKnownPeer: true)
         XCTAssertEqual(
-            select([candidate(ours), known]),
+            select([known, candidate(ours)]),
+            .init(index: 1, reason: BleServiceInstanceSelection.Reason.sameApp)
+        )
+        let knownOfOurs = BleServiceInstanceSelection.Candidate(tag: ours, canHandshake: true, namesKnownPeer: true)
+        XCTAssertEqual(
+            select([candidate(ours), knownOfOurs]),
             .init(index: 1, reason: BleServiceInstanceSelection.Reason.knownPeer)
+        )
+        XCTAssertEqual(
+            select([candidate(nil), known]),
+            .init(index: 1, reason: BleServiceInstanceSelection.Reason.knownPeer),
+            "with none of ours there, the known one is not left for a third"
         )
         let broken = BleServiceInstanceSelection.Candidate(tag: chat, canHandshake: false, namesKnownPeer: true)
         XCTAssertEqual(

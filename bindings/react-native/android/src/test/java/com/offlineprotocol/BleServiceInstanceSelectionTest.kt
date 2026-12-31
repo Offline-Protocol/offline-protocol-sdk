@@ -129,14 +129,21 @@ class BleServiceInstanceSelectionTest {
     }
 
     /**
-     * A redial made to ask after a peer finds that peer first, ahead of an app
-     * with our tag that has come up beside it.
+     * A link that settled on another app while ours restarted comes back to
+     * ours, though the other is the peer it knows by then.
      */
     @Test
-    fun `the known peer is asked before our own app`() {
+    fun `our own app comes before a known peer of another`() {
+        val known = BleServiceInstanceSelection.Candidate(chat, canHandshake = true, namesKnownPeer = true)
+        assertEquals(Selection(1, Reason.SAME_APP), select(known, candidate(ours)))
         assertEquals(
             Selection(1, Reason.KNOWN_PEER),
-            select(candidate(ours), BleServiceInstanceSelection.Candidate(chat, canHandshake = true, namesKnownPeer = true)),
+            select(candidate(ours), BleServiceInstanceSelection.Candidate(ours, canHandshake = true, namesKnownPeer = true)),
+        )
+        assertEquals(
+            "with none of ours there, the known one is not left for a third",
+            Selection(1, Reason.KNOWN_PEER),
+            select(candidate(null), known),
         )
         assertEquals(
             Selection(0, Reason.SAME_APP),

@@ -283,36 +283,37 @@ ones after them came from a game that wiped its identity while linked.
   `onServiceChanged` (API 31 and later) says that an app on the peer's phone
   quit, came back, or changed its own service, and not which. The link then
   runs the whole handshake again in place: discovery, identity, subscription,
-  hello. The instance the link was talking to is asked first when it is still
-  there, because a fresh choice could land on another app and report lost a peer
-  that never left. A peer that is still the same one is announced again, so the
+  hello. A peer that is still the same one is announced again, so the
   application may see another `neighbor_discovered` for it, and nothing else
-  changes. If somebody else answers, the link is redialled rather than taken over:
-  the peer may be an app between two runs with another SDK app open beside it,
-  and taken over the link would stay with the other app. One that never
-  finishes is redialled after 20 seconds. A redial or
-  dial-back made to ask after a peer looks for that peer's instance before our
-  own app's (`askAfterKnownPeer`, reason `known_peer`), and until it has asked, for at
-  most 15 seconds, a hello naming anyone else is refused. For the first 5 of
-  them nothing dials the address at all (`isDialHeld` in `connectToDevice`): a
-  scan result or a waiting fragment would arrive before the peer's app is back
-  and find only another one. An ordinary connection
-  chooses by app tag, as before. A change during a handshake is acted on when it ends, because the
-  chain is one GATT operation at a time. When the service is not there, the
-  app is between two runs, so the link is dropped and redialled, and the
-  address is not put on the five-minute list of devices that are not ours
-  (`ServiceChangedTest`).
+  changes. If somebody else answers, the link is redialled rather than taken
+  over: the peer may be an app between two runs with another SDK app open beside
+  it. A handshake that never finishes is redialled after 20 seconds. A change
+  during a handshake is acted on when it ends, because the chain is one GATT
+  operation at a time. When the service is not there, the app is between two
+  runs, so the link is dropped and redialled, and the address is not put on the
+  five-minute list of devices that are not ours (`ServiceChangedTest`).
+- **A connection that asks after a peer gives it time, and prefers our own
+  app.** A redial or a dial-back made to learn whether a peer is still there
+  (`askAfterKnownPeer`) comes after 5 seconds, and until then nothing dials the
+  address (`isDialHeld` in `connectToDevice`): a scan result or a waiting
+  fragment would arrive before the peer's app is back and find only another one.
+  A hello naming anyone else is refused until it has asked, for at most 15
+  seconds. With several instances there, it and the second handshake take our
+  own app's first, then the known peer's (`BleServiceInstanceSelection`). The
+  known peer used to come first, and a link that had settled on another app
+  while ours restarted stayed with it through every later restart, because the
+  other app was the known peer by then (device run of 2027-01-01).
 - **A refused hello asks the same question** (`readIdentityAgain`). A hello
   naming another peer than its live link proved is either a second SDK app on
   that phone or the same app under a new identity, and the hello cannot say
   which. So it rebinds nothing, and this side reads the Identity characteristic
   again, dialling back if the link was not its own. The hello is the only sign
   below API 31, where `onServiceChanged` does not exist, and on Android 17 that
-  callback did not fire in five identity changes on 2026-12-28 either. A link carries nothing
-  while its handshake runs, so an address is asked at most once every 5 seconds
-  and the last hello inside the interval is served at its end. The dial goes
-  through the ordinary gates, and one they refuse (a weak signal, a full
-  phone) is not repeated: the peer's next link asks again. A second handshake that
+  callback did not fire in five identity changes on 2026-12-28 either. The hello
+  is not repeated, so the question stays open until a handshake or a hello has
+  proved somebody there, for at most three tries in two minutes: a dial can time
+  out and a handshake can fail. A link carries nothing while its handshake runs,
+  so an address is asked at most once every 5 seconds. A second handshake that
   fails partway redials its link: the peer is announced already, and closing
   for good would leave it to a fresh advertisement, which a backgrounded iPhone
   may never send.

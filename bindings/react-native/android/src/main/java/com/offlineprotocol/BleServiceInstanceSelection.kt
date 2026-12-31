@@ -86,9 +86,17 @@ object BleServiceInstanceSelection {
      * Chooses an instance. [candidates] is never empty at the call sites; an
      * empty list returns index 0 with [Reason.NONE_CAN_HANDSHAKE].
      *
-     * In order: the first handshake-capable instance naming the known peer,
-     * because a redial that asks after it must not report it lost for another
-     * app beside it; else the first one serving [ownTag]; else,
+     * In order: a handshake-capable instance serving [ownTag], the one naming
+     * the known peer first; else the one naming the known peer, whoever's app
+     * it is, because asking after it must not report it lost for a third app;
+     * else,
+     *
+     * Our own app comes before a known peer of another. While ours restarts, a
+     * link can settle on the other app beside it, which is then the peer it
+     * knows: looked for first, it held the link for good, and ours was never
+     * reached again (two phones, 2027-01-01).
+     *
+     * And then:
      * when exactly one handshake-capable instance serves no tag, that one; else
      * the first handshake-capable instance; else index 0.
      */
@@ -96,13 +104,11 @@ object BleServiceInstanceSelection {
     fun select(candidates: List<Candidate>, ownTag: ByteArray): Selection {
         val usable = candidates.indices.filter { candidates[it].canHandshake }
 
-        usable.firstOrNull { candidates[it].namesKnownPeer }?.let {
+        val ours = usable.filter { candidates[it].tag?.contentEquals(ownTag) == true }
+        (ours.ifEmpty { usable }).firstOrNull { candidates[it].namesKnownPeer }?.let {
             return Selection(it, Reason.KNOWN_PEER)
         }
-
-        usable.firstOrNull { candidates[it].tag?.contentEquals(ownTag) == true }?.let {
-            return Selection(it, Reason.SAME_APP)
-        }
+        ours.firstOrNull()?.let { return Selection(it, Reason.SAME_APP) }
 
         val untagged = usable.filter { candidates[it].tag == null }
         if (untagged.size == 1) {

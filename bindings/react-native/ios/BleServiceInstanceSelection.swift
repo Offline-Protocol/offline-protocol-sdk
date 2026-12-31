@@ -79,19 +79,28 @@ enum BleServiceInstanceSelection {
     /// Chooses an instance. `candidates` is never empty at the call sites; an
     /// empty list returns index 0 with `noneCanHandshake`.
     ///
-    /// In order: the first handshake-capable instance naming the known peer,
-    /// because a redial that asks after it must not report it lost for another
-    /// app beside it; else the first one serving `ownTag`; else,
+    /// In order: a handshake-capable instance serving `ownTag`, the one naming
+    /// the known peer first; else the one naming the known peer, whoever's app
+    /// it is, because asking after it must not report it lost for a third app;
+    /// else,
+    ///
+    /// Our own app comes before a known peer of another. While ours restarts, a
+    /// link can settle on the other app beside it, which is then the peer it
+    /// knows: looked for first, it held the link for good, and ours was never
+    /// reached again (two phones, 2027-01-01).
+    ///
+    /// And then:
     /// when exactly one handshake-capable instance serves no tag, that one;
     /// else the first handshake-capable instance; else index 0.
     static func select(_ candidates: [Candidate], ownTag: Data) -> Selection {
         let usable = candidates.indices.filter { candidates[$0].canHandshake }
 
-        if let known = usable.first(where: { candidates[$0].namesKnownPeer }) {
+        let ours = usable.filter { candidates[$0].tag == ownTag }
+        if let known = (ours.isEmpty ? usable : ours).first(where: { candidates[$0].namesKnownPeer }) {
             return Selection(index: known, reason: Reason.knownPeer)
         }
 
-        if let sameApp = usable.first(where: { candidates[$0].tag == ownTag }) {
+        if let sameApp = ours.first {
             return Selection(index: sameApp, reason: Reason.sameApp)
         }
 

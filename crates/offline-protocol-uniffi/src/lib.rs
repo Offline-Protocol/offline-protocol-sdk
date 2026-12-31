@@ -17270,9 +17270,22 @@ mod tests {
         assert!(
             again.contains("setServiceInstanceBinding(.bound(only), for: identifier)")
                 && !again.contains("clearServiceInstanceSelection"),
-            "a second handshake asks the instance the link already talks to: with no binding, \
-             what is sent meanwhile goes to whichever app is listed first, and a fresh choice \
-             reports lost a peer that never left"
+            "a second handshake keeps its binding until the discovery is in: with none, what is \
+             sent meanwhile goes to whichever app is listed first"
+        );
+        let finish = rn_swift_body(
+            &swift,
+            "private func finishServiceInstanceSelection(on peripheral: CBPeripheral, timedOut: Bool) {",
+        );
+        assert!(
+            services.contains(
+                "else if instances.count > 1, rehandshaking.contains(peripheral.identifier) { \
+                 beginServiceInstanceSelection(on: peripheral, instances: instances) }"
+            ) && finish.contains(
+                "current !== chosen { dropLinkForVanishedServiceInstance(peripheral) return }"
+            ),
+            "a second handshake must find our own app back beside the one its link settled on, \
+             and reach it on a new link"
         );
         assert!(
             services.contains(

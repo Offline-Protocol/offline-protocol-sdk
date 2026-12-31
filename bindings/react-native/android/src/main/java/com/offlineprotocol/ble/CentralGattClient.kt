@@ -411,9 +411,6 @@ internal class CentralGattClient(
     // working link not ready for good.
     private val rehandshaking = ConcurrentHashMap<String, Runnable>()
 
-    // The instance a link was talking to when its second handshake began.
-    private val keptInstanceIds = ConcurrentHashMap<String, Int>()
-
     // When each address was last asked for its identity because of a hello,
     // and the ones with a request waiting for the interval to pass.
     private val identityReadAgainAt = ConcurrentHashMap<String, Long>()
@@ -424,7 +421,6 @@ internal class CentralGattClient(
 
     /** Ends the second handshake on [address]. Whether one was running. */
     private fun endRehandshake(address: String): Boolean {
-        keptInstanceIds.remove(address)
         val deadline = rehandshaking.remove(address) ?: return false
         bleHandler.removeCallbacks(deadline)
         return true
@@ -441,9 +437,10 @@ internal class CentralGattClient(
      * chain that follows reads whoever is there now; a peer that turns out to
      * be the same one is announced again and nothing else changes.
      *
-     * The instance the link was talking to is asked first when it is still
-     * there. Choosing afresh could pick another app that has come up beside
-     * it, and report lost a peer that never left. BLE-thread only.
+     * With several apps there the instance is chosen as on a redial: our own
+     * app first, then the peer this link had. Ours may have come back beside
+     * the one the link settled on meanwhile. Somebody else's answer redials
+     * the link rather than taking it over. BLE-thread only.
      */
     private fun handshakeAgain(gatt: BluetoothGatt, cause: String = "services_changed") {
         val address = gatt.device.address
@@ -453,10 +450,8 @@ internal class CentralGattClient(
         servicesChanged.remove(address)
         linkReady.remove(address)
         endRehandshake(address)
-        // Should the instance it had be gone, the choice still looks for the
-        // peer: its app may have registered again beside others.
+        // With several instances the choice looks for the peer this link has.
         askAfterKnownPeer(address, holdDial = false)
-        handshakeService(gatt)?.let { keptInstanceIds[address] = it.instanceId }
         val deadline = Runnable {
             if (rehandshaking.containsKey(address) && host.connections.getGatt(address) === gatt) closeGattClient(gatt, "second_handshake_stalled")
         }
@@ -674,7 +669,6 @@ internal class CentralGattClient(
         servicesChanged.clear()
         rehandshaking.values.forEach(bleHandler::removeCallbacks)
         rehandshaking.clear()
-        keptInstanceIds.clear()
         identityReadAgainAt.clear()
         identityRereads.clear()
     }
@@ -791,10 +785,7 @@ internal class CentralGattClient(
             // before the device-id read; with one, nothing below changes.
             clearServiceInstanceSelection(address)
             val instances = gatt.services.filter { it.uuid == serviceUuid }
-            val kept = keptInstanceIds.remove(address)
-            if (instances.size > 1 && kept != null && instances.any { it.instanceId == kept }) {
-                boundServiceInstanceIds[address] = kept
-            } else if (instances.size > 1) {
+            if (instances.size > 1) {
                 serviceInstanceProbes[address] = ServiceInstanceProbe(
                     instances,
                     knownPeer = host.connections.knownPeerFor(address),
@@ -1612,9 +1603,10 @@ internal class CentralGattClient(
                     closeGattClient(gatt, "second_handshake_proved_another_peer")
                     return
                 }
-                host.connections.markProved(address, SystemClock.elapsedRealtime())
                 // Before anything below reads the mapping.
                 displaced?.let { releaseDisplacedPeer(address, it, outcome.peerId) }
+                // After it: unmapping the old peer drops the proof with it.
+                host.connections.markProved(address, SystemClock.elapsedRealtime())
                 // Not for a second handshake that proves the same peer: this
                 // is the link that was there first, and the other may be a
                 // dial still on its way to an address the peer has left.
