@@ -292,9 +292,9 @@ service, the front issues one discovery query for it every 60 s, never one
 per browser or per request: discovery is a broadcast to up to 20
 neighbours gossiped up to 10 hops. A provider that answers no query for two
 rounds is reported `gone`. A query is sent once and never resent, so two lost
-in a row are enough. `hops` is the distance when the provider was first
-reported: a change in it alone sends no new `added`, since a provider with two
-routes would be announced again and again.
+in a row are enough. `hops` is the distance the latest answer gave when
+the event was sent: a change in it alone sends no new `added`, since a provider
+with two routes would be announced again and again.
 
 ### Authorization
 

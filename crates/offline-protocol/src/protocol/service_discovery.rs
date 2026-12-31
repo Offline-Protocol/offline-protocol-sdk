@@ -38,18 +38,37 @@ use offline_protocol_core::time::Instant;
 use offline_protocol_core::{Message, MessageId, MessagePriority};
 use offline_protocol_sealed::EXPIRES_META_KEY;
 use offline_protocol_services::{
-    DISCOVERY_QUERY_DEDUP_TTL_SECS, SVC_DISCOVER_QUERY, SVC_DISCOVER_RESPONSE,
+    DISCOVERY_INITIAL_BROADCAST_MAX, DISCOVERY_QUERY_DEDUP_TTL_SECS, SVC_DISCOVER_QUERY,
+    SVC_DISCOVER_RESPONSE,
 };
 use offline_protocol_transport::TransportType;
 use tracing::debug;
 
 use super::reachability::{Claim, FactSource};
 use super::OfflineProtocol;
-use crate::Result;
+use crate::transport_manager::TransportManager;
+use crate::{Error, Result};
 
 /// How many queries sent through a relay are remembered for its verdict. A
 /// round sends at most 20, and a verdict comes back within seconds.
 const MAX_AWAITED_QUERY_VERDICTS: usize = 256;
+
+/// How many refused peers the presence watch looks out for on discovery's
+/// behalf: one round's worth, the latest.
+const MAX_WATCHED_REFUSALS: usize = DISCOVERY_INITIAL_BROADCAST_MAX;
+
+/// How far ahead a query left with a relay expires: its window, and as much
+/// again for a recipient whose clock runs ahead. An answer to a late one is
+/// dropped by the asker all the same.
+const RELAYED_QUERY_EXPIRY_MS: i64 = 2 * DISCOVERY_QUERY_DEDUP_TTL_SECS as i64 * 1000;
+
+/// The carriers that route for themselves, the ones that say when they cannot
+/// reach a peer first: a refusal is what sends the next round elsewhere.
+const INFRASTRUCTURE_BY_ANSWER: [TransportType; 3] = [
+    TransportType::Internet,
+    TransportType::Reticulum,
+    TransportType::Nostr,
+];
 
 impl OfflineProtocol {
     /// The peers to send a discovery query to, `except` left out: every one
@@ -76,28 +95,21 @@ impl OfflineProtocol {
             .filter(|peer| !except.contains(&peer.as_str()) && !self.is_user_blocked(peer))
             .cloned()
             .collect();
+        // The service layer picks among them by position, from the query id.
+        targets.sort_unstable();
         if targets.len() < max {
             let carriers = self.transport_manager.available_infrastructure_carriers();
-            let now = Instant::now();
-            // A peer heard from since a carrier refused it has come back, and
-            // nothing else would say so before the verdict lapses.
-            let may_reach = |peer: &str, heard: Instant| {
-                carriers.iter().any(|carrier| {
-                    self.reachability
-                        .unreachable_since(peer, *carrier, now)
-                        .is_none_or(|refused| heard > refused)
-                })
-            };
             let mut others: Vec<&String> = self
                 .known_peers
-                .iter()
-                .filter(|(peer, heard)| {
+                .keys()
+                .filter(|peer| {
                     !except.contains(&peer.as_str())
                         && !links.contains(*peer)
                         && !self.is_user_blocked(peer)
-                        && may_reach(peer, **heard)
+                        && carriers
+                            .iter()
+                            .any(|carrier| !self.refused_by(peer, *carrier))
                 })
-                .map(|(peer, _)| peer)
                 .collect();
             let order = RandomState::new();
             others.sort_by_cached_key(|peer| order.hash_one(peer));
@@ -105,6 +117,29 @@ impl OfflineProtocol {
             targets.extend(others.into_iter().cloned());
         }
         targets
+    }
+
+    /// Whether `carrier` has said it cannot reach `peer`, and `peer` has not
+    /// been heard from since: one that has is back, and nothing else would say
+    /// so before the verdict lapses.
+    fn refused_by(&self, peer: &str, carrier: TransportType) -> bool {
+        let heard = self.known_peers.get(peer);
+        self.reachability
+            .unreachable_since(peer, carrier, Instant::now())
+            .is_some_and(|refused| heard.is_none_or(|heard| *heard <= refused))
+    }
+
+    /// The carrier to ask `peer` over: a link, or one that routes for itself
+    /// and has not refused them. Chosen here and not by the transport ranking,
+    /// which does not look at the recipient and would go on asking the relay
+    /// that refused them while another carrier was up.
+    fn query_carrier(&self, peer: &str) -> Option<TransportType> {
+        let available = self.transport_manager.available_infrastructure_carriers();
+        self.transport_manager.mesh_transport_for(peer).or_else(|| {
+            INFRASTRUCTURE_BY_ANSWER
+                .into_iter()
+                .find(|carrier| available.contains(carrier) && !self.refused_by(peer, *carrier))
+        })
     }
 
     /// Sends one signed discovery query to `recipient`, once.
@@ -115,17 +150,19 @@ impl OfflineProtocol {
         priority: MessagePriority,
     ) -> Result<()> {
         self.ensure_running()?;
+        let Some(carrier) = self.query_carrier(recipient) else {
+            return Err(Error::Other(format!("no carrier to ask {recipient} over")));
+        };
         let mut message = self.create_message(recipient, content, Some(priority), None)?;
         message.requires_ack = false;
         self.sign_control_message(&mut message)?;
         self.deduplicator.mark_seen_local(message.id.clone());
-        if !self.transport_manager.mesh_can_address(recipient) {
+        if !TransportManager::is_mesh_transport(carrier) {
             // A relay keeps what it cannot deliver, so a returning peer would
             // get every question it missed, answer it and pass it on. Not on a
             // link, where nothing keeps it and a device that has been offline
             // may have a clock the expiry would not survive.
-            let expires_at =
-                Utc::now().timestamp_millis() + DISCOVERY_QUERY_DEDUP_TTL_SECS as i64 * 1000;
+            let expires_at = Utc::now().timestamp_millis() + RELAYED_QUERY_EXPIRY_MS;
             message
                 .metadata
                 .insert(EXPIRES_META_KEY.to_string(), expires_at.to_string());
@@ -145,7 +182,8 @@ impl OfflineProtocol {
                 .insert(message.id.clone(), (recipient.to_string(), Instant::now()));
         }
         let previous_transport = self.transport_manager.current_transport();
-        self.transport_manager.send(&message)?;
+        self.transport_manager
+            .send_via_transport(&message, carrier)?;
         let current_transport = self.transport_manager.current_transport();
         self.emit_transport_switch_event(previous_transport, current_transport)
     }
@@ -170,15 +208,38 @@ impl OfflineProtocol {
                 FactSource::GatewayVerdict,
                 Instant::now(),
             );
+            // Out of the outbox, a query leaves nothing for the presence watch
+            // to look out for, and a peer that came back without a word would
+            // go unasked until the verdict lapsed.
+            self.refused_query_peers.retain(|refused| *refused != peer);
+            if self.refused_query_peers.len() >= MAX_WATCHED_REFUSALS {
+                self.refused_query_peers.pop_front();
+            }
+            self.refused_query_peers.push_back(peer);
         }
         true
     }
 
-    /// Forgets the queries no verdict came back for.
+    /// The peers whose return discovery is waiting to hear of, for
+    /// [`Self::presence_watch_peers`]: refused lately and not heard from since.
+    pub(super) fn discovery_watch_peers(&self) -> impl Iterator<Item = &String> {
+        self.refused_query_peers.iter().filter(|peer| {
+            !self.is_user_blocked(peer)
+                && INFRASTRUCTURE_BY_ANSWER
+                    .into_iter()
+                    .any(|carrier| self.refused_by(peer, carrier))
+        })
+    }
+
+    /// Forgets the queries no verdict came back for, and the refusals nobody
+    /// is waited for over any more.
     pub(super) fn prune_awaited_query_verdicts(&mut self) {
         let window = StdDuration::from_secs(DISCOVERY_QUERY_DEDUP_TTL_SECS);
         self.awaited_query_verdicts
             .retain(|_, (_, sent_at)| sent_at.elapsed() < window);
+        let watched: Vec<String> = self.discovery_watch_peers().cloned().collect();
+        self.refused_query_peers
+            .retain(|peer| watched.contains(peer));
     }
 
     /// Whether `message` is a discovery query or answer. Neither is ever

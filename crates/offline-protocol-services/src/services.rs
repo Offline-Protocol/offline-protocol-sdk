@@ -343,8 +343,19 @@ impl MeshServices {
     /// Inserts a query ID into the dedup map, evicting the oldest entry if at capacity.
     fn record_seen_query(&mut self, query_id: String, ours: bool) {
         if self.seen_discovery_queries.len() >= DISCOVERY_QUERY_MAX_DEDUP_ENTRIES {
-            // Evict the oldest entry using insertion-order index (O(1)).
-            if let Some(oldest) = self.seen_discovery_order.pop_front() {
+            // The oldest in insertion order, and one passed on for somebody
+            // else while there is any: forgetting a query of ours loses its
+            // answers, and others decide how many of theirs arrive.
+            let evict = self
+                .seen_discovery_order
+                .iter()
+                .position(|id| {
+                    self.seen_discovery_queries
+                        .get(id)
+                        .is_none_or(|seen| !seen.ours)
+                })
+                .unwrap_or(0);
+            if let Some(oldest) = self.seen_discovery_order.remove(evict) {
                 self.seen_discovery_queries.remove(&oldest);
             }
         }
@@ -1549,6 +1560,26 @@ mod tests {
                     if messages_to_send.is_empty() && events_to_emit.is_empty()
             ),
             "{why}"
+        );
+    }
+
+    /// How many queries arrive is up to others, and must not cost this device
+    /// the answers to its own.
+    #[test]
+    fn a_flood_of_queries_does_not_forget_our_own() {
+        let mut svc = MeshServices::new();
+        let ours = svc.discover_services("me", &[], None).unwrap().query_id;
+        for i in 0..=DISCOVERY_QUERY_MAX_DEDUP_ENTRIES {
+            svc.record_seen_query(format!("q-{i}"), false);
+        }
+        assert!(svc.fresh_query(&ours).is_some());
+        assert_eq!(
+            svc.seen_discovery_queries().len(),
+            DISCOVERY_QUERY_MAX_DEDUP_ENTRIES
+        );
+        assert!(
+            svc.fresh_query("q-0").is_none(),
+            "the oldest of theirs went"
         );
     }
 

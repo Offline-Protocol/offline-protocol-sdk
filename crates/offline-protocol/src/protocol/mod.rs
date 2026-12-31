@@ -353,6 +353,10 @@ pub struct OfflineProtocol {
     /// the tick (`Self::prune_awaited_query_verdicts`).
     awaited_query_verdicts: HashMap<MessageId, (String, Instant)>,
 
+    /// Peers a relay refused a query for, latest last
+    /// (`Self::discovery_watch_peers`).
+    refused_query_peers: VecDeque<String>,
+
     /// Sessions confirmed established (received Welcome or successful decrypt).
     /// Only encrypt messages when the session is confirmed to avoid race conditions.
     confirmed_sessions: std::collections::HashSet<String>,
@@ -1420,6 +1424,7 @@ impl OfflineProtocol {
             key_package_sent_to: HashMap::new(),
             known_peers: HashMap::new(),
             awaited_query_verdicts: HashMap::new(),
+            refused_query_peers: VecDeque::new(),
             confirmed_sessions: std::collections::HashSet::new(),
             encryption_capable_peers: std::collections::HashSet::new(),
             peer_compact_envelope: std::collections::HashSet::new(),
@@ -3127,7 +3132,9 @@ impl OfflineProtocol {
     /// lands in [`Self::on_peer_presence_via`], whose
     /// `flush_outbox_for_peer_via` is what re-drives (un-parks) those
     /// messages, so the SDK — not the app — owns the "watch my DeliveryError
-    /// recipients" duty. Bounded by the outbox cap (500 entries).
+    /// recipients" duty. Also the last few peers a gateway refused a discovery
+    /// query for, which are asked again once they are back. Bounded by the
+    /// outbox cap (500 entries) and that few.
     ///
     /// Carrier-agnostic on purpose: the set is "who this device is waiting to
     /// hear about", which does not depend on who is asked. Every attached
@@ -3142,6 +3149,11 @@ impl OfflineProtocol {
             let recipient = entry.message.recipient.as_str();
             if seen.insert(recipient.to_string()) {
                 peers.push(recipient.to_string());
+            }
+        }
+        for peer in self.discovery_watch_peers() {
+            if seen.insert(peer.clone()) {
+                peers.push(peer.clone());
             }
         }
         peers

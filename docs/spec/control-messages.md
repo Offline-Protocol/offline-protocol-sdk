@@ -215,7 +215,7 @@ encryption requirement**. Discovery gossip is always sent in cleartext.
 A `__SVC_DISC_Q__` SHOULD be sent with `requires_ack` false and never resent:
 it is a question the next one replaces, and an acknowledged query to a peer
 that has left is resent for as long as the outbox keeps it. One sent over
-anything but a direct link SHOULD carry `__expires` 60 seconds ahead
+anything but a direct link SHOULD carry `__expires` 2 minutes ahead
 ([wire format](wire-format.md)): a relay may keep what it cannot deliver. For the same reason an asker SHOULD
 ignore a `__SVC_DISC_R__` whose `query_id` it did not issue in the last 60
 seconds. A device that

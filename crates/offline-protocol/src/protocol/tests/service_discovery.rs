@@ -493,6 +493,59 @@ fn a_peer_the_relay_refused_is_not_asked_through_it_again() {
     }
 }
 
+/// A second carrier that never refuses anybody keeps every peer reachable, and
+/// must not keep the relay being asked about the ones it refused.
+#[test]
+fn a_peer_the_relay_refused_is_asked_over_the_other_carrier() {
+    for (other, prefer_online) in [
+        (TransportType::Nostr, true),
+        (TransportType::Reticulum, false),
+    ] {
+        let (mut alice, _ble, relay) = online_device();
+        let mut dors = alice.dors_config();
+        dors.prefer_online = prefer_online;
+        alice.update_dors_config(dors);
+        let second = MockTransport::new(other);
+        second.start().unwrap();
+        alice
+            .transport_manager_mut()
+            .add_transport(other, Box::new(second.clone()));
+        let mut refused = 0;
+        for _ in 0..10 {
+            alice.discover_services(Some(SERVICE)).unwrap();
+            refused += answer_queries(&mut alice, &relay, REFUSED);
+        }
+        assert_eq!(refused, 30, "{other:?}: each of the thirty, once");
+        assert_eq!(queries(&second).len(), 190 - 30, "{other:?}: then there");
+    }
+}
+
+/// A refused query leaves nothing in the outbox to wait for its peer, so the
+/// watch has to know, or a peer back without a word goes unasked.
+#[test]
+fn a_refused_peer_is_watched_for_until_it_is_back() {
+    let (mut alice, _ble, relay) = online_device();
+    for _ in 0..4 {
+        alice.discover_services(Some(SERVICE)).unwrap();
+        answer_queries(&mut alice, &relay, REFUSED);
+    }
+    let watched = alice.presence_watch_peers();
+    assert_eq!(watched.len(), 20, "one round's worth, not everybody");
+
+    let back = watched[0].clone();
+    alice.on_peer_presence(&back, true, None);
+    assert!(!alice.presence_watch_peers().contains(&back));
+    relay.clear_sent_messages();
+    alice.discover_services(Some(SERVICE)).unwrap();
+    let asked = queries(&relay);
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0].recipient.as_str(), back);
+
+    alice.reachability = Default::default();
+    alice.prune_awaited_query_verdicts();
+    assert!(alice.refused_query_peers.is_empty(), "nor after it lapses");
+}
+
 /// A carrier that never answers fills the record of queries awaiting a
 /// verdict, and must not stop the next refusal from counting.
 #[test]
@@ -571,7 +624,7 @@ fn a_query_left_with_a_relay_expires_with_its_window() {
     assert!(!through_relay.is_empty());
     for query in through_relay {
         let expires = OfflineProtocol::frame_expiry_ms(&query).expect("an expiry");
-        assert!((now + 50_000..=now + 61_000).contains(&expires));
+        assert!((now + 110_000..=now + 121_000).contains(&expires));
     }
     // A link keeps nothing, and a phone long offline may have a clock an
     // expiry would not survive.
