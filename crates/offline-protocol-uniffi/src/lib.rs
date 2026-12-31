@@ -16808,7 +16808,7 @@ mod tests {
             .expect("handleIdentityRead must have a verified arm");
         let check = identity
             .find(
-                "if (host.connections.hasOtherUsableLink(outcome.peerId, address, host::isCentralSubscribed)) {",
+                "if (!alreadyOurs && host.connections.hasOtherUsableLink(outcome.peerId, address, host::isCentralSubscribed) ) {",
             )
             .expect(
                 "the verified arm must check for another usable link to the peer: a client \
@@ -17246,10 +17246,10 @@ mod tests {
         );
         assert!(
             read_again.contains(
-                "self.askAfterKnownPeer.insert(identifier) \
+                "self.askAfterKnownPeer(identifier) \
                  self.attemptConnection(to: peripheral, reason: \"hello_conflict\")"
-            ) && drop_link.contains("askAfterKnownPeer.insert(identifier)")
-                && handshake.contains("askAfterKnownPeer.remove(peripheral.identifier)"),
+            ) && drop_link.contains("askAfterKnownPeer(identifier)")
+                && handshake.contains("askedAfter.removeValue(forKey: peripheral.identifier)"),
             "a connection made to ask after a peer must look for it before our own app, and only \
              that connection: choosing by tag reports lost a peer that never left"
         );
@@ -17275,6 +17275,10 @@ mod tests {
         assert!(
             hello.contains("|| rehandshaking.contains(central.identifier)"),
             "a link running the handshake again keeps its peer until the reads say otherwise"
+        );
+        assert!(
+            hello.contains("waitedFor: askedAfter[central.identifier]"),
+            "a pending redial holds the identifier for the peer it asks after"
         );
         assert!(
             rn_swift_body(
@@ -17329,7 +17333,9 @@ mod tests {
             .find("releaseDisplacedPeer(address, it, outcome.peerId)")
             .expect("the identity read must release the peer the address mapped to before");
         let duplicate = client
-            .find("if (host.connections.hasOtherUsableLink(outcome.peerId, address,")
+            .find(
+                "if (!alreadyOurs && host.connections.hasOtherUsableLink(outcome.peerId, address,",
+            )
             .expect("the identity read checks for a duplicate link");
         assert!(
             displace < duplicate,
@@ -17351,8 +17357,9 @@ mod tests {
         );
         assert!(
             facade.contains(
-                "!connections.isMappingLive(address) -> \
-                 centralClient.releaseDisplacedPeer(address, bound, peerId)"
+                "waitedFor != bound && !connections.isMappingLive(address) -> { \
+                 connections.stopAskingAfter(address) \
+                 centralClient.releaseDisplacedPeer(address, bound, peerId) }"
             ),
             "BleTransportFacade.kt must refuse a hello only by a mapping whose link is up"
         );

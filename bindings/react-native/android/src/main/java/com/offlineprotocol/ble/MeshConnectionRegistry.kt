@@ -252,7 +252,8 @@ class MeshConnectionRegistry {
 
     /**
      * Whether the mapping of [address] belongs to a link that is up: our
-     * client link there, or a server link that proved it. Such a mapping is
+     * client link there, which reads the identity itself even if it has not
+     * yet, or a server link that proved it. Such a mapping is
      * never rebound by a hello (docs/spec/ble-framing.md, "Hello"). Any other
      * is left from a link that has ended and gives way to a proof: a peer that
      * started over with a new identity comes back at the address its old one
@@ -261,6 +262,35 @@ class MeshConnectionRegistry {
      */
     fun isMappingLive(address: String): Boolean =
         establishedClients.contains(address) || provedServerLinks.contains(address)
+
+    /** The peer a redial asks after, and until when it is waited for. */
+    private class KnownPeer(val peerId: String, val waitUntil: Long)
+
+    private val askedAfter = ConcurrentHashMap<String, KnownPeer>()
+
+    /**
+     * Records that [address] is dropped or dialled to find out whether the
+     * peer it maps to is still there. With several SDK apps on that phone the
+     * choice looks for this peer before our own app, and until [waitUntil]
+     * nobody else's hello takes the address: the link's own proof ended with
+     * it, and another app's hello would otherwise settle the question before
+     * it is asked. Does nothing for an unmapped address.
+     */
+    fun askAfterKnownPeer(address: String, waitUntil: Long) {
+        addressToDevice[address]?.let { askedAfter[address] = KnownPeer(it, waitUntil) }
+    }
+
+    /** The peer the next connection to [address] looks for first. */
+    fun knownPeerFor(address: String): String? = askedAfter[address]?.peerId
+
+    /** The peer [address] is being held for at [now], and until when. */
+    fun peerWaitedFor(address: String, now: Long): Pair<String, Long>? =
+        askedAfter[address]?.takeIf { now < it.waitUntil }?.let { it.peerId to it.waitUntil }
+
+    /** The question is answered, or the connection made for it is over. */
+    fun stopAskingAfter(address: String) {
+        askedAfter.remove(address)
+    }
 
     fun untrackServerConnection(address: String) {
         serverConnections.remove(address)
@@ -309,6 +339,7 @@ class MeshConnectionRegistry {
         serverConnections.clear()
         establishedClients.clear()
         provedServerLinks.clear()
+        askedAfter.clear()
         duplicateUntil.clear()
     }
 }

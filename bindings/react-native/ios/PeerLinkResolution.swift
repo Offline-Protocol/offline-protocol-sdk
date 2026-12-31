@@ -153,16 +153,40 @@ enum PeerLinkResolution {
         case refuse(bound: String)
     }
 
+    /// The peer a redial asks after, and until when it is waited for.
+    ///
+    /// A link is dropped, or a peer dialled back, to find out whether it is
+    /// still there. With several SDK apps on that phone the choice looks for
+    /// this peer before our own app, and until `waitUntil` nobody else's hello
+    /// takes the identifier: the link's own proof ended with it, and another
+    /// app's hello would otherwise settle the question before it is asked.
+    struct KnownPeer: Equatable {
+        /// The first backoff and a slow handshake after it.
+        static let wait: TimeInterval = 15
+
+        let peerId: String
+        let waitUntil: Date
+
+        func isWaitedFor(at now: Date) -> Bool { now < waitUntil }
+    }
+
     /// Resolves a hello proving `peerId` on an identifier that maps to
     /// `mapped`. `provedOnThisLink` says whether that mapping was proved on a
-    /// link that is still up.
+    /// link that is still up, and `waitedFor` names the peer a pending redial
+    /// is holding the identifier for.
     ///
     /// Without that question a mapping outlived its link and beat every later
     /// proof. A peer that started over with a new identity came back under
     /// the identifier its old address was kept for, its hello was refused as
     /// naming a different peer, and this device kept sending to an address
     /// that no longer existed.
-    static func resolveHello(peerId: String, mapped: String?, provedOnThisLink: Bool) -> HelloResolution {
+    static func resolveHello(
+        peerId: String,
+        mapped: String?,
+        provedOnThisLink: Bool,
+        waitedFor: String? = nil
+    ) -> HelloResolution {
+        if let waitedFor = waitedFor, waitedFor != peerId { return .refuse(bound: waitedFor) }
         guard let mapped = mapped else { return .bind(displacing: nil) }
         if mapped == peerId {
             // A mapping kept from an ended link says who was here, not that the

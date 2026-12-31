@@ -30,7 +30,9 @@ Questions about a release, or about upgrading to one? Ask in the
   a live link.** Wiping the identity in a running app and starting again left
   linked phones bound to the old address. The old one is now reported lost and
   the new one discovered: a phone that is told a new name on a live link reads
-  the other's identity again instead of refusing it for good.
+  the other's identity again instead of refusing it for good. That check can
+  repeat `neighbor_discovered` for a peer that never left, so treat the event as
+  "is here", not "has just arrived".
 
 ## [0.36.0] — 2026-12-24
 

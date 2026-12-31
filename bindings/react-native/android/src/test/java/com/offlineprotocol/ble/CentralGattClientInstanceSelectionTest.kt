@@ -413,6 +413,13 @@ class RecordingGatt : ShadowBluetoothGatt() {
         return mtuResult
     }
 
+    @Implementation
+    override fun setCharacteristicNotification(characteristic: BluetoothGattCharacteristic, enable: Boolean): Boolean = true
+
+    @Implementation
+    override fun writeDescriptor(descriptor: android.bluetooth.BluetoothGattDescriptor, value: ByteArray): Int =
+        android.bluetooth.BluetoothStatusCodes.SUCCESS
+
     var discoveries = 0
     var discoverResult = true
 

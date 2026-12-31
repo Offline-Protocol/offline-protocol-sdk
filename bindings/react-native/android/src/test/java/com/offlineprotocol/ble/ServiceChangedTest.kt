@@ -54,6 +54,9 @@ class ServiceChangedTest {
         appTagCharUuid = appTagUuid,
         appTag = BleAppTag.compute("our-app"),
         host = host,
+        // The real one is in the native library. An assertion here is the
+        // address it proves.
+        verifyAssertion = { it.toString(Charsets.UTF_8) },
     )
 
     private val gatt: BluetoothGatt = ShadowBluetoothGatt.newInstance(ShadowBluetoothDevice.newInstance(address))
@@ -69,6 +72,11 @@ class ServiceChangedTest {
                 )
                 @Suppress("DEPRECATION")
                 characteristic.value = if (uuid == appTagUuid) tag else deviceId?.toByteArray()
+                if (uuid == messageUuid) {
+                    characteristic.addDescriptor(
+                        BluetoothGattDescriptor(PeripheralGattServer.CCCD_UUID, BluetoothGattDescriptor.PERMISSION_WRITE)
+                    )
+                }
                 addCharacteristic(characteristic)
             }
         }
@@ -325,6 +333,100 @@ class ServiceChangedTest {
         answerLastRead()
         assertEquals("no device id is read to choose", listOf(appTagUuid, appTagUuid, deviceIdUuid), shadow.reads.map { it.uuid })
         assertEquals(9, client.handshakeService(gatt)?.instanceId)
+    }
+
+    /** From discovery to the end, with whatever the peer serves now. */
+    private fun handshake(readFrom: Int = shadow.reads.size) {
+        discovered()
+        var answered = readFrom
+        while (shadow.reads.size > answered && !shadow.closed) {
+            answered = shadow.reads.size
+            answerLastRead()
+        }
+    }
+
+    /** The app the link is with restarts while another SDK app stays open. */
+    @Test
+    fun `a second handshake that finds somebody else redials instead of taking over`() {
+        readyLink()
+        shadow.registered.clear()
+        shadow.registered += service(deviceId = "off1other")
+
+        client.callback.onServiceChanged(gatt)
+        idle()
+        handshake()
+
+        assertTrue("the link is dropped to be redialled", shadow.closed)
+        assertTrue(host.connections.getGatt(address) === gatt)
+        assertEquals("the peer is not given up", "off1old", host.connections.deviceIdForAddress(address))
+        assertEquals(emptyList<String>(), host.displaced)
+        assertEquals("off1old", host.connections.knownPeerFor(address))
+    }
+
+    @Test
+    fun `the redial releases a peer that is gone`() {
+        host.connections.setDeviceIdentifier(address, "off1old")
+        host.connections.askAfterKnownPeer(address, Long.MAX_VALUE)
+        shadow.registered += service(deviceId = "off1new")
+        host.connections.registerGatt(address, gatt)
+        host.connections.markClientEstablished(address)
+        handshake()
+
+        assertEquals(listOf("off1old"), host.displaced)
+        assertEquals("off1new", host.connections.deviceIdForAddress(address))
+        assertNull("the question is answered", host.connections.knownPeerFor(address))
+        assertFalse(shadow.closed)
+    }
+
+    /** After an iPhone changes address its old one stays mapped, and a redial
+     *  of it can be on its way for 20 seconds. */
+    @Test
+    fun `a second handshake with the same peer keeps its own link`() {
+        readyLink()
+        shadow.registered.clear()
+        shadow.registered += service(deviceId = "off1old")
+        host.connections.setDeviceIdentifier(elsewhere, "off1old")
+        host.connections.registerGatt(elsewhere, ShadowBluetoothGatt.newInstance(ShadowBluetoothDevice.newInstance(elsewhere)))
+
+        client.callback.onServiceChanged(gatt)
+        idle()
+        handshake()
+        assertFalse("the working link is not the duplicate", shadow.closed)
+        subscribed()
+        assertTrue(client.isLinkReady(address))
+    }
+
+    @Test
+    fun `an address is held for the peer a redial asks after`() {
+        val connections = host.connections
+        connections.askAfterKnownPeer(address, waitUntil = 100)
+        assertNull("nobody was there", connections.knownPeerFor(address))
+
+        connections.setDeviceIdentifier(address, "off1old")
+        connections.askAfterKnownPeer(address, waitUntil = 100)
+        assertEquals("off1old" to 100L, connections.peerWaitedFor(address, now = 99))
+        assertNull("not for good", connections.peerWaitedFor(address, now = 100))
+        assertEquals("the next connection still looks for it first", "off1old", connections.knownPeerFor(address))
+        connections.stopAskingAfter(address)
+        assertNull(connections.knownPeerFor(address))
+    }
+
+    /** The redial waits to give the peer time to come back. A hello from
+     *  another app must not make this side dial at once. */
+    @Test
+    fun `a hello does not hurry a pending redial`() {
+        readyLink()
+        client.disconnectToRedial(gatt)
+        client.callback.onConnectionStateChange(gatt, 0, BluetoothProfile.STATE_DISCONNECTED)
+        idle()
+        val asked = host.adapterAsked
+        client.readIdentityAgain(address)
+        idle()
+        assertEquals(asked, host.adapterAsked)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(6))
+        assertEquals("the redial, in its own time", asked + 1, host.adapterAsked)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(10))
+        assertEquals("which never got an answer, so the hello asks", asked + 2, host.adapterAsked)
     }
 
     /** The deadline drops the link while an operation is pending, and the

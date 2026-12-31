@@ -4782,7 +4782,8 @@ class BleTransportFacade(
             ))
             return
         }
-        val bound = connections.deviceIdForAddress(address)
+        val waitedFor = connections.peerWaitedFor(address, SystemClock.elapsedRealtime())?.first
+        val bound = waitedFor?.takeIf { it != peerId } ?: connections.deviceIdForAddress(address)
         when {
             bound == null -> Unit
             bound == peerId -> {
@@ -4790,7 +4791,10 @@ class BleTransportFacade(
                 cancelPeerLostGrace(peerId)
                 return
             }
-            !connections.isMappingLive(address) -> centralClient.releaseDisplacedPeer(address, bound, peerId)
+            waitedFor != bound && !connections.isMappingLive(address) -> {
+                connections.stopAskingAfter(address)
+                centralClient.releaseDisplacedPeer(address, bound, peerId)
+            }
             else -> {
                 emitDiagnostic("warning", "BLE hello names a different peer than this link", mapOf(
                     "address" to address,

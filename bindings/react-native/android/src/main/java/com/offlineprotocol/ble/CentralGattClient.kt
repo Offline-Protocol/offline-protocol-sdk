@@ -80,6 +80,10 @@ internal class CentralGattClient(
     private val helloCharUuid: UUID? = null,
     private val diagnosticEmitter: (level: String, message: String, ctx: Map<String, Any?>) -> Unit =
         { _, _, _ -> },
+    /** Checks an identity assertion and returns the address its key derives
+     *  to, or throws. The core's own check; a test has no native library. */
+    private val verifyAssertion: (ByteArray) -> String =
+        { assertion -> verifyIdentityAssertion(assertion.map { it.toUByte() }) },
 ) {
 
     /**
@@ -197,6 +201,9 @@ internal class CentralGattClient(
 
     companion object {
         private const val TAG = "CentralGattClient"
+        /** How long an address is held for the peer a redial asks after: the
+         *  first backoff and a slow handshake after it. */
+        private const val KNOWN_PEER_WAIT_MS = 15_000L
         /** Well past a slow handshake (about 5 s on a busy link). */
         private const val SECOND_HANDSHAKE_DEADLINE_MS = 20_000L
         private const val DUPLICATE_IDENTITY = "duplicate_identity"
@@ -340,8 +347,8 @@ internal class CentralGattClient(
      */
     private class ServiceInstanceProbe(
         val instances: List<BluetoothGattService>,
-        /** The peer a redial was made to ask about ([askAfterKnownPeer]), or
-         *  null on an ordinary connection, which reads the tags only. */
+        /** The peer a redial was made to ask about
+         *  ([MeshConnectionRegistry.askAfterKnownPeer]), or null on an ordinary connection, which reads the tags only. */
         val knownPeer: String?,
         tagUuid: UUID,
         deviceIdUuid: UUID,
@@ -358,12 +365,8 @@ internal class CentralGattClient(
         var readInFlight = -1
     }
 
-    /**
-     * Links dropped or dialled to find out whether the peer they map to is
-     * still there. With several SDK apps on that phone, the choice looks for
-     * that peer before our own app; an ordinary connection does not.
-     */
-    private val askAfterKnownPeer = ConcurrentHashMap.newKeySet<String>()
+    private fun askAfterKnownPeer(address: String) =
+        host.connections.askAfterKnownPeer(address, SystemClock.elapsedRealtime() + KNOWN_PEER_WAIT_MS)
 
     private val serviceInstanceProbes = ConcurrentHashMap<String, ServiceInstanceProbe>()
     private val appTagReadWatchdogs = ConcurrentHashMap<String, Runnable>()
@@ -439,7 +442,7 @@ internal class CentralGattClient(
         endRehandshake(address)
         // Should the instance it had be gone, the choice still looks for the
         // peer: its app may have registered again beside others.
-        askAfterKnownPeer.add(address)
+        askAfterKnownPeer(address)
         handshakeService(gatt)?.let { keptInstanceIds[address] = it.instanceId }
         val deadline = Runnable {
             if (rehandshaking.containsKey(address) && host.connections.getGatt(address) === gatt) closeGattClient(gatt, "second_handshake_stalled")
@@ -470,26 +473,36 @@ internal class CentralGattClient(
      * A link carries nothing while its handshake runs, and the sender of a
      * hello decides when one arrives, so an address is asked at most once per
      * [MIN_RECONNECT_INTERVAL_MS]. A hello inside the interval is not lost: one
-     * request waits for its end. BLE-thread only.
+     * request waits for its end. Nor does it hurry a redial that is already
+     * going to ask: that one waits to give the known peer time to come back,
+     * and this one runs only if it never got an answer. BLE-thread only.
      */
     fun readIdentityAgain(address: String) {
         if (!identityRereads.add(address)) return
-        val since = identityReadAgainAt[address]?.let { SystemClock.elapsedRealtime() - it } ?: MIN_RECONNECT_INTERVAL_MS
+        val now = SystemClock.elapsedRealtime()
+        val interval = identityReadAgainAt[address]?.let { it + MIN_RECONNECT_INTERVAL_MS - now } ?: 0L
+        val redial = if (host.connections.getGatt(address) == null) {
+            host.connections.peerWaitedFor(address, now)?.let { it.second - now }
+        } else {
+            null
+        }
         val read = Runnable {
             if (!identityRereads.remove(address) || host.isShuttingDown()) return@Runnable
+            if (redial != null && host.connections.knownPeerFor(address) == null) return@Runnable
             identityReadAgainAt[address] = SystemClock.elapsedRealtime()
             readIdentityNow(address)
         }
-        if (since >= MIN_RECONNECT_INTERVAL_MS) read.run() else bleHandler.postDelayed(read, MIN_RECONNECT_INTERVAL_MS - since)
+        val wait = maxOf(interval, redial ?: 0L)
+        if (wait <= 0L) read.run() else bleHandler.postDelayed(read, wait)
     }
 
     private fun readIdentityNow(address: String) {
         val gatt = host.connections.getGatt(address)
         if (gatt == null) {
-            askAfterKnownPeer.add(address)
+            askAfterKnownPeer(address)
             host.bluetoothAdapter?.getRemoteDevice(address)?.let(host::connectToDevice)
             // Refused by a gate: the next connection here is an ordinary one.
-            if (host.connections.getGatt(address) == null) askAfterKnownPeer.remove(address)
+            if (host.connections.getGatt(address) == null) host.connections.stopAskingAfter(address)
             return
         }
         servicesChanged.add(address)
@@ -559,7 +572,7 @@ internal class CentralGattClient(
     fun disconnectToRedial(gatt: BluetoothGatt) {
         val address = gatt.device.address
         redialOnDisconnect.add(address)
-        askAfterKnownPeer.add(address)
+        askAfterKnownPeer(address)
         try {
             gatt.disconnect()
         } catch (e: Exception) {
@@ -578,7 +591,7 @@ internal class CentralGattClient(
         cancelHelloWatchdog(address, null)
         clearServiceInstanceSelection(address)
         endRehandshake(address)
-        askAfterKnownPeer.remove(address)
+        host.connections.stopAskingAfter(address)
         redialOnDisconnect.remove(address)
     }
 
@@ -602,7 +615,6 @@ internal class CentralGattClient(
         rehandshaking.values.forEach(bleHandler::removeCallbacks)
         rehandshaking.clear()
         keptInstanceIds.clear()
-        askAfterKnownPeer.clear()
         identityReadAgainAt.clear()
         identityRereads.clear()
     }
@@ -725,7 +737,7 @@ internal class CentralGattClient(
             } else if (instances.size > 1) {
                 serviceInstanceProbes[address] = ServiceInstanceProbe(
                     instances,
-                    knownPeer = if (askAfterKnownPeer.contains(address)) host.connections.deviceIdForAddress(address) else null,
+                    knownPeer = host.connections.knownPeerFor(address),
                     tagUuid = appTagCharUuid,
                     deviceIdUuid = deviceIdCharUuid,
                 )
@@ -1541,7 +1553,13 @@ internal class CentralGattClient(
                 }
                 // Before anything below reads the mapping.
                 displaced?.let { releaseDisplacedPeer(address, it, outcome.peerId) }
-                if (host.connections.hasOtherUsableLink(outcome.peerId, address, host::isCentralSubscribed)) {
+                // Not for a second handshake that proves the same peer: this
+                // is the link that was there first, and the other may be a
+                // dial still on its way to an address the peer has left.
+                val alreadyOurs = rehandshaking.containsKey(address)
+                if (!alreadyOurs &&
+                    host.connections.hasOtherUsableLink(outcome.peerId, address, host::isCentralSubscribed)
+                ) {
                     refuseDuplicateLink(gatt, outcome.peerId)
                     return
                 }
@@ -1571,7 +1589,7 @@ internal class CentralGattClient(
         val address = gatt.device.address
         Log.i(TAG, "Verified peer $peerId, mapping $address -> $peerId")
         host.connections.setDeviceIdentifier(address, peerId)
-        askAfterKnownPeer.remove(address)
+        host.connections.stopAskingAfter(address)
 
         val role = host.connections.consumePendingRole(address)
             ?: host.connections.connectionRole(peerId)
@@ -1876,7 +1894,7 @@ internal class CentralGattClient(
             Log.w(TAG, "Error closing gatt for $address ($reason)", e)
         }
         host.connections.removeGatt(address)
-        askAfterKnownPeer.remove(address)
+        host.connections.stopAskingAfter(address)
         cancelHelloWatchdog(address, gatt)
         linkReady.remove(address)
         // Drop the unproven claim with the link, so a reconnect cannot pair
@@ -1912,7 +1930,7 @@ internal class CentralGattClient(
         // local split plus the permissive `verifySignature`, which accepted
         // assertions the peer-stream managers' verifier refuses.
         return try {
-            val derivedAddress = verifyIdentityAssertion(data.map { it.toUByte() })
+            val derivedAddress = verifyAssertion(data)
             Log.i(TAG, "Verified peer identity: $derivedAddress for $address")
             diagnosticEmitter("info", "Verified peer identity", mapOf(
                 "address" to address,

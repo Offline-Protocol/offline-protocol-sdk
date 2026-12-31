@@ -83,6 +83,26 @@ final class PeerLinkResolutionTests: XCTestCase {
         )
     }
 
+    /// The link was dropped to ask after its peer. Its proof went with it, and
+    /// another app on that phone says hello before the redial.
+    func testAnIdentifierIsHeldForThePeerARedialAsksAfter() {
+        XCTAssertEqual(
+            PeerLinkResolution.resolveHello(
+                peerId: "off1other", mapped: peer, provedOnThisLink: false, waitedFor: peer
+            ),
+            .refuse(bound: peer)
+        )
+        XCTAssertEqual(
+            PeerLinkResolution.resolveHello(peerId: peer, mapped: peer, provedOnThisLink: false, waitedFor: peer),
+            .bind(displacing: nil),
+            "the peer itself is back"
+        )
+        let now = Date()
+        let known = PeerLinkResolution.KnownPeer(peerId: peer, waitUntil: now)
+        XCTAssertTrue(known.isWaitedFor(at: now.addingTimeInterval(-1)))
+        XCTAssertFalse(known.isWaitedFor(at: now), "not for good")
+    }
+
     func testAHelloBindsAnUnmappedLinkAndLeavesItsOwnAlone() {
         XCTAssertEqual(
             PeerLinkResolution.resolveHello(peerId: peer, mapped: nil, provedOnThisLink: false),
