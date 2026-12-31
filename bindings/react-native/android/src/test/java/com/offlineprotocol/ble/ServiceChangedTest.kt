@@ -316,14 +316,14 @@ class ServiceChangedTest {
         assertEquals(9, client.handshakeService(gatt)?.instanceId)
     }
 
-    /** Refused by a gate, or closed for good, the next connection here is an
-     *  ordinary one and chooses our own app. */
+    /** Once the question is given up, the next connection here is an ordinary
+     *  one and chooses our own app. */
     @Test
     fun `asking after a peer ends with the connection made for it`() {
         host.connections.trackServerConnection(address)
         host.connections.setDeviceIdentifier(address, "off1known")
         client.readIdentityAgain(address)
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(6))
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMinutes(3))
 
         val known = service(deviceId = "off1known", tag = BleAppTag.compute("another-app"))
         val ours = service(deviceId = "off1ours", tag = BleAppTag.compute("our-app"))
@@ -444,6 +444,63 @@ class ServiceChangedTest {
 
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(12))
         assertEquals(asked + 1, host.adapterAsked)
+    }
+
+    /** The read fails because the link dropped, and is handled after it. */
+    @Test
+    fun `a failure handled after the disconnect does not end the asking`() {
+        for (reread in listOf(true, false)) {
+            shadow.registered.clear()
+            readyLink()
+            if (reread) {
+                client.callback.onServiceChanged(gatt)
+                idle()
+                discovered()
+                client.disconnectToRedial(gatt, holdDial = true)
+            } else {
+                client.disconnectToRedial(gatt, holdDial = true)
+            }
+            client.callback.onCharacteristicRead(gatt, service().getCharacteristic(deviceIdUuid), BluetoothGatt.GATT_FAILURE)
+            client.callback.onConnectionStateChange(gatt, 0, BluetoothProfile.STATE_DISCONNECTED)
+            idle()
+            assertEquals("off1old", host.connections.knownPeerFor(address))
+            assertTrue(host.connections.isDialHeld(address, SystemClock.elapsedRealtime()))
+            client.forgetLink(address)
+            host.connections.removeIdentifiersForAddress(address)
+        }
+    }
+
+    /** Its hello was refused while our own first handshake was running, and
+     *  that handshake fails: nobody was proved, and nobody else will ask. */
+    @Test
+    fun `a first handshake that fails leaves a refused hello's question open`() {
+        host.connections.setDeviceIdentifier(address, "off1old")
+        host.connections.trackServerConnection(address)
+        host.connections.registerGatt(address, gatt)
+        client.callback.onConnectionStateChange(gatt, 0, BluetoothProfile.STATE_CONNECTED)
+        idle()
+        client.readIdentityAgain(address)
+        client.callback.onServicesDiscovered(gatt, BluetoothGatt.GATT_FAILURE)
+        idle()
+        assertNull(host.connections.getGatt(address))
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(7))
+        assertEquals(1, host.adapterAsked)
+
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMinutes(5))
+        assertEquals("and not for ever", 3, host.adapterAsked)
+    }
+
+    /** What answered the first says nothing about one that came after it. */
+    @Test
+    fun `a newer hello is not answered by an older proof`() {
+        host.connections.setDeviceIdentifier(address, "off1old")
+        client.readIdentityAgain(address)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+        host.connections.markProved(address, SystemClock.elapsedRealtime())
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+        client.readIdentityAgain(address)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(6))
+        assertEquals(1, host.adapterAsked)
     }
 
     @Test

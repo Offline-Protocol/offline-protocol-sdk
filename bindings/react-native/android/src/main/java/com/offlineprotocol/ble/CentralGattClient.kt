@@ -204,6 +204,8 @@ internal class CentralGattClient(
         /** How long an address is held for the peer a redial asks after: the
          *  first backoff and a slow handshake after it. */
         private const val KNOWN_PEER_WAIT_MS = 15_000L
+        private const val IDENTITY_READ_ATTEMPTS = 3
+        private const val IDENTITY_QUESTION_MS = 120_000L
         /** Well past a slow handshake (about 5 s on a busy link). */
         private const val SECOND_HANDSHAKE_DEADLINE_MS = 20_000L
         private const val MAX_CONNECTION_RETRIES = 5
@@ -415,7 +417,10 @@ internal class CentralGattClient(
     // When each address was last asked for its identity because of a hello,
     // and the ones with a request waiting for the interval to pass.
     private val identityReadAgainAt = ConcurrentHashMap<String, Long>()
-    private val identityRereads = ConcurrentHashMap.newKeySet<String>()
+    private val identityRereads = ConcurrentHashMap<String, IdentityQuestion>()
+
+    /** A refused hello asked who is at an address, at [askedAt]. */
+    private class IdentityQuestion(val askedAt: Long, val attemptsLeft: Int)
 
     /** Ends the second handshake on [address]. Whether one was running. */
     private fun endRehandshake(address: String): Boolean {
@@ -488,53 +493,76 @@ internal class CentralGattClient(
      * BLE-thread only.
      */
     fun readIdentityAgain(address: String) {
-        if (!identityRereads.add(address)) return
+        val question = IdentityQuestion(SystemClock.elapsedRealtime(), IDENTITY_READ_ATTEMPTS)
+        // One already waiting takes this one's time: what answered the older
+        // hello says nothing about the newer.
+        if (identityRereads.put(address, question) == null) queueIdentityRead(address, minWait = 0L)
+    }
+
+    /**
+     * Asks once the address may be asked, and again until somebody is proved
+     * there: the hello is not repeated, and an attempt can end with no answer
+     * in more ways than one (a dial that times out, a first or a second
+     * handshake that fails). Gives up after [IDENTITY_READ_ATTEMPTS] tries or
+     * [IDENTITY_QUESTION_MS]. BLE-thread only.
+     */
+    private fun queueIdentityRead(address: String, minWait: Long) {
         val now = SystemClock.elapsedRealtime()
         identityReadAgainAt.values.removeIf { now - it >= MIN_RECONNECT_INTERVAL_MS }
         val interval = identityReadAgainAt[address]?.let { it + MIN_RECONNECT_INTERVAL_MS - now } ?: 0L
         val linked = host.connections.getGatt(address) != null
         val redial = if (linked) null else host.connections.peerWaitedFor(address, now)?.second
         if (!linked && redial == null) askAfterKnownPeer(address, holdDial = true)
-        val wait = maxOf(interval, if (linked) 0L else redial?.minus(now) ?: MIN_RECONNECT_INTERVAL_MS)
+        val wait = maxOf(minWait, interval, if (linked) 0L else redial?.minus(now) ?: MIN_RECONNECT_INTERVAL_MS)
 
         val read = Runnable {
-            if (!identityRereads.remove(address) || host.isShuttingDown()) return@Runnable
-            // Answered meanwhile, or nobody is known there any more: the
+            val question = identityRereads[address] ?: return@Runnable
+            val ranAt = SystemClock.elapsedRealtime()
+            // Answered, too old, or nobody is known there any more: the
             // address was given up, and dialling it would undo that.
-            if (host.connections.isProvedSince(address, now) ||
+            if (host.isShuttingDown() ||
+                ranAt - question.askedAt > IDENTITY_QUESTION_MS ||
+                host.connections.isProvedSince(address, question.askedAt) ||
                 host.connections.deviceIdForAddress(address) == null
             ) {
+                identityRereads.remove(address)
                 return@Runnable
             }
-            val ranAt = SystemClock.elapsedRealtime()
-            if (linked && host.connections.getGatt(address) == null &&
-                host.connections.peerWaitedFor(address, ranAt) != null
-            ) {
+            val gatt = host.connections.getGatt(address)
+            if (gatt == null && linked && host.connections.peerWaitedFor(address, ranAt) != null) {
                 // The link was dropped to ask while this waited.
-                readIdentityAgain(address)
+                queueIdentityRead(address, minWait = 0L)
                 return@Runnable
             }
-            identityReadAgainAt[address] = ranAt
-            readIdentityNow(address)
+            if (gatt != null && !linkReady.contains(address)) {
+                // A dial or a handshake is on its way and reads the identity
+                // itself, unless it is past that already.
+                if (host.connections.hasProof(address)) servicesChanged.add(address)
+            } else {
+                identityReadAgainAt[address] = ranAt
+                val left = question.attemptsLeft - 1
+                if (left > 0) {
+                    identityRereads[address] = IdentityQuestion(question.askedAt, left)
+                } else {
+                    identityRereads.remove(address)
+                }
+                readIdentityNow(address, gatt)
+                if (left == 0) return@Runnable
+            }
+            queueIdentityRead(address, minWait = MIN_RECONNECT_INTERVAL_MS)
         }
         if (wait <= 0L) read.run() else bleHandler.postDelayed(read, wait)
     }
 
-    private fun readIdentityNow(address: String) {
-        val gatt = host.connections.getGatt(address)
-        if (gatt == null) {
-            askAfterKnownPeer(address, holdDial = false)
-            host.bluetoothAdapter?.getRemoteDevice(address)?.let(host::connectToDevice)
-            // Refused by a gate: the next connection here is an ordinary one.
-            if (host.connections.getGatt(address) == null) host.connections.stopAskingAfter(address)
+    private fun readIdentityNow(address: String, gatt: BluetoothGatt?) {
+        if (gatt != null) {
+            handshakeAgain(gatt, "refused_hello")
             return
         }
-        if (linkReady.contains(address)) {
-            handshakeAgain(gatt, "refused_hello")
-        } else if (host.connections.hasProof(address)) {
-            servicesChanged.add(address)
-        }
-        // Otherwise the first handshake is still to read the identity.
+        askAfterKnownPeer(address, holdDial = false)
+        host.bluetoothAdapter?.getRemoteDevice(address)?.let(host::connectToDevice)
+        // Refused by a gate: the next connection here is an ordinary one.
+        if (host.connections.getGatt(address) == null) host.connections.stopAskingAfter(address)
     }
 
     /**
@@ -1908,10 +1936,22 @@ internal class CentralGattClient(
      */
     private fun closeGattClient(gatt: BluetoothGatt, reason: String) {
         val address = gatt.device.address
+        val registered = host.connections.getGatt(address)
+        if (registered !== gatt) {
+            // Its disconnect was handled already, which is what an operation
+            // still pending then fails for. What is kept for the address now
+            // belongs to the redial, or to a newer link.
+            try {
+                gatt.close()
+            } catch (e: Exception) {
+                Log.w(TAG, "Error closing stale gatt for $address ($reason)", e)
+            }
+            return
+        }
         // Already dropped to be redialled, and its disconnect is what starts
         // the redial. An operation that was still pending fails about now, and
         // closing for that would take the callback away.
-        if (redialOnDisconnect.contains(address) && host.connections.getGatt(address) === gatt) return
+        if (redialOnDisconnect.contains(address)) return
         if (endRehandshake(address)) {
             Log.i(TAG, "Second handshake on $address failed ($reason); redialling")
             advertisedDeviceIds.remove(address)

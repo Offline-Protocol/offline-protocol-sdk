@@ -17232,10 +17232,12 @@ mod tests {
             "a refused hello must make this side read the identity again: Android keeps the \
              link when an app closes its side, so nothing else says the old peer is gone"
         );
-        let read_again = rn_swift_body(
-            &swift,
-            "private func readIdentityAgain(on identifier: UUID) {",
-        );
+        let read_again = [
+            "private func queueIdentityRead(on identifier: UUID, minWait: TimeInterval) {",
+            "private func readIdentityNow(on identifier: UUID, over own: CBPeripheral?) {",
+        ]
+        .map(|signature| rn_swift_body(&swift, signature))
+        .join(" ");
         assert!(
             read_again.contains("handshakeAgain(on: own)")
                 && !read_again.contains("dropLinkForVanishedServiceInstance")
@@ -17246,8 +17248,8 @@ mod tests {
         );
         assert!(
             read_again.contains(
-                "self.askAfterKnownPeer(identifier, holdDial: false) \
-                 self.attemptConnection(to: peripheral, reason: \"hello_conflict\")"
+                "askAfterKnownPeer(identifier, holdDial: false) \
+                 attemptConnection(to: peripheral, reason: \"hello_conflict\")"
             ) && drop_link.contains("askAfterKnownPeer(identifier, holdDial: true)")
                 && handshake.contains("askedAfter.removeValue(forKey: peripheral.identifier)"),
             "a connection made to ask after a peer must look for it before our own app, and only \
@@ -17255,7 +17257,7 @@ mod tests {
         );
         assert!(
             read_again
-                .contains("if let proved = self.provedAt[identifier], proved >= now { return }")
+                .contains("self.provedAt[identifier].map { $0 >= question.askedAt } ?? false")
                 && handshake.contains("markProved(peripheral.identifier)")
                 && hello.matches("markProved(central.identifier)").count() == 2,
             "only a proof answers a refused hello: a redial that connects and fails ends the \

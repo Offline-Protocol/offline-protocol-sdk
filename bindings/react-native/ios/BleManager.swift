@@ -557,7 +557,16 @@ public class BleManager: NSObject, TransportManager {
 
     /// Centrals waiting to be dialled back for their identity
     /// (`readIdentityAgain`), so a repeated hello queues one dial. Main only.
-    private var identityRereads: Set<UUID> = []
+    private var identityRereads: [UUID: IdentityQuestion] = [:]
+
+    /// A refused hello asked who is at an identifier, at `askedAt`.
+    private struct IdentityQuestion {
+        static let attempts = 3
+        static let lifetime: TimeInterval = 120
+
+        let askedAt: Date
+        var attemptsLeft = attempts
+    }
 
     /// When each identifier was last asked for its identity again. Main only.
     private var identityReadAgainAt: [UUID: Date] = [:]
@@ -5203,14 +5212,24 @@ extension BleManager: CBPeripheralManagerDelegate {
     /// disconnects, and without this the new one was refused for as long as
     /// the link lasted (two phones, 2026-12-28). Main only.
     private func readIdentityAgain(on identifier: UUID) {
-        guard !identityRereads.contains(identifier) else { return }
-        identityRereads.insert(identifier)
+        // One already waiting takes this one's time: what answered the older
+        // hello says nothing about the newer.
+        let waiting = identityRereads.updateValue(IdentityQuestion(askedAt: Date()), forKey: identifier) != nil
+        if !waiting { queueIdentityRead(on: identifier, minWait: 0) }
+    }
+
+    /// Asks once the identifier may be asked, and again until somebody is
+    /// proved there: the hello is not repeated, and an attempt can end with no
+    /// answer in more ways than one (a dial that times out, a first or a second
+    /// handshake that fails). Gives up after `IdentityQuestion.attempts` tries
+    /// or its `lifetime`. Main only.
+    private func queueIdentityRead(on identifier: UUID, minWait: TimeInterval) {
         let now = Date()
         identityReadAgainAt = identityReadAgainAt.filter { now.timeIntervalSince($0.value) < MIN_RECONNECT_INTERVAL }
         let linked = connections.connectedPeripheral(for: identifier) != nil
         // A dial inside the cooldown is refused, and this hello is not repeated.
         let last = max(connectionAttemptTimestamps[identifier] ?? .distantPast, identityReadAgainAt[identifier] ?? .distantPast)
-        var wait = max(0, MIN_RECONNECT_INTERVAL - now.timeIntervalSince(last))
+        var wait = max(minWait, MIN_RECONNECT_INTERVAL - now.timeIntervalSince(last))
         if !linked {
             if let known = askedAfter[identifier], known.isWaitedFor(at: now) {
                 wait = max(wait, known.waitUntil.timeIntervalSince(now))
@@ -5220,31 +5239,50 @@ extension BleManager: CBPeripheralManagerDelegate {
             }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + wait + 0.1) { [weak self] in
-            guard let self = self, self.identityRereads.remove(identifier) != nil, self.state == .running else { return }
-            // Answered meanwhile, or nobody is known there any more: the
+            guard let self = self, let question = self.identityRereads[identifier] else { return }
+            let ranAt = Date()
+            let answered = self.provedAt[identifier].map { $0 >= question.askedAt } ?? false
+            // Answered, too old, or nobody is known there any more: the
             // identifier was given up, and dialling it would undo that.
-            if let proved = self.provedAt[identifier], proved >= now { return }
-            guard self.connections.hasAnyDevice(for: identifier) else { return }
-            if linked, self.connections.connectedPeripheral(for: identifier) == nil,
-               self.askedAfter[identifier]?.isWaitedFor(at: Date()) == true {
+            guard self.state == .running, !answered,
+                  ranAt.timeIntervalSince(question.askedAt) <= IdentityQuestion.lifetime,
+                  self.connections.hasAnyDevice(for: identifier) else {
+                self.identityRereads.removeValue(forKey: identifier)
+                return
+            }
+            let own = self.connections.connectedPeripheral(for: identifier)
+            if own == nil, linked, self.askedAfter[identifier]?.isWaitedFor(at: ranAt) == true {
                 // The link was dropped to ask while this waited.
-                self.readIdentityAgain(on: identifier)
+                self.queueIdentityRead(on: identifier, minWait: 0)
                 return
             }
-            self.identityReadAgainAt[identifier] = Date()
-            if let own = self.connections.connectedPeripheral(for: identifier) {
-                self.handshakeAgain(on: own)
-                return
+            // A handshake on its way reads the identity itself.
+            if own == nil || self.announcedPeripherals.contains(identifier) {
+                self.identityReadAgainAt[identifier] = ranAt
+                let left = question.attemptsLeft - 1
+                self.identityRereads[identifier] = left > 0
+                    ? IdentityQuestion(askedAt: question.askedAt, attemptsLeft: left)
+                    : nil
+                self.readIdentityNow(on: identifier, over: own)
+                if left == 0 { return }
             }
-            guard let peripheral = self.centralManager?.retrievePeripherals(withIdentifiers: [identifier]).first else { return }
-            self.discoveredPeripherals[identifier] = peripheral
-            self.askAfterKnownPeer(identifier, holdDial: false)
-            self.attemptConnection(to: peripheral, reason: "hello_conflict")
-            // Behind the attempt on the same queue. Refused by a gate, the next
-            // connection here is an ordinary one.
-            DispatchQueue.main.async { [weak self] in
-                if peripheral.state == .disconnected { self?.askedAfter.removeValue(forKey: identifier) }
-            }
+            self.queueIdentityRead(on: identifier, minWait: self.MIN_RECONNECT_INTERVAL)
+        }
+    }
+
+    private func readIdentityNow(on identifier: UUID, over own: CBPeripheral?) {
+        if let own = own {
+            handshakeAgain(on: own)
+            return
+        }
+        guard let peripheral = centralManager?.retrievePeripherals(withIdentifiers: [identifier]).first else { return }
+        discoveredPeripherals[identifier] = peripheral
+        askAfterKnownPeer(identifier, holdDial: false)
+        attemptConnection(to: peripheral, reason: "hello_conflict")
+        // Behind the attempt on the same queue. Refused by a gate, the next
+        // connection here is an ordinary one.
+        DispatchQueue.main.async { [weak self] in
+            if peripheral.state == .disconnected { self?.askedAfter.removeValue(forKey: identifier) }
         }
     }
 
