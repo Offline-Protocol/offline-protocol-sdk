@@ -216,11 +216,12 @@ A `__SVC_DISC_Q__` SHOULD be sent with `requires_ack` false and never resent:
 it is a question the next one replaces, and an acknowledged query to a peer
 that has left is resent for as long as the outbox keeps it. One sent over
 anything but a direct link SHOULD carry `__expires` 2 minutes ahead
-([wire format](wire-format.md)): a relay may keep what it cannot deliver. For the same reason an asker SHOULD
-ignore a `__SVC_DISC_R__` whose `query_id` it did not issue in the last 60
-seconds. A device that
-passes one on sends a frame of its own, whose `hop_count` starts at zero, so
-the distance travels in the body: the originator sets `remaining_hops` to 10,
+([wire format](wire-format.md)): a relay may keep what it cannot deliver. For
+the same reason an asker SHOULD ignore a `__SVC_DISC_R__` whose `query_id` it
+did not issue in the last 60 seconds.
+
+A device that passes a query on sends a frame of its own, whose `hop_count`
+starts at zero, so the distance travels in the body: the originator sets `remaining_hops` to 10,
 and each forwarder MUST lower it by at least one and SHOULD lower it by one
 plus the `hop_count` of the frame it received. A provider SHOULD answer with
 `hop_count` set to `10 - remaining_hops` plus the `hop_count` of the frame it

@@ -27,9 +27,10 @@ Questions about a release, or about upgrading to one? Ask in the
   acknowledged and resent, for 60 seconds. Two things follow: a lost query is
   recovered by asking again, and one asked with nobody in reach is not sent
   later, so ask when a neighbour appears. Discovery frames an earlier release
-  left in the outbox are dropped at the first launch.
-  A query sent through a relay expires after 2 minutes, a peer the relay
-  refuses is not asked through it again for 10 minutes or until it is back, and an answer to a question not asked in the last 60 seconds is ignored.
+  left in the outbox are dropped at the first launch. A query sent through a
+  relay expires after 2 minutes, a peer the relay refuses is not asked through
+  it again for several minutes or until it is back, and an answer to a question
+  not asked in the last 60 seconds is ignored.
   See [service discovery](docs/service-discovery.md#gossip-based-discovery).
 - **The Python HTTP front announces a provider once.** `GET /browse/<service>`
   no longer sends a new `added` event when only `hops` changed.

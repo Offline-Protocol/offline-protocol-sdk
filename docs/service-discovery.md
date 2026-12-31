@@ -58,7 +58,7 @@ The `capabilities` map lets providers advertise what they support **before** any
 
 Discovery queries propagate through the mesh using **gossip flooding**:
 
-1. The originator sends the query to at most 20 of the known peers a carrier reaches now: the ones it holds a link to first, then ones an online relay may reach. A peer the relay says it cannot reach is not asked through it again for 10 minutes, or until it is heard from or a presence answer says it is back.
+1. The originator sends the query to at most 20 of the known peers a carrier reaches now: the ones it holds a link to first, then ones an online relay may reach. A peer the relay says it cannot reach is not asked through it again while that answer stands (10 minutes, or 5 from the latest presence answer that says "offline"), or until it is heard from or a presence answer says it is back.
 2. Each receiving node checks its local service registry for matches and answers the peer it heard the query from, never the `originator` the payload names: a spoofed originator field would otherwise make every provider leak its service list to an arbitrary peer. A node that receives an answer it did not originate forwards it as a unicast toward the originator and emits no event; only the originator emits `ServiceDiscovered`.
 3. Each receiving node forwards the query to at most 5 of its other known peers in reach, linked ones first (excluding the sender and originator). Among more links than that the choice follows from the query id; the places a relay's peers fill are drawn at random.
 4. A **deduplication window** (60 seconds, at most 10,000 remembered ids) prevents query storms: each node tracks query IDs it has already processed.
